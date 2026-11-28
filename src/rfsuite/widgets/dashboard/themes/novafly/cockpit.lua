@@ -784,11 +784,16 @@ local function closeMonitor()
     end
 end
 
+local paintedSet = nil   -- the mask set (frame.lua R.suffix) the cockpit was last painted with
 local function paint(x, y, w, h, s)
     ox, oy, fx, fy = x, y, w / 480, h / 320
-    if tableStage < 2 then
-        tableStep()
+    local R = frame()
+    local set = R and R.refresh(LINES.M).suffix or ""
+    if tableStage < 2 or set ~= paintedSet then   -- the first paint, and the first in a window with another mask set (from the preview of the screen settings to full screen), draws only the background, which loads the set; the next paint draws the rest - together in one call, with a panel of the suite on top, it ran into Ethos' instruction limit
+        if tableStage < 2 then tableStep() end
+        paintedSet = set
         paintBackground(colorNr)
+        if R then R.prepare(LINES.M, R.BIG, GAUGE.cx, GAUGE.cy) end   -- the ticks of the dial for this window, here and not in the next paint
         return
     end
     s = s or st
@@ -820,7 +825,6 @@ local function paint(x, y, w, h, s)
 
     if s.alt ~= nil then showValue2(U.alt, fmt(s.alt, "", 0), "m", C_LGREEN) else showValue(U.alt, "--", C_DIM) end
 
-    local R = frame()
     if R then R.gauge(LINES.M, lineColors(colorNr), R.BIG, GAUGE.cx, GAUGE.cy, rpmShare(s.rpm)) end   -- arc, ticks and the pointer as before
     if s.craft then
         local name = (#s.craft > 16) and s.craft:sub(1, 16) or s.craft

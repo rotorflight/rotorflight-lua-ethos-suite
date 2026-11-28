@@ -265,6 +265,7 @@ local function ticks(M, kind, cx, cy)
     TICKS[key] = t
     return t
 end
+function R.prepare(M, kind, cx, cy) ticks(M, kind, cx, cy) end   -- the ticks of a gauge for window M ahead of its first paint: computed with the background, the first full paint in a new window carries that much less
 
 local function sector(X, Y, ri, ro, a0, a1)   -- a ring sector from a0 to a1 degrees, also across 0 (Ethos counts 0 to 360)
     if a1 <= a0 then return end
