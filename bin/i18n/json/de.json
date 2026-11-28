@@ -11676,18 +11676,67 @@
           "max_length": 45,
           "reverse_text": false
         },
-        "pwr_bat_body": {
-          "english": "Cell count: 0 detects it automatically. The active battery is shown only.",
-          "translation": "Zellenzahl: 0 erkennt sie automatisch. Der aktive Akku wird nur angezeigt.",
+        "pwr_src_title": {
+          "english": "Voltage and current",
+          "translation": "Spannung und Strom",
           "needs_translation": false,
-          "max_length": 73,
+          "max_length": 19,
           "reverse_text": false
         },
-        "pwr_cap_body": {
-          "english": "Capacity in mAh. Editing a battery does not activate it.",
-          "translation": "Kapazität in mAh. Ein Akku wird dadurch nicht aktiviert.",
+        "pwr_bat_title": {
+          "english": "Batteries",
+          "translation": "Akkus",
           "needs_translation": false,
-          "max_length": 56,
+          "max_length": 9,
+          "reverse_text": false
+        },
+        "pwr_packs": {
+          "english": "Different packs",
+          "translation": "Verschiedene Akkus",
+          "needs_translation": false,
+          "max_length": 15,
+          "reverse_text": false
+        },
+        "pwr_table_body": {
+          "english": "Cells (Auto: the FC detects them) and capacity (mAh) per pack.",
+          "translation": "Zellen (Auto: der FC erkennt sie) und Kapazität (mAh) je Akku.",
+          "needs_translation": false,
+          "max_length": 62,
+          "reverse_text": false
+        },
+        "pwr_cells_auto": {
+          "english": "Auto",
+          "translation": "Auto",
+          "needs_translation": false,
+          "max_length": 4,
+          "reverse_text": false
+        },
+        "pwr_sf_mode_off": {
+          "english": "The radio estimates the remaining capacity itself.",
+          "translation": "Der Sender schätzt die Restkapazität selbst.",
+          "needs_translation": false,
+          "max_length": 50,
+          "reverse_text": false
+        },
+        "pwr_sf_mode_voltage": {
+          "english": "The FC estimates the remaining capacity from the pack voltage.",
+          "translation": "Der FC schätzt die Restkapazität aus der Akkuspannung.",
+          "needs_translation": false,
+          "max_length": 62,
+          "reverse_text": false
+        },
+        "pwr_sf_mode_current": {
+          "english": "The FC counts the used mAh against the pack capacity.",
+          "translation": "Der FC zählt die verbrauchten mAh gegen die Akkukapazität.",
+          "needs_translation": false,
+          "max_length": 53,
+          "reverse_text": false
+        },
+        "pwr_sf_mode_combined": {
+          "english": "The FC uses the lower of the voltage and the current estimate.",
+          "translation": "Der FC nimmt die niedrigere aus Spannungs- und Stromschätzung.",
+          "needs_translation": false,
+          "max_length": 62,
           "reverse_text": false
         },
         "pwr_sf_body": {

@@ -10167,19 +10167,26 @@
           "reverse_text": false,
           "translation": "%d av %d"
         },
-        "pwr_bat_body": {
-          "english": "Cell count: 0 detects it automatically. The active battery is shown only.",
-          "max_length": 73,
+        "pwr_bat_title": {
+          "english": "Batteries",
+          "max_length": 9,
           "needs_translation": false,
           "reverse_text": false,
-          "translation": "Antall celler: 0 finner dem automatisk. Det aktive batteriet vises bare."
+          "translation": "Batterier"
         },
-        "pwr_cap_body": {
-          "english": "Capacity in mAh. Editing a battery does not activate it.",
-          "max_length": 56,
+        "pwr_cells_auto": {
+          "english": "Auto",
+          "max_length": 4,
           "needs_translation": false,
           "reverse_text": false,
-          "translation": "Kapasitet i mAh. Å redigere et batteri aktiverer det ikke."
+          "translation": "Auto"
+        },
+        "pwr_packs": {
+          "english": "Different packs",
+          "max_length": 15,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Ulike pakker"
         },
         "pwr_sf_body": {
           "english": "How the flight controller works out the remaining capacity.",
@@ -10195,6 +10202,34 @@
           "reverse_text": false,
           "translation": "SmartFuel er ikke tilgjengelig på denne firmwaren."
         },
+        "pwr_sf_mode_combined": {
+          "english": "The FC uses the lower of the voltage and the current estimate.",
+          "max_length": 62,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "FC bruker det laveste av spennings- og strømanslaget."
+        },
+        "pwr_sf_mode_current": {
+          "english": "The FC counts the used mAh against the pack capacity.",
+          "max_length": 53,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "FC teller brukte mAh mot pakkens kapasitet."
+        },
+        "pwr_sf_mode_off": {
+          "english": "The radio estimates the remaining capacity itself.",
+          "max_length": 50,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Senderen anslår selv gjenværende kapasitet."
+        },
+        "pwr_sf_mode_voltage": {
+          "english": "The FC estimates the remaining capacity from the pack voltage.",
+          "max_length": 62,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "FC anslår gjenværende kapasitet ut fra pakkespenningen."
+        },
         "pwr_sf_voltage": {
           "english": "SmartFuel needs a voltage source.",
           "max_length": 33,
@@ -10208,6 +10243,20 @@
           "needs_translation": false,
           "reverse_text": false,
           "translation": "Velg kilde og kontroller den målte verdien."
+        },
+        "pwr_src_title": {
+          "english": "Voltage and current",
+          "max_length": 19,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Spenning og strøm"
+        },
+        "pwr_table_body": {
+          "english": "Cells (Auto: the FC detects them) and capacity (mAh) per pack.",
+          "max_length": 62,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Celler (Auto: FC finner dem) og kapasitet (mAh) per pakke."
         },
         "rates_3d": {
           "english": "3D",

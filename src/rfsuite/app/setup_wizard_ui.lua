@@ -270,7 +270,10 @@ end
 --   {label =, pair = {{min, max, get, set}, {min, max, get, set}}, disabled =}
 --   {cells = {{label =, number = {min, max, get, set, suffix, decimals}}, {label =, number = {...}}}}
 --                                  cells side by side across the row (two across the width with
---                                  screen:wide()), each a label before its number field
+--                                  screen:wide()), each a label before its number field; a cell
+--                                  may have a choice = {values, get, set} instead, or both (the
+--                                  drop-down first, then the number); columns = n keeps the
+--                                  width of n cells when the row has fewer
 --                                  two numbers side by side, "a : b", where the answers sit
 --   {label =, number = {min, max, get, set, suffix}, disabled =}
 --                                  a value to edit: the label, a number field
@@ -290,6 +293,11 @@ local PAIR_SEP = 18
 local CELL_GAP = 16
 local CELL_LABEL_GAP = 8
 local CELL_FIELD_SHARE = 0.5
+-- A cell with a drop-down and a number: both fields' share of the cell, the drop-down's share of
+-- that, and the gap between the two.
+local CELL_BOTH_SHARE = 0.70
+local CELL_CHOICE_SHARE = 0.53
+local CELL_FIELD_GAP = 4
 -- A marked row (checks(): marked = true or false) keeps room for its tick.
 local MARK_SIZE = 22
 local MARK_GAP = 10
@@ -405,24 +413,39 @@ function Screen:checks(list, focus)
       y = y + h + CHECK_ROW_GAP
     elseif c.cells then
       -- Cells side by side across the row, each a label to the left of its number field.
-      local n = #c.cells
+      local n = math.max(c.columns or 0, #c.cells)
       local colW = floor((room - x - CELL_GAP * (n - 1)) / n)
       local fieldW = floor(colW * CELL_FIELD_SHARE)
       row.cells = {}
       local first
       for k, cell in ipairs(c.cells) do
         local cx = x + (k - 1) * (colW + CELL_GAP)
-        local lblW = colW - fieldW - CELL_LABEL_GAP
+        local both = cell.choice ~= nil and cell.number ~= nil
+        local fieldsW = both and floor(colW * CELL_BOTH_SHARE) or fieldW
+        local lblW = colW - fieldsW - CELL_LABEL_GAP
         lcd.font(FONT_S)
         local lines = self.wiz.wrapLines(cell.label, lblW, FONT_S)
         if #lines > 2 then lines = {lines[1], ui.fit(table.concat(lines, " ", 2), lblW)} end
+        local fx = cx + colW - fieldsW
+        local f
+        if cell.choice then
+          local ch = cell.choice
+          local chW = both and floor((fieldsW - CELL_FIELD_GAP) * CELL_CHOICE_SHARE) or fieldsW
+          local get, set = ui.value("check_" .. i .. "_" .. k .. "_choice", ch.get, ch.set)
+          f = form.addChoiceField(nil, {x = fx, y = y, w = chW, h = h}, choiceList(ch.values), get, set)
+          self.buttonList[#self.buttonList + 1] = {field = f, needsMotion = c.needsMotion, disabled = c.disabled}
+          if k == 1 then first = f end
+          fx = fx + chW + CELL_FIELD_GAP
+        end
         local n_ = cell.number
-        local get, set = ui.value("check_" .. i .. "_" .. k, n_[3], n_[4])
-        local f = form.addNumberField(nil, {x = cx + colW - fieldW, y = y, w = fieldW, h = h}, n_[1], n_[2], get, set)
-        if n_[5] and f.suffix then f:suffix(n_[5]) end
-        if n_[6] and f.decimals then f:decimals(n_[6]) end
-        self.buttonList[#self.buttonList + 1] = {field = f, needsMotion = c.needsMotion, disabled = c.disabled}
-        if k == 1 then first = f end
+        if n_ then
+          local get, set = ui.value("check_" .. i .. "_" .. k, n_[3], n_[4])
+          f = form.addNumberField(nil, {x = fx, y = y, w = cx + colW - fx, h = h}, n_[1], n_[2], get, set)
+          if n_[5] and f.suffix then f:suffix(n_[5]) end
+          if n_[6] and f.decimals then f:decimals(n_[6]) end
+          self.buttonList[#self.buttonList + 1] = {field = f, needsMotion = c.needsMotion, disabled = c.disabled}
+          if k == 1 and not first then first = f end
+        end
         row.cells[k] = {x = cx, lines = lines, labelY = rowTop + floor((h - #lines * lineH) / 2)}
       end
       if i == focus then field = first end
