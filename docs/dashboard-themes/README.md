@@ -97,8 +97,8 @@ Desktop preview, not radio capture. [Details and limits](Bastion/README.md).
 
 ## NovaFly RC
 
-Radio captures from the Ethos 26.1.2 X18RS simulator (800 × 480, radio
-language German) running this suite with its simulated telemetry.
+Radio captures from the Ethos 26.1.2 X18RS simulator (800 × 480) running
+this suite's English package with its simulated telemetry.
 
 | Preflight | Cockpit | Banks |
 | --- | --- | --- |
