@@ -1,0 +1,7 @@
+{
+  "id": "setup-wizard-elrs-link",
+  "name": "The Setup Wizard's ELRS link card writes the module first and stops when it refuses a value",
+  "step": "Check the Setup Wizard's ELRS link card",
+  "script": "bin/setup_wizard_elrs_link/verify_setup_wizard_elrs_link.lua",
+  "rationale": "Issue #2801: the FC's CRSF link rate and telemetry ratio could only be compared with the transmitter module's on Diagnostics > ELRS Telemetry, outside the Setup Wizard. The Receiver step now has an ELRS link card, shown only with a CRSF receiver: a table of both sides with one result, buttons that make one side take the other's values, and Set on both, which writes chosen values to the module one at a time, reads each back, and only then lets the FC take them. A value the module does not take must stop there, before the FC is written and saved, or the FC would be set to a link the module does not run. The harness drives the real Receiver step and lib/elrslink_task.lua against an emulated ExpressLRS module (the CRSF device ping and parameter read and write frames behind crsf.getSensor()) and an FC that answers MSP_TELEMETRY_CONFIG and records its writes and EEPROM saves. It checks that the card is absent without a CRSF receiver, that it reads and compares both sides, that Set on both writes the module's rate and ratio and then the FC, in that order, that a refused ratio stops with the FC neither written nor saved, and that FC takes module values writes the FC. Its self-test removes the read-back check from the page and requires the refusal checks to go red."
+}
