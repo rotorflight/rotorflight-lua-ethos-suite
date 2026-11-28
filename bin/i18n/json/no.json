@@ -11676,18 +11676,67 @@
           "max_length": 45,
           "reverse_text": false
         },
-        "pwr_bat_body": {
-          "english": "Cell count: 0 detects it automatically. The active battery is shown only.",
-          "translation": "Antall celler: 0 finner dem automatisk. Det aktive batteriet vises bare.",
+        "pwr_src_title": {
+          "english": "Voltage and current",
+          "translation": "Spenning og strøm",
           "needs_translation": false,
-          "max_length": 73,
+          "max_length": 19,
           "reverse_text": false
         },
-        "pwr_cap_body": {
-          "english": "Capacity in mAh. Editing a battery does not activate it.",
-          "translation": "Kapasitet i mAh. Å redigere et batteri aktiverer det ikke.",
+        "pwr_bat_title": {
+          "english": "Batteries",
+          "translation": "Batterier",
           "needs_translation": false,
-          "max_length": 56,
+          "max_length": 9,
+          "reverse_text": false
+        },
+        "pwr_packs": {
+          "english": "Different packs",
+          "translation": "Ulike pakker",
+          "needs_translation": false,
+          "max_length": 15,
+          "reverse_text": false
+        },
+        "pwr_table_body": {
+          "english": "Cells (Auto: the FC detects them) and capacity (mAh) per pack.",
+          "translation": "Celler (Auto: FC finner dem) og kapasitet (mAh) per pakke.",
+          "needs_translation": false,
+          "max_length": 62,
+          "reverse_text": false
+        },
+        "pwr_cells_auto": {
+          "english": "Auto",
+          "translation": "Auto",
+          "needs_translation": false,
+          "max_length": 4,
+          "reverse_text": false
+        },
+        "pwr_sf_mode_off": {
+          "english": "The radio estimates the remaining capacity itself.",
+          "translation": "Senderen anslår selv gjenværende kapasitet.",
+          "needs_translation": false,
+          "max_length": 50,
+          "reverse_text": false
+        },
+        "pwr_sf_mode_voltage": {
+          "english": "The FC estimates the remaining capacity from the pack voltage.",
+          "translation": "FC anslår gjenværende kapasitet ut fra pakkespenningen.",
+          "needs_translation": false,
+          "max_length": 62,
+          "reverse_text": false
+        },
+        "pwr_sf_mode_current": {
+          "english": "The FC counts the used mAh against the pack capacity.",
+          "translation": "FC teller brukte mAh mot pakkens kapasitet.",
+          "needs_translation": false,
+          "max_length": 53,
+          "reverse_text": false
+        },
+        "pwr_sf_mode_combined": {
+          "english": "The FC uses the lower of the voltage and the current estimate.",
+          "translation": "FC bruker det laveste av spennings- og strømanslaget.",
+          "needs_translation": false,
+          "max_length": 62,
           "reverse_text": false
         },
         "pwr_sf_body": {
