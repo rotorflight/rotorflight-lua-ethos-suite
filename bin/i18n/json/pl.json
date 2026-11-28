@@ -6012,6 +6012,12 @@
           "reverse_text": false,
           "max_length": 10
         },
+        "action_set_option": {
+          "english": "Set module option",
+          "translation": "Ustaw opcję modułu",
+          "needs_translation": false,
+          "max_length": 23
+        },
         "confirm_prompt": {
           "english": "Apply packet rate and model match changes to the RF module / Flight Controller?",
           "translation": "Apply packet rate and model match changes to the RF module / Flight Controller?",
@@ -12180,6 +12186,30 @@
           "max_length": 107,
           "reverse_text": false
         },
+        "pit_boom_title": {
+          "english": "Blades along the boom",
+          "translation": "Łopaty wzdłuż belki",
+          "needs_translation": false,
+          "max_length": 23
+        },
+        "pit_boom_text": {
+          "english": "Turn the rotor head by hand until both main blades lie along the tail boom, as the picture shows.",
+          "translation": "Obróć głowicę ręką, aż obie łopaty główne leżą wzdłuż belki ogonowej, jak na rysunku.",
+          "needs_translation": false,
+          "max_length": 103
+        },
+        "pit_boom_check": {
+          "english": "Along the boom",
+          "translation": "Wzdłuż belki",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "pit_boom_next": {
+          "english": "Collective and cyclic are then measured with the blades in this position.",
+          "translation": "Kolektyw i cykl są potem mierzone przy łopatach w tej pozycji.",
+          "needs_translation": false,
+          "max_length": 73
+        },
         "pit_coll_title": {
           "english": "Collective",
           "translation": "Kolektyw",
@@ -12907,6 +12937,126 @@
           "needs_translation": true,
           "reverse_text": false,
           "max_length": 34
+        },
+        "rcv_elrs_title": {
+          "english": "ELRS link",
+          "translation": "Łącze ELRS",
+          "needs_translation": false,
+          "max_length": 17
+        },
+        "rcv_elrs_text": {
+          "english": "The FC's link rate and telemetry ratio must match the ELRS module, or telemetry lags.",
+          "translation": "Częstotliwość łącza i proporcja telemetrii FC muszą pasować do modułu ELRS, inaczej telemetria się opóźnia.",
+          "needs_translation": false,
+          "max_length": 112
+        },
+        "rcv_elrs_fc": {
+          "english": "FC",
+          "translation": "FC",
+          "needs_translation": false,
+          "max_length": 2
+        },
+        "rcv_elrs_module": {
+          "english": "Module",
+          "translation": "Moduł",
+          "needs_translation": false,
+          "max_length": 6
+        },
+        "rcv_elrs_rate": {
+          "english": "Rate",
+          "translation": "Częstotl.",
+          "needs_translation": false,
+          "max_length": 9
+        },
+        "rcv_elrs_ratio": {
+          "english": "Ratio",
+          "translation": "Proporcja",
+          "needs_translation": false,
+          "max_length": 10
+        },
+        "rcv_elrs_match": {
+          "english": "Match",
+          "translation": "Zgodne",
+          "needs_translation": false,
+          "max_length": 10
+        },
+        "rcv_elrs_differ": {
+          "english": "Differ",
+          "translation": "Różne",
+          "needs_translation": false,
+          "max_length": 12
+        },
+        "rcv_elrs_use_fc": {
+          "english": "Module takes FC values",
+          "translation": "Moduł bierze z FC",
+          "needs_translation": false,
+          "max_length": 22
+        },
+        "rcv_elrs_use_module": {
+          "english": "FC takes module values",
+          "translation": "FC bierze z modułu",
+          "needs_translation": false,
+          "max_length": 22
+        },
+        "rcv_elrs_other": {
+          "english": "Other values",
+          "translation": "Inne wartości",
+          "needs_translation": false,
+          "max_length": 14
+        },
+        "rcv_elrs_set_both": {
+          "english": "Set on both",
+          "translation": "Ustaw w obu",
+          "needs_translation": false,
+          "max_length": 19
+        },
+        "rcv_elrs_set_text": {
+          "english": "Choose a rate and a ratio. Set on both writes them to the module, reads each back, then the FC takes them.",
+          "translation": "Wybierz częstotliwość i proporcję. Ustaw w obu zapisuje je w module, odczytuje każdą, potem FC je przejmuje.",
+          "needs_translation": false,
+          "max_length": 111
+        },
+        "rcv_elrs_confirm_fc": {
+          "english": "Set the module's packet rate and telemetry ratio to the FC's values?",
+          "translation": "Ustawić częstotliwość pakietów i proporcję telemetrii modułu na wartości FC?",
+          "needs_translation": false,
+          "max_length": 84
+        },
+        "rcv_elrs_confirm_module": {
+          "english": "Set the FC's link rate and telemetry ratio to the module's values, and save them?",
+          "translation": "Ustawić częstotliwość łącza i proporcję telemetrii FC na wartości modułu i zapisać?",
+          "needs_translation": false,
+          "max_length": 93
+        },
+        "rcv_elrs_confirm_both_fmt": {
+          "english": "Set the module to %s and %s, then let the FC take them and save them?",
+          "translation": "Ustawić moduł na %s i %s, potem pozwolić FC je przejąć i zapisać?",
+          "needs_translation": false,
+          "max_length": 80
+        },
+        "rcv_elrs_confirm_note": {
+          "english": "The link may drop for a moment. Unsaved wizard changes are saved before the FC is written.",
+          "translation": "Łącze może na chwilę zaniknąć. Niezapisane zmiany kreatora zostaną zapisane przed zapisem FC.",
+          "needs_translation": false,
+          "max_length": 112
+        },
+        "rcv_elrs_both_done": {
+          "english": "Module and FC set.",
+          "translation": "Moduł i FC ustawione.",
+          "needs_translation": false,
+          "max_length": 23
+        },
+        "rcv_elrs_both_failed": {
+          "english": "Module refused a value. FC not changed.",
+          "translation": "Moduł odrzucił wartość. FC bez zmian.",
+          "needs_translation": false,
+          "max_length": 47
+        },
+        "rcv_elrs_both_fc_failed": {
+          "english": "Module set. The FC did not take it.",
+          "translation": "Moduł ustawiony. FC tego nie przyjął.",
+          "needs_translation": false,
+          "max_length": 46
         }
       },
       "wizards": {

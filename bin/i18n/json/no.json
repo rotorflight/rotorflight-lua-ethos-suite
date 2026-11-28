@@ -6012,6 +6012,12 @@
           "reverse_text": false,
           "max_length": 10
         },
+        "action_set_option": {
+          "english": "Set module option",
+          "translation": "Sett moduloppsett",
+          "needs_translation": false,
+          "max_length": 23
+        },
         "confirm_prompt": {
           "english": "Apply packet rate and model match changes to the RF module / Flight Controller?",
           "translation": "Apply packet rate and model match changes to the RF module / Flight Controller?",
@@ -12180,6 +12186,30 @@
           "max_length": 107,
           "reverse_text": false
         },
+        "pit_boom_title": {
+          "english": "Blades along the boom",
+          "translation": "Blader langs halebom",
+          "needs_translation": false,
+          "max_length": 23
+        },
+        "pit_boom_text": {
+          "english": "Turn the rotor head by hand until both main blades lie along the tail boom, as the picture shows.",
+          "translation": "Drei rotorhodet for hånd til begge hovedbladene ligger langs halebommen, som på bildet.",
+          "needs_translation": false,
+          "max_length": 103
+        },
+        "pit_boom_check": {
+          "english": "Along the boom",
+          "translation": "Langs bommen",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "pit_boom_next": {
+          "english": "Collective and cyclic are then measured with the blades in this position.",
+          "translation": "Kollektiv og syklisk måles deretter med bladene i denne stillingen.",
+          "needs_translation": false,
+          "max_length": 73
+        },
         "pit_coll_title": {
           "english": "Collective",
           "translation": "Kollektiv",
@@ -12907,6 +12937,126 @@
           "needs_translation": true,
           "reverse_text": false,
           "max_length": 34
+        },
+        "rcv_elrs_title": {
+          "english": "ELRS link",
+          "translation": "ELRS-link",
+          "needs_translation": false,
+          "max_length": 17
+        },
+        "rcv_elrs_text": {
+          "english": "The FC's link rate and telemetry ratio must match the ELRS module, or telemetry lags.",
+          "translation": "FC-ens linkrate og telemetriforhold må passe til ELRS-modulen, ellers henger telemetrien etter.",
+          "needs_translation": false,
+          "max_length": 112
+        },
+        "rcv_elrs_fc": {
+          "english": "FC",
+          "translation": "FC",
+          "needs_translation": false,
+          "max_length": 2
+        },
+        "rcv_elrs_module": {
+          "english": "Module",
+          "translation": "Modul",
+          "needs_translation": false,
+          "max_length": 6
+        },
+        "rcv_elrs_rate": {
+          "english": "Rate",
+          "translation": "Rate",
+          "needs_translation": false,
+          "max_length": 9
+        },
+        "rcv_elrs_ratio": {
+          "english": "Ratio",
+          "translation": "Forhold",
+          "needs_translation": false,
+          "max_length": 10
+        },
+        "rcv_elrs_match": {
+          "english": "Match",
+          "translation": "Like",
+          "needs_translation": false,
+          "max_length": 10
+        },
+        "rcv_elrs_differ": {
+          "english": "Differ",
+          "translation": "Ulike",
+          "needs_translation": false,
+          "max_length": 12
+        },
+        "rcv_elrs_use_fc": {
+          "english": "Module takes FC values",
+          "translation": "Modul tar FC",
+          "needs_translation": false,
+          "max_length": 22
+        },
+        "rcv_elrs_use_module": {
+          "english": "FC takes module values",
+          "translation": "FC tar modul",
+          "needs_translation": false,
+          "max_length": 22
+        },
+        "rcv_elrs_other": {
+          "english": "Other values",
+          "translation": "Andre verdier",
+          "needs_translation": false,
+          "max_length": 14
+        },
+        "rcv_elrs_set_both": {
+          "english": "Set on both",
+          "translation": "Sett på begge",
+          "needs_translation": false,
+          "max_length": 19
+        },
+        "rcv_elrs_set_text": {
+          "english": "Choose a rate and a ratio. Set on both writes them to the module, reads each back, then the FC takes them.",
+          "translation": "Velg rate og forhold. Sett på begge skriver dem til modulen, leser hver tilbake, så tar FC-en dem.",
+          "needs_translation": false,
+          "max_length": 111
+        },
+        "rcv_elrs_confirm_fc": {
+          "english": "Set the module's packet rate and telemetry ratio to the FC's values?",
+          "translation": "Sette modulens pakkerate og telemetriforhold til FC-ens verdier?",
+          "needs_translation": false,
+          "max_length": 84
+        },
+        "rcv_elrs_confirm_module": {
+          "english": "Set the FC's link rate and telemetry ratio to the module's values, and save them?",
+          "translation": "Sette FC-ens linkrate og telemetriforhold til modulens verdier, og lagre dem?",
+          "needs_translation": false,
+          "max_length": 93
+        },
+        "rcv_elrs_confirm_both_fmt": {
+          "english": "Set the module to %s and %s, then let the FC take them and save them?",
+          "translation": "Sette modulen til %s og %s, så la FC-en ta dem og lagre dem?",
+          "needs_translation": false,
+          "max_length": 80
+        },
+        "rcv_elrs_confirm_note": {
+          "english": "The link may drop for a moment. Unsaved wizard changes are saved before the FC is written.",
+          "translation": "Linken kan falle ut et øyeblikk. Ulagrede endringer lagres før FC-en skrives.",
+          "needs_translation": false,
+          "max_length": 112
+        },
+        "rcv_elrs_both_done": {
+          "english": "Module and FC set.",
+          "translation": "Modul og FC satt.",
+          "needs_translation": false,
+          "max_length": 23
+        },
+        "rcv_elrs_both_failed": {
+          "english": "Module refused a value. FC not changed.",
+          "translation": "Modulen avviste en verdi. FC uendret.",
+          "needs_translation": false,
+          "max_length": 47
+        },
+        "rcv_elrs_both_fc_failed": {
+          "english": "Module set. The FC did not take it.",
+          "translation": "Modul satt. FC-en tok det ikke.",
+          "needs_translation": false,
+          "max_length": 46
         }
       },
       "wizards": {
