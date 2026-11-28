@@ -9719,6 +9719,30 @@
           "reverse_text": false,
           "translation": "Torna a 9 gradi"
         },
+        "pit_boom_check": {
+          "english": "Along the boom",
+          "max_length": 16,
+          "needs_translation": false,
+          "translation": "Lungo il trave"
+        },
+        "pit_boom_next": {
+          "english": "Collective and cyclic are then measured with the blades in this position.",
+          "max_length": 73,
+          "needs_translation": false,
+          "translation": "Collettivo e ciclico si misurano poi con le pale in questa posizione."
+        },
+        "pit_boom_text": {
+          "english": "Turn the rotor head by hand until both main blades lie along the tail boom, as the picture shows.",
+          "max_length": 103,
+          "needs_translation": false,
+          "translation": "Ruota la testa a mano finché le due pale principali sono lungo il trave di coda, come in figura."
+        },
+        "pit_boom_title": {
+          "english": "Blades along the boom",
+          "max_length": 23,
+          "needs_translation": false,
+          "translation": "Pale lungo il trave"
+        },
         "pit_calibrate": {
           "english": "Calibrate",
           "max_length": 9,

@@ -12180,6 +12180,30 @@
           "max_length": 107,
           "reverse_text": false
         },
+        "pit_boom_title": {
+          "english": "Blades along the boom",
+          "translation": "Blader langs halebom",
+          "needs_translation": false,
+          "max_length": 23
+        },
+        "pit_boom_text": {
+          "english": "Turn the rotor head by hand until both main blades lie along the tail boom, as the picture shows.",
+          "translation": "Drei rotorhodet for hånd til begge hovedbladene ligger langs halebommen, som på bildet.",
+          "needs_translation": false,
+          "max_length": 103
+        },
+        "pit_boom_check": {
+          "english": "Along the boom",
+          "translation": "Langs bommen",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "pit_boom_next": {
+          "english": "Collective and cyclic are then measured with the blades in this position.",
+          "translation": "Kollektiv og syklisk måles deretter med bladene i denne stillingen.",
+          "needs_translation": false,
+          "max_length": 73
+        },
         "pit_coll_title": {
           "english": "Collective",
           "translation": "Kollektiv",

@@ -12180,6 +12180,30 @@
           "max_length": 107,
           "reverse_text": false
         },
+        "pit_boom_title": {
+          "english": "Blades along the boom",
+          "translation": "主旋翼沿尾管",
+          "needs_translation": false,
+          "max_length": 23
+        },
+        "pit_boom_text": {
+          "english": "Turn the rotor head by hand until both main blades lie along the tail boom, as the picture shows.",
+          "translation": "用手转动旋翼头，直到两片主旋翼都沿尾管方向，如图所示。",
+          "needs_translation": false,
+          "max_length": 103
+        },
+        "pit_boom_check": {
+          "english": "Along the boom",
+          "translation": "沿尾管",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "pit_boom_next": {
+          "english": "Collective and cyclic are then measured with the blades in this position.",
+          "translation": "之后将在此位置测量总距和周期变距。",
+          "needs_translation": false,
+          "max_length": 73
+        },
         "pit_coll_title": {
           "english": "Collective",
           "translation": "总距",

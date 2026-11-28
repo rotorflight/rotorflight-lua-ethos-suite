@@ -9719,6 +9719,30 @@
           "reverse_text": false,
           "translation": "Zpět na 9 stupňů"
         },
+        "pit_boom_check": {
+          "english": "Along the boom",
+          "max_length": 16,
+          "needs_translation": false,
+          "translation": "Podél ocasu"
+        },
+        "pit_boom_next": {
+          "english": "Collective and cyclic are then measured with the blades in this position.",
+          "max_length": 73,
+          "needs_translation": false,
+          "translation": "Kolektiv a cyklika se pak měří s listy v této poloze."
+        },
+        "pit_boom_text": {
+          "english": "Turn the rotor head by hand until both main blades lie along the tail boom, as the picture shows.",
+          "max_length": 103,
+          "needs_translation": false,
+          "translation": "Otočte rotorovou hlavou rukou, až oba hlavní listy leží podél ocasní trubky, jako na obrázku."
+        },
+        "pit_boom_title": {
+          "english": "Blades along the boom",
+          "max_length": 23,
+          "needs_translation": false,
+          "translation": "Listy podél ocasu"
+        },
         "pit_calibrate": {
           "english": "Calibrate",
           "max_length": 9,

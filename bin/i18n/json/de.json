@@ -12180,6 +12180,30 @@
           "max_length": 107,
           "reverse_text": false
         },
+        "pit_boom_title": {
+          "english": "Blades along the boom",
+          "translation": "Blätter längs Heckrohr",
+          "needs_translation": false,
+          "max_length": 23
+        },
+        "pit_boom_text": {
+          "english": "Turn the rotor head by hand until both main blades lie along the tail boom, as the picture shows.",
+          "translation": "Rotorkopf von Hand drehen, bis beide Hauptblätter längs des Heckrohrs liegen, wie im Bild.",
+          "needs_translation": false,
+          "max_length": 103
+        },
+        "pit_boom_check": {
+          "english": "Along the boom",
+          "translation": "Längs Heckrohr",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "pit_boom_next": {
+          "english": "Collective and cyclic are then measured with the blades in this position.",
+          "translation": "Kollektiv und zyklisch werden dann in dieser Blattstellung gemessen.",
+          "needs_translation": false,
+          "max_length": 73
+        },
         "pit_coll_title": {
           "english": "Collective",
           "translation": "Kollektiv",

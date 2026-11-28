@@ -15,7 +15,9 @@
 --   5. the cyclic measure page holds roll at 9 degrees (#2709);
 --   6. the hold angle stepper (#2708) holds the angle it is set to, at most the stored limit, and
 --      either side of zero (the negative side checks the collective geometry), and away from 9
---      degrees the page does not measure or calibrate.
+--      degrees the page does not measure or calibrate;
+--   0. the blades-along-the-boom card (#2801) comes after the safety card, and the measuring pages
+--      cannot be reached, nor anything held, before its confirmation.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -44,6 +46,7 @@ local CHECK_ZERO = "@i18n(app.modules.setup_wizard.pit_check_zero)@"
 local BACK_NINE = "@i18n(app.modules.setup_wizard.pit_back_nine)@"
 local MEASURED = "@i18n(app.modules.setup_wizard.pit_measured)@"
 local HOLD_ANGLE = "@i18n(app.modules.setup_wizard.pit_hold_angle)@"
+local BOOM_CHECK = "@i18n(app.modules.setup_wizard.pit_boom_check)@"
 
 -- The page's screen: records the rows the page last drew.
 local view = {}
@@ -112,16 +115,53 @@ end
 -- ---------------------------------------------------------------------------
 local PAGE = ROOT .. "/src/rfsuite/app/pages/setup_wizard_pitch.lua"
 local source = readFile(PAGE)
-local node = assert(load(source, "@" .. PAGE))().new(wiz)
-node.build()
-view.onStart()
 
--- Forward until the first measure page.
-for _ = 1, 10 do
-  node.build()
-  if hasMeasure() then break end
-  view.forward.press()
+-- From the safety card past the boom card's confirmation to the first measure page.
+local function toMeasure(page)
+  page.build()
+  view.onStart()
+  page.build()
+  local boom = rowWithLabel(BOOM_CHECK)
+  if boom then
+    boom.toggle[2](true)
+    page.build()
+  end
+  for _ = 1, 10 do
+    page.build()
+    if hasMeasure() then break end
+    view.forward.press()
+  end
 end
+
+print("the blades along the boom (#2801)")
+do
+  local node = assert(load(source, "@" .. PAGE))().new(wiz)
+  node.build()
+  view.onStart()
+  node.build()
+  local boom = rowWithLabel(BOOM_CHECK)
+  check("0a. Start on the safety card opens the boom card", boom ~= nil and boom.toggle ~= nil)
+  check("0b. Next is greyed out before the confirmation", view.forward ~= nil and view.forward.disabled == true)
+  -- The measuring pages stay out of reach: Next pressed anyway (the rotary encoder, a stale field)
+  -- leaves the page on the boom card, and nothing is held.
+  for _ = 1, 3 do
+    view.forward.press()
+    node.build()
+  end
+  check("0c. Next before the confirmation does not reach a measuring page",
+    not hasMeasure() and rowWithLabel(BOOM_CHECK) ~= nil)
+  check("0d. nothing is held before the confirmation", lastHold() == nil, "a hold was sent")
+  rowWithLabel(BOOM_CHECK).toggle[2](true)
+  node.build()
+  check("0e. Next is offered once the blades are confirmed", view.forward ~= nil and view.forward.disabled ~= true)
+  view.forward.press()
+  node.build()
+  check("0f. then Next opens the collective measure page", hasMeasure())
+  holds = {}
+end
+
+local node = assert(load(source, "@" .. PAGE))().new(wiz)
+toMeasure(node)
 
 print("the measure page at 9 degrees")
 do
@@ -274,13 +314,7 @@ if selfTest then
     holds = {}
     view.rows = nil
     local sabotaged = assert(load(mutated, "@" .. PAGE))().new(wiz)
-    sabotaged.build()
-    view.onStart()
-    for _ = 1, 10 do
-      sabotaged.build()
-      if hasMeasure() then break end
-      view.forward.press()
-    end
+    toMeasure(sabotaged)
     check("self-test: without the toggle there is no check at 0 degrees (the checks above go red)",
       rowWithAnswer(CHECK_ZERO) == nil, "the check row is still there")
   end
@@ -296,19 +330,33 @@ if selfTest then
     view.rows = nil
     wiz.inputs.collective = {max = heli.limitRaw(10)}
     local unbounded = assert(load(bounded, "@" .. PAGE))().new(wiz)
-    unbounded.build()
-    view.onStart()
-    for _ = 1, 10 do
-      unbounded.build()
-      if hasMeasure() then break end
-      view.forward.press()
-    end
+    toMeasure(unbounded)
     local stepper = rowWithLabel(HOLD_ANGLE)
     stepper.number[4](1200)
     unbounded.build()
     local hold = lastHold()
     check("self-test: without the bound the stepper holds past the limit (the checks above go red)",
       hold ~= nil and hold.collective ~= heli.swashRaw(10), "collective=" .. tostring(hold and hold.collective))
+  end
+
+  print()
+  print("--self-test: the measuring pages must be reachable without the boom confirmation's guards")
+  local unguarded, g1 = source:gsub("if boomAnswers%.boom ~= true then return end", "", 1)
+  local g2
+  unguarded, g2 = unguarded:gsub('if screen ~= "safety" and boomAnswers%.boom ~= true then screen = "boom" end', "", 1)
+  check("self-test: both guards were found in the page exactly once", g1 == 1 and g2 == 1,
+    "replacements=" .. g1 .. "/" .. g2)
+  if g1 == 1 and g2 == 1 then
+    holds = {}
+    view.rows = nil
+    local open = assert(load(unguarded, "@" .. PAGE))().new(wiz)
+    open.build()
+    view.onStart()
+    open.build()
+    view.forward.press()
+    open.build()
+    check("self-test: without the guards Next reaches a measuring page unconfirmed (check 0c goes red)",
+      hasMeasure(), "still on the boom card")
   end
 end
 

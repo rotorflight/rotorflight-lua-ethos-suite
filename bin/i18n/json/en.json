@@ -10617,6 +10617,30 @@
           "needs_translation": false,
           "max_length": 107
         },
+        "pit_boom_title": {
+          "english": "Blades along the boom",
+          "translation": "Blades along the boom",
+          "needs_translation": false,
+          "max_length": 23
+        },
+        "pit_boom_text": {
+          "english": "Turn the rotor head by hand until both main blades lie along the tail boom, as the picture shows.",
+          "translation": "Turn the rotor head by hand until both main blades lie along the tail boom, as the picture shows.",
+          "needs_translation": false,
+          "max_length": 103
+        },
+        "pit_boom_check": {
+          "english": "Along the boom",
+          "translation": "Along the boom",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "pit_boom_next": {
+          "english": "Collective and cyclic are then measured with the blades in this position.",
+          "translation": "Collective and cyclic are then measured with the blades in this position.",
+          "needs_translation": false,
+          "max_length": 73
+        },
         "pit_coll_title": {
           "english": "Collective",
           "translation": "Collective",

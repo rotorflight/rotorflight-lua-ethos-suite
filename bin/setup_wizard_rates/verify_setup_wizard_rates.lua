@@ -150,6 +150,12 @@ node.build()
 check("3. the safety page offers Start", type(view.onStart), "function")
 view.onStart()
 
+-- The blades-along-the-boom card (#2801) comes next: confirmed, so Next goes on.
+node.build()
+for _, row in ipairs(view.rows or {}) do
+  if row.label == "@i18n(app.modules.setup_wizard.pit_boom_check)@" then row.toggle[2](true) end
+end
+
 -- Forward through the base pages until the full-stick page.
 for _ = 1, 10 do
   node.build()

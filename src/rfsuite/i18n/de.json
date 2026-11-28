@@ -9719,6 +9719,30 @@
           "reverse_text": false,
           "translation": "Zurück zu 9 Grad"
         },
+        "pit_boom_check": {
+          "english": "Along the boom",
+          "max_length": 16,
+          "needs_translation": false,
+          "translation": "Längs Heckrohr"
+        },
+        "pit_boom_next": {
+          "english": "Collective and cyclic are then measured with the blades in this position.",
+          "max_length": 73,
+          "needs_translation": false,
+          "translation": "Kollektiv und zyklisch werden dann in dieser Blattstellung gemessen."
+        },
+        "pit_boom_text": {
+          "english": "Turn the rotor head by hand until both main blades lie along the tail boom, as the picture shows.",
+          "max_length": 103,
+          "needs_translation": false,
+          "translation": "Rotorkopf von Hand drehen, bis beide Hauptblätter längs des Heckrohrs liegen, wie im Bild."
+        },
+        "pit_boom_title": {
+          "english": "Blades along the boom",
+          "max_length": 23,
+          "needs_translation": false,
+          "translation": "Blätter längs Heckrohr"
+        },
         "pit_calibrate": {
           "english": "Calibrate",
           "max_length": 9,

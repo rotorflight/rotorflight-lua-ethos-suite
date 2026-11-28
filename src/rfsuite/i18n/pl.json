@@ -9719,6 +9719,30 @@
           "reverse_text": false,
           "translation": "Wróć do 9 stopni"
         },
+        "pit_boom_check": {
+          "english": "Along the boom",
+          "max_length": 16,
+          "needs_translation": false,
+          "translation": "Wzdłuż belki"
+        },
+        "pit_boom_next": {
+          "english": "Collective and cyclic are then measured with the blades in this position.",
+          "max_length": 73,
+          "needs_translation": false,
+          "translation": "Kolektyw i cykl są potem mierzone przy łopatach w tej pozycji."
+        },
+        "pit_boom_text": {
+          "english": "Turn the rotor head by hand until both main blades lie along the tail boom, as the picture shows.",
+          "max_length": 103,
+          "needs_translation": false,
+          "translation": "Obróć głowicę ręką, aż obie łopaty główne leżą wzdłuż belki ogonowej, jak na rysunku."
+        },
+        "pit_boom_title": {
+          "english": "Blades along the boom",
+          "max_length": 23,
+          "needs_translation": false,
+          "translation": "Łopaty wzdłuż belki"
+        },
         "pit_calibrate": {
           "english": "Calibrate",
           "max_length": 9,

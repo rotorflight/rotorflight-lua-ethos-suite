@@ -9719,6 +9719,30 @@
           "reverse_text": false,
           "translation": "Terug naar 9 graden"
         },
+        "pit_boom_check": {
+          "english": "Along the boom",
+          "max_length": 16,
+          "needs_translation": false,
+          "translation": "Langs de buis"
+        },
+        "pit_boom_next": {
+          "english": "Collective and cyclic are then measured with the blades in this position.",
+          "max_length": 73,
+          "needs_translation": false,
+          "translation": "Collectief en cyclisch worden daarna in deze bladstand gemeten."
+        },
+        "pit_boom_text": {
+          "english": "Turn the rotor head by hand until both main blades lie along the tail boom, as the picture shows.",
+          "max_length": 103,
+          "needs_translation": false,
+          "translation": "Draai de rotorkop met de hand tot beide hoofdbladen langs de staartbuis liggen, zoals op de afbeelding."
+        },
+        "pit_boom_title": {
+          "english": "Blades along the boom",
+          "max_length": 23,
+          "needs_translation": false,
+          "translation": "Bladen langs staartbuis"
+        },
         "pit_calibrate": {
           "english": "Calibrate",
           "max_length": 9,

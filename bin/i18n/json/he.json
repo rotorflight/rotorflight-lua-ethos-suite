@@ -12180,6 +12180,30 @@
           "max_length": 107,
           "reverse_text": true
         },
+        "pit_boom_title": {
+          "english": "Blades along the boom",
+          "translation": "להבים לאורך הזנב",
+          "needs_translation": false,
+          "max_length": 23
+        },
+        "pit_boom_text": {
+          "english": "Turn the rotor head by hand until both main blades lie along the tail boom, as the picture shows.",
+          "translation": "סובבו את ראש הרוטור ביד עד ששני הלהבים מונחים לאורך צינור הזנב, כמו בתמונה.",
+          "needs_translation": false,
+          "max_length": 103
+        },
+        "pit_boom_check": {
+          "english": "Along the boom",
+          "translation": "לאורך הזנב",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "pit_boom_next": {
+          "english": "Collective and cyclic are then measured with the blades in this position.",
+          "translation": "קולקטיב וציקלי נמדדים אחר כך כשהלהבים במצב זה.",
+          "needs_translation": false,
+          "max_length": 73
+        },
         "pit_coll_title": {
           "english": "Collective",
           "translation": "קולקטיב",
