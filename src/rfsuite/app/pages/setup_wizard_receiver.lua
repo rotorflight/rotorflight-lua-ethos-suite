@@ -1051,19 +1051,21 @@ local function new(wiz)
   local function elrsModuleValues()
     local link = elrs().getLinkSummary()
     if not link or not link.packetRate then return nil end
-    return link.packetRate, link.telemetryRatio, link.telemetryRatioLabel
+    return link.packetRate, link.telemetryRatio, link.telemetryRatioLabel, link.telemetryRatioKind
   end
 
   -- The table's strings and the one result: unknown ("--") while a side is missing, never a match.
   local function elrsTable()
     local fcRate, fcRatio = elrsFcValues()
-    local mRate, mRatio, mRatioLabel = elrsModuleValues()
+    local mRate, mRatio, mRatioLabel, mKind = elrsModuleValues()
+    -- Race sends telemetry only disarmed (Off armed): shown by its name, and never a match.
+    local race = mKind == "race"
     elrsCells[1] = fcRate and string.format("%d Hz", fcRate) or "--"
     elrsCells[2] = mRate and string.format("%d Hz", mRate) or "--"
     elrsCells[3] = fcRatio and string.format("1:%d", fcRatio) or "--"
-    elrsCells[4] = mRatio and string.format("1:%d", mRatio) or (mRate and mRatioLabel) or "--"
-    if fcRate and mRate and mRatio then
-      local same = fcRate == mRate and fcRatio == mRatio
+    elrsCells[4] = (mRatio and not race) and string.format("1:%d", mRatio) or (mRate and mRatioLabel) or "--"
+    if fcRate and mRate and (mRatio or mRatioLabel) then
+      local same = not race and mRatio ~= nil and fcRate == mRate and fcRatio == mRatio
       elrsResult, elrsResultKind = same and T.elrsMatch or T.elrsDiffer, same and "good" or "bad"
     else
       elrsResult, elrsResultKind = "--", nil
@@ -1117,8 +1119,21 @@ local function new(wiz)
     wiz.rebuild()
   end
 
+  -- How long Set on both waits for the link (a rate change can drop it for a moment) or for the
+  -- wizard's save before it gives up, seconds.
+  local PLAN_HOLD = 15
+  -- True while the plan may still wait: it tries again on the next wakeup.
+  local function elrsHold(plan)
+    local now = os.clock()
+    if not plan.holdUntil then plan.holdUntil = now + PLAN_HOLD end
+    return now < plan.holdUntil
+  end
+
   -- One step of Set on both, from wakeup once the task is idle: the module's options one at a
-  -- time, each read back by a probe; then the FC takes the module's values.
+  -- time, each read back by a probe; then the wizard's own unsaved changes are saved (the task
+  -- saves the FC's EEPROM, which would store them too), and the FC takes the module's values.
+  -- A step that cannot start for want of the link, or a read-back that finds no field, waits
+  -- for it (PLAN_HOLD); a value the module reads back different stops the plan at once.
   local function elrsRunPlan()
     local task = elrs()
     local plan = elrsPlan
@@ -1127,44 +1142,80 @@ local function new(wiz)
       for k in pairs(elrsDraft) do elrsDraft[k] = nil end
       return elrsStopPlan(T.elrsBothDone)
     end
+    if wiz.armed() then return elrsStopPlan(nil) end
     if not plan.started then
-      plan.started, plan.readBack = true, false
       local ok
       if step.kind == "fc" then
+        -- Only now, with every module value taken: a refusal leaves the wizard's changes unsaved.
+        if wiz.hasPending() then
+          if not plan.saveAsked then
+            plan.saveAsked = true
+            wiz.saveThen(function() end)
+          end
+          if not elrsHold(plan) then return elrsStopPlan(T.elrsBothFcFailed) end
+          return
+        end
         ok = task.start(task.MODE_ELRS_TO_ROTORFLIGHT)
       else
         ok = task.start(task.MODE_SELECT_OPTION, step.kind, step.index)
       end
-      -- Not started (no link, armed...): the task's status says why.
-      if not ok then elrsStopPlan(nil) end
+      if not ok then
+        -- Not started: no link yet (wait for it), or armed (the task's status says why).
+        if not task.statusIs("unavailableArmed") and elrsHold(plan) then return end
+        return elrsStopPlan(nil)
+      end
+      plan.started, plan.readBack = true, false
       return
     end
     if step.kind == "fc" then
       if task.statusIs("rotorflightUpdated") or task.statusIs("rfMatchesElrs") then
-        plan.at, plan.started = plan.at + 1, false
+        plan.at, plan.started, plan.holdUntil = plan.at + 1, false, nil
+        return
+      end
+      -- The FC's config could not be read (the link): try again while it may wait.
+      if task.statusIs("rotorflightConfigNotReady") and elrsHold(plan) then
+        plan.started = false
         return
       end
       return elrsStopPlan(T.elrsBothFcFailed)
     end
     if not plan.readBack then
-      -- The write went out: read the module again before anything else.
-      plan.readBack = true
-      if not task.start(task.MODE_PROBE) then elrsStopPlan(T.elrsBothFailed) end
-      return
+      -- A write cut short by a lost link is sent again; otherwise the module is read again.
+      if task.statusIs("requiresActiveLink") then
+        plan.started = false
+        if elrsHold(plan) then return end
+        return elrsStopPlan(T.elrsBothFailed)
+      end
+      if task.start(task.MODE_PROBE) then
+        plan.readBack = true
+        return
+      end
+      if not task.statusIs("unavailableArmed") and elrsHold(plan) then return end
+      return elrsStopPlan(T.elrsBothFailed)
     end
-    local field = step.kind == "rate" and task.getRateField() or task.getRatioField()
-    if not field or field.selectedIndex ~= step.index then
+    -- The step's own field only: a rate step never takes the ratio's index for its read-back.
+    local field
+    if step.kind == "rate" then field = task.getRateField() else field = task.getRatioField() end
+    if not field then
+      -- Not read (the module did not answer): read it again while the plan may wait.
+      plan.readBack = false
+      if elrsHold(plan) then return end
+      return elrsStopPlan(T.elrsBothFailed)
+    end
+    if field.selectedIndex ~= step.index then
       -- The module did not take it: stop here, the FC is left alone.
       return elrsStopPlan(T.elrsBothFailed)
     end
-    plan.at, plan.started = plan.at + 1, false
+    plan.at, plan.started, plan.holdUntil = plan.at + 1, false, nil
   end
 
   local function elrsStartAction(action)
     local task = elrs()
     elrsNotice = nil
     if action == "useFc" then
-      -- The module's options are written without a read back: read both sides after.
+      -- From the FC's values as they are now, not a copy read earlier; the module's options are
+      -- written without a read back: read both sides after.
+      task.forgetFcConfig()
       task.start(task.MODE_ROTORFLIGHT_TO_ELRS)
       elrsRewalk = true
     elseif action == "useModule" then
@@ -1174,17 +1225,18 @@ local function new(wiz)
       if elrsDraft.rate then elrsPlanSteps[#elrsPlanSteps + 1] = {kind = "rate", index = elrsDraft.rate} end
       if elrsDraft.ratio then elrsPlanSteps[#elrsPlanSteps + 1] = {kind = "ratio", index = elrsDraft.ratio} end
       elrsPlanSteps[#elrsPlanSteps + 1] = {kind = "fc"}
-      elrsPlan = {steps = elrsPlanSteps, at = 1, started = false, readBack = false}
+      elrsPlan = {steps = elrsPlanSteps, at = 1, started = false, readBack = false, holdUntil = nil}
     end
     go("elrs")
   end
 
   -- The confirmed action. The task saves the FC's side itself, which would store the wizard's
-  -- unsaved changes too: they are saved first.
+  -- unsaved changes too: they are saved before the FC is written (FC takes module values first
+  -- thing; Set on both once the module has taken its values). The module alone saves nothing.
   local function elrsConfirmed()
     if not elrsWritable() then return end
     local action = elrsAction
-    if wiz.hasPending() then
+    if action == "useModule" and wiz.hasPending() then
       wiz.saveThen(function() elrsStartAction(action) end)
     else
       elrsStartAction(action)
@@ -1268,8 +1320,9 @@ local function new(wiz)
     elseif elrsPlan then
       elrsRunPlan()
     elseif elrsRewalk then
+      -- Both sides read fresh: the FC's values may have changed since an earlier visit.
       elrsRewalk = false
-      task.refreshFcConfig()
+      task.forgetFcConfig()
       task.start(task.MODE_PROBE)
     end
     -- Rebuilt only when something shown changed (a read replaces the task's tables).
@@ -1336,7 +1389,8 @@ local function new(wiz)
         scr:text(T.elrsTitle, T.elrsText)
         -- Each way needs the side it copies from read first (the module's lists for the FC's values).
         local fcKnown = elrsFcValues() ~= nil and elrs().getRateField() ~= nil
-        local moduleKnown = elrsModuleValues() ~= nil
+        local mRate, mRatio, _, mKind = elrsModuleValues()
+        local moduleKnown = mRate ~= nil and mRatio ~= nil and mKind ~= "race"
         local field = scr:checks({
           {answer = T.elrsUseFc, disabled = not writable or not fcKnown, press = function() elrsAsk("useFc") end},
           {answer = T.elrsUseModule, disabled = not writable or not moduleKnown,

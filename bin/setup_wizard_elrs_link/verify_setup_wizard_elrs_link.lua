@@ -59,6 +59,7 @@ local RATES = {"50Hz(-115dBm)", "100Hz Full(-112dBm)", "150Hz(-112dBm)", "250Hz(
   "333Hz Full(-105dBm)", "500Hz(-105dBm)"}
 local RATIOS = {"Std", "Off", "1:128", "1:64", "1:32", "1:16", "1:8", "1:4", "1:2", "Race"}
 local module, frames, moduleWrites
+local reconnectAt = nil   -- the link comes back at this clock (a write dropped it)
 local log   -- what the module and the FC were sent, in order
 local function resetModule()
   -- Field 1 the packet rate (500 Hz), field 2 the telemetry ratio (1:128).
@@ -90,7 +91,8 @@ local sensor = {
     elseif command == 0x2C then
       local field = module.fields[payload[3]]
       if field then
-        local data = {0xEA, 0xEE, payload[3], 0, 0, 9}
+        if log then log[#log + 1] = "module_read:" .. payload[3] .. "=" .. field.value end
+        local data = {0xEA, 0xEE, payload[3], 0, 0, field.hidden and (9 + 128) or 9}
         bytes(data, field.name)
         bytes(data, table.concat(field.options, ";"))
         for _, b in ipairs({field.value, 0, #field.options - 1, 0}) do data[#data + 1] = b end
@@ -99,9 +101,17 @@ local sensor = {
       end
     elseif command == 0x2D then
       moduleWrites[#moduleWrites + 1] = {field = payload[3], value = payload[4]}
-      if log then log[#log + 1] = "module_write" end
+      if log then log[#log + 1] = "module_write:" .. payload[3] .. "=" .. payload[4] end
       local field = module.fields[payload[3]]
       if field and not module.refuse[payload[3]] then field.value = payload[4] end
+      -- A rate the module then hides from its parameter list (its read-back finds no rate field).
+      if field and module.hideAfterWrite == payload[3] then field.hidden = true end
+      -- The link drops with the write, and comes back a few seconds later (settle()).
+      if module.dropOnWrite then
+        module.dropOnWrite = false
+        reconnectAt = clock + 3
+        package.loaded["rfsuite.lib.bus"].publish("session.update", {connected = false, isArmed = false, mspTransport = "crsf"})
+      end
     end
   end,
 }
@@ -111,6 +121,10 @@ crsf = {getSensor = function() return sensor end}
 -- The FC: MSP_TELEMETRY_CONFIG and the EEPROM. Everything sent is logged in order.
 -- ---------------------------------------------------------------------------
 local fc
+local fcFailSave = false
+local readBackOrder
+local pending = false     -- the wizard's unsaved changes
+local failedLabels = {}   -- the checks that failed, by their number ("4c")
 local function resetFc()
   fc = {telemetry_inverted = 0, halfDuplex = 0, enableSensors = 0, pinSwap = 0, crsf_telemetry_mode = 1,
     crsf_telemetry_link_rate = 250, crsf_telemetry_link_ratio = 64, slots = {}}
@@ -140,7 +154,11 @@ package.loaded["rfsuite.lib.bus"] = {
       m.processReply(nil, {})
     elseif m.command == 250 then
       log[#log + 1] = "fc_save"
-      m.processReply(nil, {})
+      if fcFailSave then
+        if m.errorHandler then m.errorHandler("nack") end
+      else
+        m.processReply(nil, {})
+      end
     end
   end,
   subscribe = function(topic, h)
@@ -190,7 +208,10 @@ local function run(provider)
   local failures, checks = 0, 0
   local function check(label, ok, detail)
     checks = checks + 1
-    if not ok then failures = failures + 1 end
+    if not ok then
+      failures = failures + 1
+      failedLabels[label:match("^(%S+)%.") or label] = true
+    end
     print(string.format("  %s  %s%s", ok and "ok  " or "FAIL", label, (not ok and detail) and ("  (" .. tostring(detail) .. ")") or ""))
   end
 
@@ -212,8 +233,12 @@ local function run(provider)
     canMove = function() return true end,
     armed = function() return false end,
     apiAtLeast = function() return true end,
-    hasPending = function() return false end,
-    saveThen = function(fn) fn() end,
+    hasPending = function() return pending end,
+    saveThen = function(fn)
+      if pending then log[#log + 1] = "wizard_save" end
+      pending = false
+      fn()
+    end,
     wrapLines = function(text) return {text} end,
     fetch = function(specs, done)
       local results = {}
@@ -235,6 +260,10 @@ local function run(provider)
   local function settle(limit)
     for _ = 1, limit or 400 do
       clock = clock + 0.1
+      if reconnectAt and clock >= reconnectAt then
+        reconnectAt = nil
+        package.loaded["rfsuite.lib.bus"].publish("session.update", {connected = true, isArmed = false, mspTransport = "crsf"})
+      end
       step.wakeup(clock)
     end
   end
@@ -252,6 +281,32 @@ local function run(provider)
   end
   local function optionIndex(list, label)
     for i, v in ipairs(list) do if v == label then return i - 1 end end
+  end
+  local function status(key) return drawnTexts()[T(key)] == true end
+  local function reenter()
+    shown.back()
+    shown.forward.press()
+    settle()
+  end
+  -- The entries appear in the log in this order (others may come between them).
+  readBackOrder = function(want)
+    local at = 1
+    for _, e in ipairs(log) do
+      if e == want[at] then at = at + 1 end
+      if at > #want then return true end
+    end
+    return false
+  end
+  local function index(entry)
+    for i, e in ipairs(log) do if e == entry then return i end end
+    return nil
+  end
+  local function setBoth(rate, ratio)
+    button(T("rcv_elrs_other")).press()
+    if rate then choice(T("rcv_elrs_rate")).set(optionIndex(RATES, rate)) end
+    if ratio then choice(T("rcv_elrs_ratio")).set(optionIndex(RATIOS, ratio)) end
+    button(T("rcv_elrs_set_both")).press()
+    button(T("rcv_elrs_set_both")).press()
   end
   local function count(entry)
     local n = 0
@@ -293,10 +348,9 @@ local function run(provider)
   check("3d. then the FC took the module's values and saved them",
     fc.crsf_telemetry_link_rate == 333 and fc.crsf_telemetry_link_ratio == 32 and count("fc_write") == 1
     and count("fc_save") == 1, fc.crsf_telemetry_link_rate .. " Hz 1:" .. fc.crsf_telemetry_link_ratio)
-  local order = {}
-  for _, e in ipairs(log) do if e ~= "fc_read" then order[#order + 1] = e end end
-  check("3e. in that order: the module, then the FC", table.concat(order, ",") ==
-    "module_write,module_write,fc_write,fc_save", table.concat(order, ","))
+  check("3e. each module value is read back before the next write, the FC's included",
+    readBackOrder({"module_write:1=4", "module_read:1=4", "module_write:2=4", "module_read:2=4", "fc_write", "fc_save"}),
+    table.concat(log, ","))
   check("3f. the card says both are set", drawnTexts()[T("rcv_elrs_both_done")] == true, table.concat(drawn, " | "))
 
   print("a value the module does not take")
@@ -329,6 +383,104 @@ local function run(provider)
     fc.crsf_telemetry_link_rate == 250 and fc.crsf_telemetry_link_ratio == 32 and count("fc_save") == 1,
     fc.crsf_telemetry_link_rate .. " Hz 1:" .. fc.crsf_telemetry_link_ratio)
 
+  print("the FC read fresh when the card opens, and before Module takes FC values")
+  resetModule()
+  resetFc()
+  reenter()
+  -- Changed elsewhere since (another page, the Configurator), the link kept.
+  fc.crsf_telemetry_link_rate, fc.crsf_telemetry_link_ratio = 150, 16
+  reenter()
+  local fresh = drawnTexts()
+  check("7a. reopened, the card shows the FC's values as they are now", fresh["150 Hz"] and fresh["1:16"],
+    table.concat(drawn, " | "))
+  fc.crsf_telemetry_link_rate, fc.crsf_telemetry_link_ratio = 100, 8
+  log = {}
+  button(T("rcv_elrs_use_fc")).press()
+  button(T("rcv_elrs_use_fc")).press()
+  settle()
+  check("7b. Module takes FC values reads the FC first and copies those values",
+    module.fields[1].value == optionIndex(RATES, "100Hz Full(-112dBm)") and module.fields[2].value == optionIndex(RATIOS, "1:8")
+    and (index("fc_read") or 99) < (index("module_write:2=" .. optionIndex(RATIOS, "1:8")) or 0),
+    table.concat(log, ","))
+
+  print("unsaved wizard changes")
+  resetModule()
+  resetFc()
+  reenter()
+  pending, log = true, {}
+  button(T("rcv_elrs_use_fc")).press()
+  button(T("rcv_elrs_use_fc")).press()
+  settle()
+  check("8a. Module takes FC values saves nothing of the wizard (the FC is not written)", count("wizard_save") == 0
+    and pending == true, table.concat(log, ","))
+  module.refuse[2] = true
+  log = {}
+  setBoth("250Hz(-108dBm)", "1:16")
+  settle()
+  check("8b. a module refusal leaves the wizard's changes unsaved", count("wizard_save") == 0 and pending == true
+    and count("fc_write") == 0, table.concat(log, ","))
+  module.refuse[2] = nil
+  log = {}
+  setBoth("150Hz(-112dBm)", "1:8")
+  settle()
+  check("8c. accepted by the module, the wizard's changes are saved before the FC is written",
+    readBackOrder({"module_read:2=" .. optionIndex(RATIOS, "1:8"), "wizard_save", "fc_write", "fc_save"}),
+    table.concat(log, ","))
+  pending = false
+
+  print("the link drops with a write")
+  resetModule()
+  resetFc()
+  reenter()
+  module.dropOnWrite = true
+  log = {}
+  setBoth("333Hz Full(-105dBm)", "1:32")
+  settle()
+  check("9. Set on both waits for the link and finishes", fc.crsf_telemetry_link_rate == 333
+    and fc.crsf_telemetry_link_ratio == 32 and status("rcv_elrs_both_done"), table.concat(log, ","))
+
+  print("a rate read-back with no rate field")
+  resetModule()
+  resetFc()
+  module.fields[2].value = optionIndex(RATIOS, "1:32")   -- the ratio's index is the rate asked for
+  reenter()
+  module.hideAfterWrite = 1
+  log = {}
+  setBoth("333Hz Full(-105dBm)", nil)
+  settle()
+  check("10. the ratio field is not taken for the rate's read-back: the FC is not written",
+    count("fc_write") == 0 and status("rcv_elrs_both_failed"), table.concat(log, ","))
+
+  print("Race and Off")
+  resetModule()
+  resetFc()
+  module.fields[1].value = optionIndex(RATES, "250Hz(-108dBm)")
+  module.fields[2].value = optionIndex(RATIOS, "Race")
+  reenter()
+  local race = drawnTexts()
+  check("11a. Race is shown by its name, and not as a match", race["Race"] and race[T("rcv_elrs_differ")]
+    and not race[T("rcv_elrs_match")], table.concat(drawn, " | "))
+  check("11b. FC takes module values is off with Race", button(T("rcv_elrs_use_module")).disabled == true)
+  module.fields[2].value = optionIndex(RATIOS, "Off")
+  reenter()
+  check("11c. FC takes module values is off with the ratio Off", button(T("rcv_elrs_use_module")).disabled == true)
+
+  print("a failed FC save is saved again")
+  resetModule()
+  resetFc()
+  reenter()
+  fcFailSave = true
+  button(T("rcv_elrs_use_module")).press()
+  button(T("rcv_elrs_use_module")).press()
+  settle()
+  fcFailSave = false
+  log = {}
+  button(T("rcv_elrs_use_module")).press()
+  button(T("rcv_elrs_use_module")).press()
+  settle()
+  check("12. the FC already has the values in RAM, so the retry saves them", count("fc_save") == 1
+    and count("fc_write") == 0, table.concat(log, ","))
+
   print("leaving the card")
   shown.forward.press()
   check("6. Next on the ELRS card goes to the channel order", shown.title == T("rcv_order_title"), shown.title)
@@ -345,19 +497,25 @@ if SELF_TEST then
   local f = assert(io.open(SRC .. "app/pages/setup_wizard_receiver.lua", "rb"))
   local source = f:read("a")
   f:close()
-  local mutant, n = source:gsub("if not field or field%.selectedIndex ~= step%.index then", "if false then", 1)
+  local mutant, n = source:gsub("if field%.selectedIndex ~= step%.index then", "if false then", 1)
   if n ~= 1 then
     print("self-test: the read-back check was not found in the page")
     os.exit(1)
   end
-  pageOverride = mutant
-  print("--self-test: without the read-back check the FC must be written after a refusal")
-  local failures = runAll()
-  if failures == 0 then
-    print("self-test: the mutant passed, so the checks cannot go red")
+  print("--self-test: the page as it is must pass")
+  if runAll() ~= 0 then
+    print("self-test: the page itself fails, so the mutant proves nothing")
     os.exit(1)
   end
-  print(string.format("OK  self-test: %d check(s) went red without the read-back check", failures))
+  pageOverride = mutant
+  failedLabels = {}
+  print("--self-test: without the read-back check the FC must be written after a refusal")
+  runAll()
+  if not failedLabels["4c"] then
+    print("self-test: check 4c (the FC not written after a refusal) did not go red")
+    os.exit(1)
+  end
+  print("OK  self-test: check 4c went red without the read-back check")
   os.exit(0)
 end
 

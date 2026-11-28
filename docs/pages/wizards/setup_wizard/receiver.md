@@ -26,8 +26,8 @@ model is armed.
 | Servos unplugged, All blades removed | Two toggles on the prepare card (No / Yes). Start is enabled once both are Yes. |
 | Protocol | The receiver protocol, in alphabetical order. F.Port2 is offered only on API 12.7 to 12.9; from 12.10 the FBUS driver detects it. Choosing a protocol writes it to the flight controller. A wrong protocol cuts the radio link, so the card warns first. |
 | Save and restart | Saves the protocol and restarts the flight controller, which applies it. |
-| ELRS link | Only when the receiver protocol is CRSF / ELRS (#2801). A table shows the flight controller's CRSF link rate and telemetry ratio beside the ExpressLRS transmitter module's, with one result: *Match* or *Differ* (`--` while a side is not read yet). Both sides are read when the card opens. *Module takes FC values* sets the module's packet rate and telemetry ratio to the flight controller's; *FC takes module values* sets the flight controller's to the module's and saves them. |
-| ELRS link: Other values, Set on both | Choose a packet rate and a telemetry ratio from the module's own lists (only those the flight controller can take: a ratio of 1:n or Std, not Off or Race). *Set on both* writes them to the module first, one at a time, and reads each back; only then does the flight controller take the module's values and save them. A value the module does not take stops there and leaves the flight controller unchanged, and the card says so. |
+| ELRS link | Only when the receiver protocol is CRSF / ELRS (#2801). A table shows the flight controller's CRSF link rate and telemetry ratio beside the ExpressLRS transmitter module's, with one result: *Match* or *Differ* (`--` while a side is not read yet). A module ratio of *Race* (telemetry only while disarmed) or *Off* is shown by its name and never as a match. Both sides are read fresh each time the card opens, and the flight controller again before *Module takes FC values*. *Module takes FC values* sets the module's packet rate and telemetry ratio to the flight controller's; *FC takes module values* sets the flight controller's to the module's and saves them; it is greyed out while the module's ratio is *Off* or *Race*. |
+| ELRS link: Other values, Set on both | Choose a packet rate and a telemetry ratio from the module's own lists (only those the flight controller can take: a ratio of 1:n or Std, not Off or Race). *Set on both* writes them to the module first, one at a time, and reads each back; only then does the flight controller take the module's values and save them. A value the module does not take stops there and leaves the flight controller unchanged, and the card says so. If the radio link drops after a write, *Set on both* waits up to 15 seconds for it to come back. |
 | Channel order: presets | ELRS, FrSky, Futaba/Hitec or Spektrum/JR. Each bar should follow its own stick. |
 | Channel order: Detect | Move the sticks as asked and the wizard sets the order from them. The other sticks stay still. |
 | Check the sticks | Each stick shows its live position in percent. Next waits until each of the four sticks has reached 95 % in both directions. |
@@ -53,7 +53,10 @@ model is armed.
   Each read briefly pauses the telemetry sensors on S.Port, F.Port and FBUS.
 - Every ELRS link change asks first, since the radio link may drop for a moment. The flight
   controller's side is written and saved to its EEPROM straight away (as on *Diagnostics* →
-  *ELRS Telemetry*), so the wizard's unsaved changes are saved first. Leaving the card stops
+  *ELRS Telemetry*), so the wizard's unsaved changes are saved just before it is written: after
+  the module has taken every value in *Set on both*, and not at all for *Module takes FC values*.
+  If a flight controller save failed, the next change that finds its values already in place
+  saves them again. Leaving the card stops
   an unfinished *Set on both*. The ELRS link card does nothing in the simulator, which has no
   transmitter module.
 - The port and the wiring are not changed here. They stay in the Configurator.

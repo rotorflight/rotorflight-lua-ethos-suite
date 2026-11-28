@@ -10682,10 +10682,10 @@
           "translation": "Ustawić częstotliwość łącza i proporcję telemetrii FC na wartości modułu i zapisać?"
         },
         "rcv_elrs_confirm_note": {
-          "english": "The link may drop for a moment. Unsaved wizard changes are saved first.",
-          "max_length": 88,
+          "english": "The link may drop for a moment. Unsaved wizard changes are saved before the FC is written.",
+          "max_length": 112,
           "needs_translation": false,
-          "translation": "Łącze może na chwilę zaniknąć. Niezapisane zmiany kreatora zostaną najpierw zapisane."
+          "translation": "Łącze może na chwilę zaniknąć. Niezapisane zmiany kreatora zostaną zapisane przed zapisem FC."
         },
         "rcv_elrs_differ": {
           "english": "Differ",

@@ -129,6 +129,9 @@ local statusText = "Idle"
 local fcConfigData = nil
 local fcConfig = nil
 local fcConfigRequested = false
+-- The FC took a sync but its EEPROM save failed: its RAM then matches the module, and a later
+-- sync that finds the match saves it instead of reporting it as done.
+local fcSaveOwed = false
 
 -- The {packetRateLabel, packetRate, telemetryRatioLabel, ...} summary the
 -- page displays -- this rebuild's local stand-in for the original's
@@ -583,6 +586,20 @@ local function syncElrsToRotorflight(moduleRate, moduleRateText, moduleRatioText
     fcConfig = {mode = fresh.crsf_telemetry_mode, linkRate = fresh.crsf_telemetry_link_rate, linkRatio = fresh.crsf_telemetry_link_ratio}
 
     if fcConfig.linkRate == moduleRate and fcConfig.linkRatio == effectiveRatio then
+      if fcSaveOwed then
+        -- The values are in RAM from a sync whose save failed: save them now.
+        log("Rotorflight follows ELRS but its last save failed: saving again")
+        setStatus(T.savingRotorflight)
+        bus.publish("msp.request", eeprom.buildWriteMessage(function()
+          fcSaveOwed = false
+          setStatus(T.rotorflightUpdated)
+          completeTask()
+        end, function()
+          setStatus(T.rotorflightSaveFailed)
+          completeTask()
+        end))
+        return
+      end
       log("Rotorflight already follows ELRS numerically")
       setStatus(T.rfMatchesElrs)
       completeTask()
@@ -600,8 +617,10 @@ local function syncElrsToRotorflight(moduleRate, moduleRateText, moduleRatioText
       fcConfig.linkRatio = effectiveRatio
       log("Rotorflight telemetry now matches ELRS: mode=" .. telemetryModeLabel(fcConfig.mode) .. ", rate=" .. tostring(moduleRate) .. ", ratio=1:" .. tostring(effectiveRatio))
       setStatus(T.savingRotorflight)
+      fcSaveOwed = true
 
       bus.publish("msp.request", eeprom.buildWriteMessage(function()
+        fcSaveOwed = false
         log("Saved Rotorflight telemetry sync to EEPROM")
         setStatus(T.rotorflightUpdated)
         completeTask()
@@ -768,6 +787,13 @@ end
 -- warm the Rotorflight summary before a probe/sync is ever started --
 -- silently does nothing if not connected via CRSF, already cached, or
 -- already in flight.
+-- Drops the cached FC config (not while a read of it is out), so the next task reads it fresh:
+-- the FC's values may have changed since (another page, the Configurator).
+function elrslink.forgetFcConfig()
+  if fcConfigRequested then return end
+  fcConfigData, fcConfig = nil, nil
+end
+
 function elrslink.refreshFcConfig()
   if not session.connected or session.mspTransport ~= "crsf" then return end
   ensureFcConfig(function() end, function() end)

@@ -13035,10 +13035,10 @@
           "max_length": 80
         },
         "rcv_elrs_confirm_note": {
-          "english": "The link may drop for a moment. Unsaved wizard changes are saved first.",
-          "translation": "Spojení může krátce vypadnout. Neuložené změny průvodce se nejprve uloží.",
+          "english": "The link may drop for a moment. Unsaved wizard changes are saved before the FC is written.",
+          "translation": "Spojení může krátce vypadnout. Neuložené změny průvodce se uloží před zápisem do FC.",
           "needs_translation": false,
-          "max_length": 88
+          "max_length": 112
         },
         "rcv_elrs_both_done": {
           "english": "Module and FC set.",
