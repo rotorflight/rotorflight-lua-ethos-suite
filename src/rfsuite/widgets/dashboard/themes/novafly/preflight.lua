@@ -24,7 +24,7 @@ local CHIPS = {{"@i18n(widgets.dashboard.novafly.alt_max)@", "%.0f"}, {"@i18n(wi
 local chipValue, chipUnit = {}, {"m", "m/s", "m/s", "min"}   -- the units of the four chips: the suite gives the altitude in metres (lib/live_sensors.lua)
 
 local style, S = nil, nil
-local nova = {dirty = false, armState = "unknown", flightLog = {}, highDetail = true, italic = nil}   -- the radio's font, no masks
+local nova = {dirty = false, armState = "unknown", flightLog = {}, highDetail = true, italic = nil}   -- the radio's font
 local IMAGES = H.memo.images or {}   -- photo and photo frame stay loaded beyond closing the page: every opening loaded them
 H.memo.images = IMAGES               -- again otherwise, and the X18 stopped
 local battery, batteryFor = nil, nil   -- BATTERY_CONFIG over the bus, and the heli (mcu_id) it belongs to
