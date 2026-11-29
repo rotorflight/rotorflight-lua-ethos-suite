@@ -62,7 +62,7 @@ local function chain(g, i)   -- reads the five messages one after another; an er
         if chainFailed then retryAt = os.clock() + PAUSE else values.failed, retryAt = nil, nil end
         return
     end
-    if (H.state() or NONE).armed == true then running, retryAt = false, os.clock() return end   -- armed meanwhile: the rest is read on the ground
+    if not S.mayRead() then running, retryAt = false, os.clock() return end   -- armed meanwhile, or the link's arm state gone: the rest is read on the ground
     askedAt, linkNow = os.clock(), i
     if not read(link[1], function(w, reason)
         if g ~= generation then return end
@@ -84,7 +84,7 @@ local function start(s, keep)   -- keep: the same bank and rate once more, what 
         values.pid, values.rc, values.gov, values.feature, values.govProfile, values.failed = nil, nil, nil, nil, nil, nil
         readFor = {bank = s.bank and floor(s.bank) or nil, rate = s.rate and floor(s.rate) or nil}
     end
-    if s.armed == true then retryAt = os.clock() return end   -- armed: the suite keeps configuration traffic off the link (tasks/session.lua), so the page asks nothing until the ground
+    if not S.mayRead() then retryAt = os.clock() return end   -- armed, or no arm state on this link yet: the suite keeps configuration traffic off the link then (tasks/session.lua), so the page asks nothing until the ground
     running, generation, chainFailed, retryAt = true, generation + 1, false, nil
     chain(generation, 1)
 end

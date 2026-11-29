@@ -40,6 +40,12 @@ function S.busRead(codecPath, done)   -- one message over the suite's "msp.reque
     return true
 end
 
+function S.mayRead()   -- may the page ask the flight controller? cockpit.lua decides: not armed, and this link has given an arm state; a cockpit without that answer lets the page ask on a known disarm only
+    if type(H.mayRead) == "function" then return H.mayRead() == true end
+    local s = H.state()
+    return s ~= nil and s.armed == false
+end
+
 function S.light() return type(H.light) == "function" and H.light() == true end   -- the mode of the cockpit
 
 local function colors()   -- the colours of the drawing parts by mode, before every background: labels, units, the set line and the peak mark turn dark on white

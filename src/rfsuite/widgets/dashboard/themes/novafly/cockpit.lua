@@ -565,6 +565,8 @@ end
 
 local rpmPeak, cellF = 0, nil
 local st = {link = false}
+local ARM_WAIT = 15   -- s without an arm state on a link before a page may ask: the suite's own bound for a flight controller that never reports one (tasks/session.lua ARMED_STATE_WAIT)
+local armUnknownSince = nil   -- since when the connected link has given no arm state
 local peaks = {}   -- per bank min and max of the headspeed while armed: the peak marker on the banks page reads here
 local lastFlight = {}   -- the current maximum, used mAh and bank of the last flight: the pages before and after the flight read here
 local flight = {running = false, ended = false, mahStart = nil, currentMax = nil, bank = {0, 0, 0, 0, 0, 0}, clock = nil}   -- the running flight; the clock per bank (Rotorflight 4.6: up to six) counts armed with a turning rotor, from zero at arming, after the flight it stops
@@ -676,6 +678,7 @@ local function read(tele)
     elseif flight.running then
         flight.clock = nil   -- link lost, arm state unknown: the flight stays open and the gap counts for no bank
     end
+    if s.link and s.armed == nil and rf and rf.session and rf.session.isConnected == true then armUnknownSince = armUnknownSince or os.clock() else armUnknownSince = nil end   -- a live link without an arm state: the pages' wait runs from its first tick (mayRead)
     s.tx = sourceValue(txSrc)
     local tm = rf and rf.session and rf.session.timer
     s.timer = tm and tonumber(tm.live) or nil
@@ -889,6 +892,11 @@ local function tone(hz, ms) if system and type(system.playTone) == "function" th
 
 local function armedNow() return (st.armed == true) or (rf ~= nil and rf.session ~= nil and rf.session.isArmed == true) end
 
+local function mayRead()   -- may a page ask the flight controller? Not while armed, and not before this link has given an arm state: a model can already be armed when its link comes up, and the suite holds its own reads in that window (tasks/session.lua)
+    if st.armed ~= nil then return st.armed == false end
+    return armUnknownSince ~= nil and os.clock() - armUnknownSince >= ARM_WAIT   -- a flight controller that never reports one is asked after the suite's bound
+end
+
 local function headLong()
     press = nil
     if armedNow() then
@@ -1095,7 +1103,7 @@ end
 
 do   -- the pages beside the cockpit: files of their own, they get the peak memo, a memo that outlives closing, and the suite; and the pictures go when the suite clears its caches
     local HELPERS = {hits = hits, tone = tone, peaks = peaks, loadAsset = loadAsset, fadeMasks = LINES.fadeMasks, cornerMasks = LINES.cornerMasks, memo = {},
-                    rf = function() return rf end, state = function() return st end,
+                    rf = function() return rf end, state = function() return st end, mayRead = mayRead,
                     open = function(name) return openMonitor(name) end, close = function() closeMonitor() end,
                     color = function() return colorNr end, colorName = function() return COLORS[colorNr] end,
                     light = function() return MODE.light end, lightName = function() return MODE.names[MODE.base[colorNr] or 1] end,   -- the mode and the light version of the colour (photo_frame_light_<name>.png)
