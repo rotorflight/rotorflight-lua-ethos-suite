@@ -114,19 +114,21 @@ function R.slant(M, F, x0, y0, x1, y1)
     line(X0, ya[3], X1, yb[3])
 end
 
-function R.corner(M, F, cx, cy, r, a0, a1)   -- a round r 4 corner around (cx, cy) as ring sectors per layer; Ethos draws a ring including both radii, so the core is one point thicker than on the straight lines
+function R.corner(M, F, cx, cy, r, a0, a1)   -- a round r 4 corner around (cx, cy) as ring sectors per layer, centre and radius in the same column and row mapping as the lines (q.x, q.y); the ring is circular, so at 640 and 800 the two arms' spacings are averaged - Ethos draws a ring including both radii
     local q = sizes(M)
     local s = q.lines[-(cx * 4000000 + cy * 2000 + r)]
     if not s then
-        s = {M.X(cx), M.Y(cy), M.sx(r - 2), M.sx(r - 1), M.sx(r), M.sx(r + 1), M.sx(r + 2)}
+        local X, Y, k = q.x(cx), q.y(cy), q.k
+        local base = floor(((q.x(cx + r) - X) + (q.y(cy + r) - Y)) / 2 + 0.5)
+        s = {X, Y, base - 2, base - 1, base, base + k - 1, base + k, base + k + 1}   -- core base..base+k-1 like the line's core, one row of mid tone and two of glow around it
         q.lines[-(cx * 4000000 + cy * 2000 + r)] = s
     end
     if R.warming then return end
     local sector = lcd.drawAnnulusSector
     lcd.color(F.glow)
-    sector(s[1], s[2], s[3], s[7], a0, a1)
+    sector(s[1], s[2], s[3], s[8], a0, a1)
     lcd.color(F.mid)
-    sector(s[1], s[2], s[4], s[6], a0, a1)
+    sector(s[1], s[2], s[4], s[7], a0, a1)
     lcd.color(F.core)
     sector(s[1], s[2], s[5], s[6], a0, a1)
 end
