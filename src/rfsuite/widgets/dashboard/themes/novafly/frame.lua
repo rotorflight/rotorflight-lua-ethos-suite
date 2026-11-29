@@ -19,43 +19,54 @@ function R.mode(light)                   -- cockpit.lua calls it before every ba
 end
 R.BIG = {r = 101, from = -104.4, to = 104.4, ticks = {-104.4, 104.4, 49, 7, 4}, needle = {60, 88}}   -- the two gauges: arc (from, to; 0 = top, clockwise), ticks (from, to, count, long, short); green up to 78 %, yellow up to 90 %, then red
 R.SMALL = {r = 47, from = -135, to = 100, ticks = {-135, 100, 29, 5, 3}, bar = 4}          -- the banks page
-R.STEPS = 12                            -- steps in which a line fades out (colours: cockpit.lua lineColors, F.fade - the same number there)
+R.STEPS = 12                            -- most steps in which a line fades out (colours: cockpit.lua lineColors, F.fade - the same number there); a short fade takes fewer (R.stepsFor), the instruction limit pays per step (pruef wechsel_800)
 R.FADE_LEFT = {{5, 394}, {55, 200}, {250, 225}, {255, 215}, {314, 120}}   -- per line of a page: the row and how far it reaches into the picture from the cockpit (furthest at the top, short at the bottom); on the left the line ends at 55 before the photo (x 0-259)
 R.FADE_RIGHT = {{5, 394}, {55, 330}, {250, 225}, {255, 215}, {314, 120}}
 R.FADE_SOFT = 120                    -- length of the fade at the end of a line (for short lines 80 % of the line, R.soft)
 R.SPIKES = {left = {{66, 105}, {240, 60}, {262, 45}, {310, 24}}, right = {{66, 105}, {124, 60}, {136, 45}, {240, 24}}}   -- the lines of the pages that end at the edge of their page and run on in the cockpit: from the left the battery box (66, 240) and the foot chip (262, 310) of the preflight page, from the right the chips of the banks page (66, 124, 136, 240); per row, how far the line reaches into the cockpit from the edge of the screen - full at the edge, then fading, the top one the longest, left and right alike; the lines come into the middle picture from outside and fade there
-R.NOTCH = {x = 114, y = 34, files = {"notch_glow", "notch_mid", "notch_core"}}   -- the notch at the top of the middle field as a smoothed mask in three layers (gfx/<name><suffix>.png); rounding r 5 at the top, r 4 at the side lines
-R.CORNER = {{n = 7, near = 2, far = 4}, {n = 11, near = 2, far = 7}, {n = 9, near = 2, far = 6}}   -- the corner masks per screen size 480, 800, 640 (gfx/corner_<layer>_<pos><suffix>.png): edge length, distance of the core from the near and from the far edge; 640 and 800 carry the line on along both arms, 640 two points, 800 one (the place of the lines gives one point more or less distance per corner there)
-
 function R.refresh(M)                     -- the line sizes for window M, computed once per paint (page.lua S.background, cockpit.lua paintBackground) and hung on M (M.q; no memo with M as key - otherwise Lua memory stays behind per page): 480 x 320: core 1, mid tone 3, glow 5 at the place of M; from 700 points wide (800 x 480): core 2, mid tone 4, glow 6, the place as the first column and row of the core - column x0 + (x*w+160)/480, row y0 + (y*h+80)/320 rounded down, x0/y0 the place of the window
     local w, h, x0, y0 = M.sx(480), M.sy(320), M.X(0), M.Y(0)
     local q = M.q
     if q and q.w == w and q.h == h and q.x0 == x0 and q.y0 == y0 then return q end
     if w < 600 then
-        q = {w = w, h = h, x0 = x0, y0 = y0, k = 1, suffix = "", corner = R.CORNER[1], x = M.X, y = M.Y}
-    elseif w < 700 then   -- 640 x 360 (X14): core 1 like 480 x 320, the place as column and row of the core like 800 x 480, masks with the suffix _640
-        q = {w = w, h = h, x0 = x0, y0 = y0, k = 1, suffix = "_640", corner = R.CORNER[3],
+        q = {w = w, h = h, x0 = x0, y0 = y0, k = 1, suffix = "", x = M.X, y = M.Y}
+    elseif w < 700 then   -- 640 x 360 (X14): core 1 like 480 x 320, the place as column and row of the core like 800 x 480, pictures with the suffix _640
+        q = {w = w, h = h, x0 = x0, y0 = y0, k = 1, suffix = "_640",
              x = function(v) return x0 + floor((v * w + 160) / 480) end,
              y = function(v) return y0 + floor((v * h + 80) / 320) end}
     else
-        q = {w = w, h = h, x0 = x0, y0 = y0, k = 2, suffix = "_800", corner = R.CORNER[2],
+        q = {w = w, h = h, x0 = x0, y0 = y0, k = 2, suffix = "_800",
              x = function(v) return x0 + floor((v * w + 160) / 480) end,
              y = function(v) return y0 + floor((v * h + 80) / 320) end}
     end
+    q.fades, q.lines = {}, {}   -- the fade and line geometry per place (R.fading, R.horizontal, R.vertical, R.corner, R.slant), computed once per window: the paint only draws (instruction limit, pruef wechsel_800 and SCHRITTE_GRENZE)
     M.q = q
     return q
+end
+
+function R.stepsFor(len)               -- how many steps a fade of this length takes: bands of about 10 points, at least 3, at most R.STEPS
+    local n = floor(len / 10 + 0.5)
+    if n < 3 then return 3 end
+    if n > R.STEPS then return R.STEPS end
+    return n
 end
 
 local function sizes(M)                  -- the sizes from M, without computing (every draw call goes through here: instructions per paint, otherwise 'Max instructions count reached' at 800 x 480)
     return M.q or R.refresh(M)
 end
 
-function R.suffix(M) return sizes(M).suffix end   -- the suffix of the mask files of this screen size: "", "_640" or "_800"
+function R.suffix(M) return sizes(M).suffix end   -- the suffix of the picture files (background, logo) of this screen size: "", "_640" or "_800"
 
 function R.horizontal(M, F, y, x0, x1)    -- core in row y, mid tone one row above and below, outside one row of glow each (at 800 x 480 the core two rows)
     local q = sizes(M)
-    local X, Y, k = q.x(x0), q.y(y), q.k
-    local w = q.x(x1) - X
+    local s = q.lines[y * 4000000 + x0 * 2000 + x1 * 2]
+    if not s then
+        local X = q.x(x0)
+        s = {X, q.y(y), q.x(x1) - X}
+        q.lines[y * 4000000 + x0 * 2000 + x1 * 2] = s
+    end
+    if R.warming then return end
+    local X, Y, w, k = s[1], s[2], s[3], q.k
     lcd.color(F.glow)
     lcd.drawFilledRectangle(X, Y - 2, w, k + 4)
     lcd.color(F.mid)
@@ -66,8 +77,14 @@ end
 
 function R.vertical(M, F, x, y0, y1)
     local q = sizes(M)
-    local X, Y, k = q.x(x), q.y(y0), q.k
-    local h = q.y(y1) - Y
+    local s = q.lines[x * 4000000 + y0 * 2000 + y1 * 2 + 1]
+    if not s then
+        local Y = q.y(y0)
+        s = {q.x(x), Y, q.y(y1) - Y}
+        q.lines[x * 4000000 + y0 * 2000 + y1 * 2 + 1] = s
+    end
+    if R.warming then return end
+    local X, Y, h, k = s[1], s[2], s[3], q.k
     lcd.color(F.glow)
     lcd.drawFilledRectangle(X - 2, Y, k + 4, h)
     lcd.color(F.mid)
@@ -77,112 +94,106 @@ function R.vertical(M, F, x, y0, y1)
 end
 
 function R.slant(M, F, x0, y0, x1, y1)
+    local q = sizes(M)
+    local key = "s" .. x0 .. "|" .. y0 .. "|" .. x1 .. "|" .. y1
+    local s = q.lines[key]
+    if not s then
+        s = {M.X(x0), M.X(x1), {}, {}}
+        for d = -2, 2 do
+            s[3][d + 3], s[4][d + 3] = M.Y(y0 + d), M.Y(y1 + d)
+        end
+        q.lines[key] = s
+    end
+    if R.warming then return end
+    local line, X0, X1, ya, yb = lcd.drawLine, s[1], s[2], s[3], s[4]
     lcd.color(F.glow)
-    for d = -2, 2 do lcd.drawLine(M.X(x0), M.Y(y0 + d), M.X(x1), M.Y(y1 + d)) end
+    for d = 1, 5 do line(X0, ya[d], X1, yb[d]) end
     lcd.color(F.mid)
-    for d = -1, 1 do lcd.drawLine(M.X(x0), M.Y(y0 + d), M.X(x1), M.Y(y1 + d)) end
+    for d = 2, 4 do line(X0, ya[d], X1, yb[d]) end
     lcd.color(F.core)
-    lcd.drawLine(M.X(x0), M.Y(y0), M.X(x1), M.Y(y1))
+    line(X0, ya[3], X1, yb[3])
 end
 
-function R.corner(M, F, cx, cy, r, a0, a1, E)   -- a round r 4 corner around (cx, cy) as a mask per layer (E from cockpit.lua): Ethos draws a ring including both radii, a core of one point cannot be had that way; without masks ring sectors
-    if E then
-        local q = sizes(M)
-        local pos = (a0 == 270) and "tl" or ((a0 == 0) and "tr" or ((a0 == 90) and "br" or "bl"))
-        local left, top = (pos == "tl" or pos == "bl"), (pos == "tl" or pos == "tr")
-        local m, e = E[pos], q.corner
-        local X = q.x(left and (cx - r) or (cx + r)) - (left and e.near or e.far)   -- the mask lies against the two lines it joins: the vertical at cx -+ r, the horizontal at cy -+ r
-        local Y = q.y(top and (cy - r) or (cy + r)) - (top and e.near or e.far)
-        lcd.color(F.glow)
-        lcd.drawMask(X, Y, m.glow)
-        lcd.color(F.mid)
-        lcd.drawMask(X, Y, m.mid)
-        lcd.color(F.core)
-        lcd.drawMask(X, Y, m.core)
-        return
+function R.corner(M, F, cx, cy, r, a0, a1)   -- a round r 4 corner around (cx, cy) as ring sectors per layer; Ethos draws a ring including both radii, so the core is one point thicker than on the straight lines
+    local q = sizes(M)
+    local s = q.lines[-(cx * 4000000 + cy * 2000 + r)]
+    if not s then
+        s = {M.X(cx), M.Y(cy), M.sx(r - 2), M.sx(r - 1), M.sx(r), M.sx(r + 1), M.sx(r + 2)}
+        q.lines[-(cx * 4000000 + cy * 2000 + r)] = s
     end
+    if R.warming then return end
+    local sector = lcd.drawAnnulusSector
     lcd.color(F.glow)
-    lcd.drawAnnulusSector(M.X(cx), M.Y(cy), M.sx(r - 2), M.sx(r + 2), a0, a1)
+    sector(s[1], s[2], s[3], s[7], a0, a1)
     lcd.color(F.mid)
-    lcd.drawAnnulusSector(M.X(cx), M.Y(cy), M.sx(r - 1), M.sx(r + 1), a0, a1)
+    sector(s[1], s[2], s[4], s[6], a0, a1)
     lcd.color(F.core)
-    lcd.drawAnnulusSector(M.X(cx), M.Y(cy), M.sx(r), M.sx(r + 1), a0, a1)
+    sector(s[1], s[2], s[5], s[6], a0, a1)
 end
 
 function R.rect(M, F, x, y, w, h)    -- a thin frame in the core (tank, battery)
+    if R.warming then return end
     lcd.color(F.core)
     lcd.drawRectangle(M.X(x), M.Y(y), M.sx(w), M.sy(h))
 end
 
 function R.soft(far) return min(R.FADE_SOFT, floor(far * 0.8)) end   -- how long a line of the pages fades that reaches far into the picture
 
-function R.fadeLengths()              -- the lengths of the fade that occur on the pages and at the spikes of the cockpit (for the masks)
-    local t, seen = {}, {}
-    local function remember(l)
-        if not seen[l] then seen[l] = true t[#t + 1] = l end
-    end
-    for _, tab in ipairs({R.FADE_LEFT, R.FADE_RIGHT}) do
-        for _, l in ipairs(tab) do remember(R.soft(l[2])) end
-    end
-    for _, tab in ipairs({R.SPIKES.left, R.SPIKES.right}) do
-        for _, s in ipairs(tab) do remember(s[2]) end
-    end
-    return t
-end
-
-function R.fading(M, F, y, x0, x1, toLeft, A)   -- the line fades between x0 and x1: full at x1 (toLeft) or x0, nothing at the other end; A = the masks per side and length (cockpit.lua) - the background stays below; without masks steps of full rectangles on F.fade
+function R.fading(M, F, y, x0, x1, toLeft)   -- the line fades between x0 and x1: full at x1 (toLeft) or x0, nothing at the other end; steps of full rectangles on F.fade (cockpit.lua lineColors mixes them towards the background colour of the design); the geometry once per window (q.fades), the paint only draws
     local q = sizes(M)
-    local X0, X1, Y, k = q.x(x0), q.x(x1), q.y(y), q.k
-    local m = A and A[toLeft and "left" or "right"][x1 - x0]
-    if m then
-        lcd.color(F.glow)
-        lcd.drawMask(X0, Y - 2, m.glow)
-        lcd.color(F.mid)
-        lcd.drawMask(X0, Y - 1, m.mid)
-        lcd.color(F.core)
-        lcd.drawMask(X0, Y, m.core)
-        return
+    local key = y * 4000000 + x0 * 2000 + x1 * 2 + (toLeft and 1 or 0)
+    local t = q.fades[key]
+    if not t then
+        local X0, X1 = q.x(x0), q.x(x1)
+        local n = R.stepsFor(x1 - x0)
+        local width = (X1 - X0) / n
+        t = {n = n, Y = q.y(y), b = floor(width) + 1, xs = {}, cs = {}}
+        for i = 0, n - 1 do
+            local j = floor((i + 0.5) * R.STEPS / n) + 1   -- which of the R.STEPS colours this step takes: n = R.STEPS gives 1 to 12 as before
+            t.xs[i + 1] = floor(X0 + i * width + 0.5)
+            t.cs[i + 1] = toLeft and j or (R.STEPS + 1 - j)
+        end
+        q.fades[key] = t
     end
-    local width = (X1 - X0) / R.STEPS
-    local b = floor(width) + 1
-    for i = 0, R.STEPS - 1 do
-        local step = F.fade[toLeft and (i + 1) or (R.STEPS - i)]
-        local x = floor(X0 + i * width + 0.5)
-        lcd.color(step[3])
-        lcd.drawFilledRectangle(x, Y - 2, b, k + 4)
-        lcd.color(step[1])
-        lcd.drawFilledRectangle(x, Y - 1, b, k + 2)
-        lcd.color(step[2])
-        lcd.drawFilledRectangle(x, Y, b, k)
+    local ff = F.fade
+    if t.ff ~= ff then   -- the colours of this fade resolved once per colour set (a colour or mode change brings a new F.fade)
+        local cv, cs = {}, t.cs
+        for i = 1, t.n do
+            local step, j = ff[cs[i]], i + i + i
+            cv[j - 2], cv[j - 1], cv[j] = step[3], step[1], step[2]
+        end
+        t.ff, t.cv = ff, cv
+    end
+    if R.warming then return end
+    local color, rect = lcd.color, lcd.drawFilledRectangle
+    local xs, cv, b, k = t.xs, t.cv, t.b, q.k
+    local Y2, Y1, Y0, K4, K2 = t.Y - 2, t.Y - 1, t.Y, k + 4, k + 2
+    for i = 1, t.n do
+        local x, j = xs[i], i + i + i
+        color(cv[j - 2])
+        rect(x, Y2, b, K4)
+        color(cv[j - 1])
+        rect(x, Y1, b, K2)
+        color(cv[j])
+        rect(x, Y0, b, k)
     end
 end
 
-function R.page(M, F, left, A)         -- the five lines of a page: from the cockpit into the picture, then fading (A = the fade masks)
+function R.page(M, F, left)         -- the five lines of a page: from the cockpit into the picture, then fading
     for _, l in ipairs(left and R.FADE_LEFT or R.FADE_RIGHT) do
         local y, far = l[1], l[2]
         local soft = R.soft(far)
         if left then
             R.horizontal(M, F, y, 480 - far + soft, 480)
-            R.fading(M, F, y, 480 - far, 480 - far + soft, true, A)
+            R.fading(M, F, y, 480 - far, 480 - far + soft, true)
         else
             R.horizontal(M, F, y, 0, far - soft)
-            R.fading(M, F, y, far - soft, far, false, A)
+            R.fading(M, F, y, far - soft, far, false)
         end
     end
 end
 
-function R.notch(M, F, masks)          -- the notch with its rise and roundings: as a mask in three layers, without masks as strokes
-    if masks then
-        local q = sizes(M)
-        local X, Y = q.x(R.NOTCH.x), q.y(R.NOTCH.y)
-        lcd.color(F.glow)
-        lcd.drawMask(X, Y, masks.glow)
-        lcd.color(F.mid)
-        lcd.drawMask(X, Y, masks.mid)
-        lcd.color(F.core)
-        lcd.drawMask(X, Y, masks.core)
-        return
-    end
+function R.notch(M, F)                 -- the notch with its rise and roundings, as strokes
     R.slant(M, F, 141, 50, 175, 40)
     R.horizontal(M, F, 40, 175, 306)
     R.slant(M, F, 306, 40, 341, 50)
@@ -192,16 +203,16 @@ function R.notch(M, F, masks)          -- the notch with its rise and roundings:
     R.slant(M, F, 341, 50, 354, 56)
 end
 
-function R.spikes(M, F, A)             -- the spikes (R.SPIKES): the lines of the pages come into the cockpit from the edge of the screen, full at the edge, and fade like the lines on the pages (A = the fade masks; without masks steps)
-    for _, s in ipairs(R.SPIKES.left) do R.fading(M, F, s[1], 0, s[2], false, A) end
-    for _, s in ipairs(R.SPIKES.right) do R.fading(M, F, s[1], 480 - s[2], 480, true, A) end
+function R.spikes(M, F)                -- the spikes (R.SPIKES): the lines of the pages come into the cockpit from the edge of the screen, full at the edge, and fade like the lines on the pages
+    for _, s in ipairs(R.SPIKES.left) do R.fading(M, F, s[1], 0, s[2], false) end
+    for _, s in ipairs(R.SPIKES.right) do R.fading(M, F, s[1], 480 - s[2], 480, true) end
 end
 
-function R.cockpit(M, F, masks, E, A)   -- the whole frame of the cockpit, open on the left and right (the lines run to the edge and on along the pages); E = the corner masks, A = the fade masks of the spikes
-    local function corner(cx, cy, a0, a1) R.corner(M, F, cx, cy, 4, a0, a1, E) end
+function R.cockpit(M, F)               -- the whole frame of the cockpit, open on the left and right (the lines run to the edge and on along the pages)
+    local function corner(cx, cy, a0, a1) R.corner(M, F, cx, cy, 4, a0, a1) end
     R.horizontal(M, F, 5, 0, 480)
-    R.notch(M, F, masks)   -- the head band has no line at the bottom beside the middle field; the notch: from (141,50) up to 40, 175-306, down to (341,50)
-    R.spikes(M, F, A)   -- the lines of the pages that come into the cockpit
+    R.notch(M, F)   -- the head band has no line at the bottom beside the middle field; the notch: from (141,50) up to 40, 175-306, down to (341,50)
+    R.spikes(M, F)   -- the lines of the pages that come into the cockpit
     R.horizontal(M, F, 55, 0, 112)   -- the left field (to x 116) and the right one (from 363), r 4 corners
     corner(112, 59, 0, 90)
     R.vertical(M, F, 116, 59, 246)
@@ -236,8 +247,15 @@ function R.cockpit(M, F, masks, E, A)   -- the whole frame of the cockpit, open 
     corner(366, 310, 180, 270)
     R.horizontal(M, F, 314, 366, 480)
     R.rect(M, F, 136, 267, 20, 35)   -- the battery at the bottom (the cockpit draws its bars); the tank bars stand free, without a box
+    if R.warming then return end
     lcd.color(F.core)
     lcd.drawFilledRectangle(M.X(142), M.Y(263), M.sx(8), M.sy(4))
+end
+
+function R.warm(M, F)                  -- every table of the cockpit frame for this window, computed without drawing: the stage paint calls it with the background, the next paint only draws (rule of 2026-11-28: tables per window belong in a paint that draws only the background)
+    R.warming = true
+    R.cockpit(M, F)
+    R.warming = false
 end
 
 local function circular(M)                   -- the gauge is a circle: the smaller of width and height applies in both directions; 480 x 320 is 1 : 1, 640 x 360 and 800 x 480 are stretched wider than high

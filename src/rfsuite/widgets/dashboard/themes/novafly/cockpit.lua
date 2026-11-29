@@ -217,7 +217,7 @@ local function fillRounded(x, y, w, h, color)
     fillCircle(ex + ew - r - 1, ey + eh - r - 1, r)
 end
 
-local LINES = {tab = nil, active = nil, nr = nil, frame = nil, notch = {}, corners = {}, fade = {}, M = {X = X, Y = Y, sx = sx, sy = sy}}   -- the line colours per colour from lines.lua, unpacked once; the pages draw with the same (kept in a table: 200 locals per file)
+local LINES = {tab = nil, active = nil, nr = nil, frame = nil, M = {X = X, Y = Y, sx = sx, sy = sy}}   -- the line colours per colour from lines.lua, unpacked once; the pages draw with the same (kept in a table: 200 locals per file)
 local function lineColors(nr)
     local light = MODE.light
     if LINES.active ~= nil and LINES.nr == nr and LINES.light == light then return LINES.active end
@@ -264,53 +264,6 @@ local function frame()   -- the cockpit lines as code (frame.lua), loaded once; 
         LINES.frame = (ok and type(r) == "table") and r or false
     end
     return LINES.frame or nil
-end
-
-local function notchMasks(R)   -- the three layers of the notch as masks per screen size (frame.lua R.NOTCH, R.suffix), loaded once; nil when one is missing
-    local e = R.suffix(LINES.M)
-    local m = LINES.notch[e]
-    if m == nil then
-        local d = R.NOTCH.files
-        m = {glow = loadAsset(lcd.loadMask, "gfx/" .. d[1] .. e .. ".png"), mid = loadAsset(lcd.loadMask, "gfx/" .. d[2] .. e .. ".png"), core = loadAsset(lcd.loadMask, "gfx/" .. d[3] .. e .. ".png")}
-        m = (m.glow and m.mid and m.core) and m or false
-        LINES.notch[e] = m
-    end
-    return m or nil
-end
-
-function LINES.cornerMasks(R)   -- the r 4 corners of the frame as masks per screen size, three layers per corner position (frame.lua R.corner, gfx/corner_*.png),
-    local e = R.suffix(LINES.M)   -- loaded once; nil when one is missing - then the corners come as ring sectors
-    local corners = LINES.corners[e]
-    if corners == nil then
-        local t, all = {}, true
-        for _, corner in ipairs({"tl", "tr", "bl", "br"}) do
-            t[corner] = {glow = loadAsset(lcd.loadMask, "gfx/corner_glow_" .. corner .. e .. ".png"), mid = loadAsset(lcd.loadMask, "gfx/corner_mid_" .. corner .. e .. ".png"),
-                      core = loadAsset(lcd.loadMask, "gfx/corner_core_" .. corner .. e .. ".png")}
-            if not (t[corner].glow and t[corner].mid and t[corner].core) then all = false end
-        end
-        corners = all and t or false
-        LINES.corners[e] = corners
-    end
-    return corners or nil
-end
-
-function LINES.fadeMasks(R)   -- the fade of the lines on the pages as masks per screen size: three layers per side and length (frame.lua R.fading,
-    local e = R.suffix(LINES.M)   -- gfx/fade_*.png), loaded once when a page opens; nil when one is missing - then the fade comes as steps
-    local a = LINES.fade[e]
-    if a == nil then
-        local t, all = {left = {}, right = {}}, true
-        for _, side in ipairs({"left", "right"}) do
-            for _, length in ipairs(R.fadeLengths()) do
-                local name = side .. "_" .. length .. e .. ".png"
-                local m = {glow = loadAsset(lcd.loadMask, "gfx/fade_glow_" .. name), mid = loadAsset(lcd.loadMask, "gfx/fade_mid_" .. name), core = loadAsset(lcd.loadMask, "gfx/fade_core_" .. name)}
-                if not (m.glow and m.mid and m.core) then all = false end
-                t[side][length] = m
-            end
-        end
-        a = all and t or false
-        LINES.fade[e] = a
-    end
-    return a or nil
 end
 
 local BG = {image = nil, name = nil, tries = 0}   -- the one background (gloss, carbon for the carbon colours) of the cockpit and the two pages, one picture per screen size (gfx/gloss<suffix>.png: Ethos fits a picture with a fixed aspect ratio into the window, a 480 picture would leave 40 points free on both sides at 800 x 480); without the picture plain black
@@ -377,11 +330,14 @@ function LOGO.paint(R)
     local w = floor(h * 400 / 84 + 0.5)
     return pcall(lcd.drawBitmap, X(240) - floor(w / 2), Y(11), img, w, h) == true
 end
-local function paintBackground(nr)
+local function paintBackground(nr, bare)
     local R = frame()
     if R then R.refresh(LINES.M) end   -- the line sizes for the window, once per paint (frame.lua sizes then reads them without computing)
     local drawn = BG.paint(nr, R)
-    if R then R.cockpit(LINES.M, lineColors(nr), notchMasks(R), LINES.cornerMasks(R), LINES.fadeMasks(R)) end
+    if R then
+        if bare then R.warm(LINES.M, lineColors(nr))   -- the stage paint: ground, logo and the tables of the frame, nothing else - the frame itself follows in the next paint (instruction limit)
+        else R.cockpit(LINES.M, lineColors(nr)) end
+    end
     LOGO.paint(R)
     return drawn
 end
@@ -787,16 +743,16 @@ local function closeMonitor()
     end
 end
 
-local paintedSet = nil   -- the mask set (frame.lua R.suffix) the cockpit was last painted with
+local paintedSet = nil   -- the size set (frame.lua R.suffix) the cockpit was last painted with
 local function paint(x, y, w, h, s)
     ox, oy, fx, fy = x, y, w / 480, h / 320
     local R = frame()
     local set = R and R.refresh(LINES.M).suffix or ""
-    if tableStage < 2 or set ~= paintedSet then   -- the first paint, and the first in a window with another mask set (from the preview of the screen settings to full screen), draws only the background, which loads the set; the next paint draws the rest - together in one call, with a panel of the suite on top, it ran into Ethos' instruction limit
+    if tableStage < 2 or set ~= paintedSet then   -- the first paint, and the first in a window with another size set (from the preview of the screen settings to full screen), draws only the background, which loads its pictures; the next paint draws the rest - together in one call, with a panel of the suite on top, it ran into Ethos' instruction limit
         local start = tableStage < 2
         if start then tableStep() end
         paintedSet = set
-        paintBackground(colorNr)
+        paintBackground(colorNr, true)
         if R and not start then R.prepare(LINES.M, R.BIG, GAUGE.cx, GAUGE.cy) end   -- in a new window the ticks of the dial too, here and not in the next paint; at the start the second paint carries them as before
         return
     end
@@ -1102,7 +1058,7 @@ local function event(widget, category, value, x, y)
 end
 
 do   -- the pages beside the cockpit: files of their own, they get the peak memo, a memo that outlives closing, and the suite; and the pictures go when the suite clears its caches
-    local HELPERS = {hits = hits, tone = tone, peaks = peaks, loadAsset = loadAsset, fadeMasks = LINES.fadeMasks, cornerMasks = LINES.cornerMasks, memo = {},
+    local HELPERS = {hits = hits, tone = tone, peaks = peaks, loadAsset = loadAsset, memo = {},
                     rf = function() return rf end, state = function() return st end, mayRead = mayRead,
                     open = function(name) return openMonitor(name) end, close = function() closeMonitor() end,
                     color = function() return colorNr end, colorName = function() return COLORS[colorNr] end,
@@ -1126,13 +1082,10 @@ do   -- the pages beside the cockpit: files of their own, they get the peak memo
         end
         if m[2] then DOORS[#DOORS + 1] = {zone = m[2], target = m[1]} end
     end
-    local function releaseImages()   -- the suite's clearCaches({images = true}), on every theme reload, theme switch and close: every picture and mask goes, the next paint loads what it needs
+    local function releaseImages()   -- the suite's clearCaches({images = true}), on every theme reload, theme switch and close: every picture goes, the next paint loads what it needs
         BG.image, BG.name, BG.tries = nil, nil, 0
         for k in pairs(LOGO.image) do LOGO.image[k] = nil end
         for k in pairs(LOGO.tries) do LOGO.tries[k] = nil end
-        for k in pairs(LINES.notch) do LINES.notch[k] = nil end
-        for k in pairs(LINES.corners) do LINES.corners[k] = nil end
-        for k in pairs(LINES.fade) do LINES.fade[k] = nil end
         local images = HELPERS.memo.images   -- photo and photo frame of the left page
         if images then for k in pairs(images) do images[k] = nil end end
         paintedSet = nil   -- the next paint loads the set again: it draws the background alone, as the first paint in a new window does, and the one after draws the rest

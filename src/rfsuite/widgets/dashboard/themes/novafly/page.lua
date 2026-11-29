@@ -73,15 +73,14 @@ function S.background()   -- the cockpit background (H.background: gloss, carbon
     lcd.drawFilledRectangle(style.sx(0), style.sy(0), style.sx(480), style.sy(320))
 end
 
-function S.lines(left)   -- the five cockpit lines, fading as masks over the background; left = the page left of the cockpit
+function S.lines(left)   -- the five cockpit lines, fading over the background; left = the page left of the cockpit
     local R = H.frame()
-    if R then R.page(M, H.lines(), left, type(H.fadeMasks) == "function" and H.fadeMasks(R) or nil) end
+    if R then R.page(M, H.lines(), left) end
 end
-function S.chip(x, y, w, h, open)   -- a box of the cockpit lines with r 4 corners (masks); open = "left" or "right": without that edge, the lines run to the edge of the screen
+function S.chip(x, y, w, h, open)   -- a box of the cockpit lines with r 4 corners; open = "left" or "right": without that edge, the lines run to the edge of the screen
     local R = H.frame()
     if not R then return end
     local F = H.lines()
-    local E = type(H.cornerMasks) == "function" and H.cornerMasks(R) or nil
     local r = 4
     local x0 = (open == "left") and 0 or (x + r)
     local x1 = (open == "right") and 480 or (x + w - r)
@@ -89,13 +88,13 @@ function S.chip(x, y, w, h, open)   -- a box of the cockpit lines with r 4 corne
     R.horizontal(M, F, y + h, x0, x1)
     if open ~= "left" then
         R.vertical(M, F, x, y + r, y + h - r)
-        R.corner(M, F, x + r, y + r, r, 270, 360, E)
-        R.corner(M, F, x + r, y + h - r, r, 180, 270, E)
+        R.corner(M, F, x + r, y + r, r, 270, 360)
+        R.corner(M, F, x + r, y + h - r, r, 180, 270)
     end
     if open ~= "right" then
         R.vertical(M, F, x + w, y + r, y + h - r)
-        R.corner(M, F, x + w - r, y + r, r, 0, 90, E)
-        R.corner(M, F, x + w - r, y + h - r, r, 90, 180, E)
+        R.corner(M, F, x + w - r, y + r, r, 0, 90)
+        R.corner(M, F, x + w - r, y + h - r, r, 90, 180)
     end
 end
 
