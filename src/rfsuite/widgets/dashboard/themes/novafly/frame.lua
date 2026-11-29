@@ -114,23 +114,31 @@ function R.slant(M, F, x0, y0, x1, y1)
     line(X0, ya[3], X1, yb[3])
 end
 
-function R.corner(M, F, cx, cy, r, a0, a1)   -- a round r 4 corner around (cx, cy) as ring sectors per layer, centre and radius in the same column and row mapping as the lines (q.x, q.y); the ring is circular, so at 640 and 800 the two arms' spacings are averaged - Ethos draws a ring including both radii
+function R.corner(M, F, cx, cy, r, a0, a1)   -- a round r 4 corner around (cx, cy) as ring sectors per layer, in two halves: each half takes the radius of the arm it joins (columns translate wider than rows at 640 and 800, one circle cannot meet both arms - the step between the halves lies mid-arc, the joins are exact); centre and radii in the mapping of the lines (q.x, q.y)
     local q = sizes(M)
     local s = q.lines[-(cx * 4000000 + cy * 2000 + r)]
     if not s then
         local X, Y, k = q.x(cx), q.y(cy), q.k
-        local base = floor(((q.x(cx + r) - X) + (q.y(cy + r) - Y)) / 2 + 0.5)
-        s = {X, Y, base - 2, base - 1, base, base + k - 1, base + k, base + k + 1}   -- core base..base+k-1 like the line's core, one row of mid tone and two of glow around it
+        local dx = (a0 == 270 or a0 == 180) and (X - q.x(cx - r)) or (q.x(cx + r) - X)   -- the vertical arm this corner joins: on the left for tl and bl, on the right for tr and br
+        local dy = (a0 == 270 or a0 == 0) and (Y - q.y(cy - r)) or (q.y(cy + r) - Y)     -- the horizontal arm: above for tl and tr, below for bl and br
+        local a = (a0 == 0 or a0 == 180) and dy or dx   -- the half at a0 starts on the horizontal arm for 0 and 180, on the vertical for 90 and 270
+        local b = (a == dy) and dx or dy
+        s = {X, Y, (a0 + a1) / 2, a - 2, a + k + 1, a - 1, a + k, a, a + k - 1,   -- per half and layer the two radii; core a..a+k-1 like the line's core
+             b - 2, b + k + 1, b - 1, b + k, b, b + k - 1}
         q.lines[-(cx * 4000000 + cy * 2000 + r)] = s
     end
     if R.warming then return end
     local sector = lcd.drawAnnulusSector
+    local X, Y, m = s[1], s[2], s[3]
     lcd.color(F.glow)
-    sector(s[1], s[2], s[3], s[8], a0, a1)
+    sector(X, Y, s[4], s[5], a0, m)
+    sector(X, Y, s[10], s[11], m, a1)
     lcd.color(F.mid)
-    sector(s[1], s[2], s[4], s[7], a0, a1)
+    sector(X, Y, s[6], s[7], a0, m)
+    sector(X, Y, s[12], s[13], m, a1)
     lcd.color(F.core)
-    sector(s[1], s[2], s[5], s[6], a0, a1)
+    sector(X, Y, s[8], s[9], a0, m)
+    sector(X, Y, s[14], s[15], m, a1)
 end
 
 function R.rect(M, F, x, y, w, h)    -- a thin frame in the core (tank, battery)
