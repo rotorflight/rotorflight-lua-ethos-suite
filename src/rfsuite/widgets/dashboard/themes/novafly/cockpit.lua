@@ -1135,6 +1135,7 @@ do   -- the pages beside the cockpit: files of their own, they get the peak memo
         for k in pairs(LINES.fade) do LINES.fade[k] = nil end
         local images = HELPERS.memo.images   -- photo and photo frame of the left page
         if images then for k in pairs(images) do images[k] = nil end end
+        paintedSet = nil   -- the next paint loads the set again: it draws the background alone, as the first paint in a new window does, and the one after draws the rest
     end
     local utils = rf and rf.widgets and rf.widgets.dashboard and rf.widgets.dashboard.utils
     if type(utils) == "table" and type(utils.registerImageCacheClearer) == "function" then utils.registerImageCacheClearer(releaseImages) end
