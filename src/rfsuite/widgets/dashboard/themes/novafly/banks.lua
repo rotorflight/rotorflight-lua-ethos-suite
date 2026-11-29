@@ -171,9 +171,9 @@ local function bar(R, s, active)   -- the measured headspeed as a column against
     local height = b.bottom - b.top
     if target and R then   -- the zones right of the bar and the target mark across it
         local yTarget, yYellow = yOf(target, full, height), yOf(target * YELLOW_FROM, full, height)
-        S.fillRect(ZONES_X, yTarget, ZONES_W, b.bottom - yTarget, R.GREEN)
-        S.fillRect(ZONES_X, yYellow, ZONES_W, yTarget - yYellow, R.YELLOW)
-        S.fillRect(ZONES_X, b.top, ZONES_W, yYellow - b.top, R.RED)
+        S.fillSpan(ZONES_X, yTarget, ZONES_W, b.bottom, R.GREEN)
+        S.fillSpan(ZONES_X, yYellow, ZONES_W, yTarget, R.YELLOW)
+        S.fillSpan(ZONES_X, b.top, ZONES_W, yYellow, R.RED)
         S.fillRect(b.x - 4, floor(yTarget), b.w + 8, 1, style.WHITE)
         style.labelRight(BANK_RX, yTarget - 6, tostring(floor(target + 0.5)), style.WHITE, FONT_XS)
     end
@@ -183,7 +183,7 @@ local function bar(R, s, active)   -- the measured headspeed as a column against
         if target and rpm > target * YELLOW_FROM then color = R.RED elseif target and rpm > target then color = R.YELLOW end
         local yTop, yBottom = yOf(rpm, full, height), b.bottom - b.rim
         if yTop < b.top + b.rim then yTop = b.top + b.rim end
-        if yBottom > yTop then S.fillRect(b.x + b.rim, yTop, b.w - 2 * b.rim, yBottom - yTop, color) end
+        if yBottom > yTop then S.fillSpan(b.x + b.rim, yTop, b.w - 2 * b.rim, yBottom, color) end
     end
     local pk = active and H.peaks[active]
     if pk and pk.max and pk.max > 0 then   -- the mark of the highest headspeed of this bank, like the peak marker

@@ -104,6 +104,12 @@ function S.fillRect(x, y, w, h, color)
     lcd.drawFilledRectangle(style.sx(x), style.sy(y), style.sx(w), style.sy(h))
 end
 
+function S.fillSpan(x, top, w, bottom, color)   -- an area between two rows of the layout: both rows are converted, so areas that share an edge in the layout share a row in every window (S.fillRect converts a height)
+    local y0 = style.sy(top)
+    lcd.color(color)
+    lcd.drawFilledRectangle(style.sx(x), y0, style.sx(w), style.sy(bottom) - y0)
+end
+
 local function rowPaint(x, cy, segs, width, height)   -- the pieces side by side, aligned at the bottom, the row centred on cy
     local top = style.sy(cy) - floor(height / 2)
     for i = 1, #segs do

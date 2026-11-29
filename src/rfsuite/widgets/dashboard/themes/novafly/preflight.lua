@@ -78,10 +78,9 @@ local function steps(value, list)
     return n
 end
 
-local function reception(x, full, color)   -- five bars, rising from left to right; the full ones in the link colour, the empty ones dim
+local function reception(x, full, color)   -- five bars, rising from left to right; the full ones in the link colour, the empty ones dim. In every window they stand on one line: each bar runs from its top down to the common bottom row (S.fillSpan)
     for i = 0, 4 do
-        local h = 6 + i * 3
-        S.fillRect(x + i * BARS.step, BARS.bottom - h, BARS.width, h, i < full and color or style.FIELD_DIM)
+        S.fillSpan(x + i * BARS.step, BARS.bottom - 6 - i * 3, BARS.width, BARS.bottom, i < full and color or style.FIELD_DIM)
     end
 end
 
