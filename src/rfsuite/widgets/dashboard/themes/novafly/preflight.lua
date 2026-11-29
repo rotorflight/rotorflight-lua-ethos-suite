@@ -30,6 +30,12 @@ H.memo.images = IMAGES               -- again otherwise, and the X18 stopped
 local battery, batteryFor = nil, nil   -- BATTERY_CONFIG over the bus, and the heli (mcu_id) it belongs to
 local request = {fc = nil, from = 0}   -- the request without an answer (for which heli) and from when the next may go
 
+local function tooLarge(path)   -- the suite's rule for the one picture it cannot vouch for (widgets/dashboard/context.lua): a photo over its size limit is not decoded
+    local rf = H.rf()
+    local utils = rf and rf.widgets and rf.widgets.dashboard and rf.widgets.dashboard.utils
+    return type(utils) == "table" and type(utils.isImageTooLarge) == "function" and utils.isImageTooLarge(path) == true
+end
+
 local function loadPhoto()   -- the model picture the pilot gave the model in Ethos, or nil; the cockpit knows its place on the card (H.photoPath)
     local name = nil
     if type(model) == "table" and type(model.bitmap) == "function" then
@@ -40,7 +46,7 @@ local function loadPhoto()   -- the model picture the pilot gave the model in Et
     IMAGES.photo, IMAGES.photoName = nil, name   -- let go of the previous picture: no reference holds it any more
     local photo = nil
     local path = (name ~= nil and name ~= "" and not name:find("default_", 1, true)) and H.photoPath(name) or nil
-    if path ~= nil and type(lcd.loadBitmap) == "function" then
+    if path ~= nil and type(lcd.loadBitmap) == "function" and not tooLarge(path) then
         local ok, bmp = pcall(lcd.loadBitmap, path)
         if ok and bmp then photo = bmp end
     end
