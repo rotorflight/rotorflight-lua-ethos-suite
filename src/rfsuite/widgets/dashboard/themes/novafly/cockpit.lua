@@ -751,9 +751,9 @@ local function paint(x, y, w, h, s)
     if tableStage < 2 or set ~= paintedSet then   -- the first paint, and the first in a window with another size set (from the preview of the screen settings to full screen), draws only the background, which loads its pictures; the next paint draws the rest - together in one call, with a panel of the suite on top, it ran into Ethos' instruction limit
         local start = tableStage < 2
         if start then tableStep() end
-        paintedSet = set
         paintBackground(colorNr, true)
         if R and not start then R.prepare(LINES.M, R.BIG, GAUGE.cx, GAUGE.cy) end   -- in a new window the ticks of the dial too, here and not in the next paint; at the start the second paint carries them as before
+        paintedSet = set   -- only now: a paint Ethos cut off at its instruction limit is repeated as this one, so the dry run (frame.lua R.warm) never stays half done
         return
     end
     s = s or st

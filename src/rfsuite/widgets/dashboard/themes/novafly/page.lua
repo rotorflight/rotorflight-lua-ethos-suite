@@ -98,6 +98,13 @@ function S.chip(x, y, w, h, open)   -- a box of the cockpit lines with r 4 corne
     end
 end
 
+function S.frame(boxes)   -- the lines and boxes of a page (its function boxes); true for the paint that computes their geometry for this window: the page leaves its content to the next paint, so no call carries both (Ethos' instruction limit). A paint Ethos cuts off on the way is repeated the same way
+    boxes()
+    if M.framed == M.q then return false end
+    M.framed = M.q   -- the window sizes (frame.lua R.refresh) this geometry stands for
+    return true
+end
+
 function S.fillRect(x, y, w, h, color)
     lcd.color(color)
     lcd.drawFilledRectangle(style.sx(x), style.sy(y), style.sx(w), style.sy(h))

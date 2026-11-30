@@ -113,12 +113,26 @@ local function row2(cx, cy, t1, c1, f1, t2, c2, f2)   -- a number and its unit
     S.row(cx, cy, ROW2)
 end
 
+local function footChip(i)   -- x and width of the i-th box of the foot row: the last one runs to the edge of the screen
+    local x = FOOT.x + (i - 1) * (FOOT.w + FOOT.gap)
+    return x, (i == 4) and (480 - x) or FOOT.w
+end
+
+local function boxes()   -- the lines of the page and every box, ahead of the content: the battery, the foot row
+    S.lines(true)
+    S.chip(BATTERY.x, BATTERY.y, BATTERY.w, BATTERY.h, "right")
+    for i = 1, 4 do
+        local x, w = footChip(i)
+        S.chip(x, FOOT.y, w, FOOT.h, i == 4 and "right" or nil)
+    end
+end
+
 local function paint()
     if style == nil then return end
     style.windowRefresh()
     style.bandDrawn, style.footDrawn = false, false
     S.background()
-    S.lines(true)
+    if S.frame(boxes) then return end   -- the paint that computes the lines and boxes for this window: the content follows with the next one
     local s = H.state() or NONE
     local link = H.linkColor(s)   -- white on a good link, yellow and red by the cockpit's limits; good is green here like the numbers
     if link == H.colors.white then link = H.colors.green end
@@ -134,7 +148,6 @@ local function paint()
     if photo ~= nil and pcall(lcd.drawBitmap, fx, fy, photo, fw, fh) then photoFrame() end
 
     local a = BATTERY
-    S.chip(a.x, a.y, a.w, a.h, "right")
     local cx = a.x + a.w / 2
     local cellCol = H.cellColor(s.cellF or s.cell)   -- the battery colour by the cell, like the cockpit
     style.labelCentered(cx, a.y + 17, "@i18n(widgets.dashboard.novafly.battery)@", style.WHITE, FONT_S)
@@ -169,9 +182,7 @@ local function paint()
     if fl.time == nil then altMax, climb, sink = sz.altMax, sz.climbMax, sz.sinkMax end
     chipValue[1], chipValue[2], chipValue[3], chipValue[4] = altMax, climb, sink ~= nil and -sink or nil, time
     for i = 1, 4 do
-        local x = FOOT.x + (i - 1) * (FOOT.w + FOOT.gap)
-        local w = (i == 4) and (480 - x) or FOOT.w
-        S.chip(x, FOOT.y, w, FOOT.h, i == 4 and "right" or nil)
+        local x, w = footChip(i)
         local c = CHIPS[i]
         style.labelCentered(x + w / 2, FOOT.y + 13, c[1], style.WHITE, FONT_XS)
         z, f = number(chipValue[i], c[2])

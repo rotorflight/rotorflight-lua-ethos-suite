@@ -162,7 +162,6 @@ end
 
 local function bar(R, s, active)   -- the measured headspeed as a column against the bank's target; without a target (OFF, LIMIT, DIRECT, not read) against the end of the cockpit arc
     local b = BAR
-    S.chip(b.x, b.top, b.w, b.bottom - b.top)
     local p = values.govProfile or NONE
     local governed = govMode ~= nil and govMode >= GOV_FROM   -- the mode as shown (drive, before the bar)
     local target = governed and p.governor_headspeed or nil
@@ -214,12 +213,25 @@ local function ratesCompute(r)   -- the number per axis by the rule of the rate 
     ratesFor = values.rc
 end
 
+local function boxes()   -- the lines of the page and every box, ahead of the content: the bar, the rates, the gains
+    S.lines(false)
+    S.chip(BAR.x, BAR.top, BAR.w, BAR.bottom - BAR.top)
+    for i = 1, 4 do
+        local x, w = chipPlace(RATE_CHIP, i)
+        S.chip(x, RATE_CHIP.y, w, RATE_CHIP.h, i == 1 and "left" or nil)
+    end
+    for i = 1, 3 do
+        local x, w = chipPlace(GAIN_CHIP, i)
+        S.chip(x, GAIN_CHIP.y, w, GAIN_CHIP.h, i == 1 and "left" or nil)
+    end
+end
+
 local function paint()
     if style == nil then return end
     style.windowRefresh()
     style.bandDrawn, style.footDrawn = false, false
     S.background()
-    S.lines(false)
+    if S.frame(boxes) then return end   -- the paint that computes the lines and boxes for this window: the content follows with the next one
     local R = H.frame()
     local s = H.state() or NONE
     local active = s.bank and floor(s.bank) or nil
@@ -231,8 +243,7 @@ local function paint()
     if values.rc ~= ratesFor then ratesCompute(r) end
     for i = 1, 4 do   -- per axis the number as the suite shows it: rotation rate, factor or for the collective the angle
         local x, w = chipPlace(RATE_CHIP, i)
-        local y, h = RATE_CHIP.y, RATE_CHIP.h
-        S.chip(x, y, w, h, i == 1 and "left" or nil)
+        local y = RATE_CHIP.y
         if i == 1 then x, w = 0, x + w end
         style.labelCentered(x + w / 2, y + 15, RATE_AXES[i], style.WHITE, FONT_S)
         local z = rateNumber[i]
@@ -242,8 +253,7 @@ local function paint()
     local p = values.pid or NONE
     for i = 1, 3 do   -- gains per axis: P I D F B O
         local x, w = chipPlace(GAIN_CHIP, i)
-        local y, h = GAIN_CHIP.y, GAIN_CHIP.h
-        S.chip(x, y, w, h, i == 1 and "left" or nil)
+        local y = GAIN_CHIP.y
         if i == 1 then x, w = 0, x + w end
         local a = GAIN_AXES[i]
         style.labelCentered(x + w / 2, y + 13, a[1], style.WHITE, FONT_S)
