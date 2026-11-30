@@ -233,11 +233,11 @@ function R.cockpit(M, F)               -- the whole frame of the cockpit, open o
     R.vertical(M, F, 363, 59, 246)
     corner(367, 246, 180, 270)
     R.horizontal(M, F, 250, 367, 480)
-    R.vertical(M, F, 121, 60, 248)   -- the middle field (x 121-358): from the notch with an r 4 rounding into the side line, the bend on the top edge of the side fields; at the bottom at 252, the foot row lies at 255
-    corner(125, 248, 180, 270)
-    R.horizontal(M, F, 252, 125, 354)
-    corner(354, 248, 90, 180)
-    R.vertical(M, F, 358, 60, 248)
+    R.vertical(M, F, 121, 60, 246)   -- the middle field (x 121-358): from the notch with an r 4 rounding into the side line, the bend on the top edge of the side fields; at the bottom at 250 like the side fields, the foot row lies at 255
+    corner(125, 246, 180, 270)
+    R.horizontal(M, F, 250, 125, 354)
+    corner(354, 246, 90, 180)
+    R.vertical(M, F, 358, 60, 246)
     R.horizontal(M, F, 255, 0, 113)   -- the foot row (y 255-314): three fields, open on the left and right, r 4 corners
     corner(113, 259, 0, 90)
     R.vertical(M, F, 117, 259, 310)
