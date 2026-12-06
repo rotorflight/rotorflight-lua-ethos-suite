@@ -1,0 +1,7 @@
+{
+  "id": "elrs-sync-once",
+  "name": "One ELRS -> RF tap writes and saves the flight controller once",
+  "step": "Check the ELRS -> RF sync against an emulated module and flight controller",
+  "script": "bin/elrs_sync_once/verify_elrs_sync_once.lua",
+  "rationale": "Issue #2838: in ELRS -> RF mode, finalize() queued a re-read of the FC's telemetry config and\nleft the task in its \"read\" state until a callback finished it. Every further module parameter\nthe task kept reading, and every wakeup past the 8 s read deadline, called finalize() again and\nqueued another read, write and EEPROM save. A late Device Info frame restarted the read, and a\nreset (the page left) did not stop a read already queued.\n\nThe harness drives the real task against an emulated ExpressLRS module and an emulated FC that\nanswers MSP one request at a time, late, for the rows of the issue's table and a reply slower\nthan the deadline. It checks one write and one save, the module's rate and ratio on the FC, that\nthe task is not done before the save, and the Device Info and reset cases. Against unpatched\nmaster twelve checks fail; --self-test removes the fix from a copy and checks that it goes red."
+}

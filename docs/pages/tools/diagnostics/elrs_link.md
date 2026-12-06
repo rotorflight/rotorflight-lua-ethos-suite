@@ -24,6 +24,9 @@ Greyed out until the flight controller answers. Read-only while the model is arm
 ## Notes
 
 - Changes are written to the flight controller EEPROM upon Save.
+- *ELRS -> RF* reads the flight controller's telemetry config again, writes the module's packet rate
+  and telemetry ratio into it and saves the EEPROM once per tap. Leaving the page while that read is
+  still queued writes nothing (issue #2838).
 
 ## Related
 
