@@ -161,7 +161,11 @@ both flights.
 
 Each change written is added to `changes.csv` beside the flight history (date, axis, setting,
 old value, new value, PID profile), so you can always see what the advisor changed and set it back by hand. *Clear*
-does not erase it.
+does not erase it. A change is added once the flight controller has acknowledged every write, also when the save
+to its EEPROM or the read-back after it then fails: the save's answer can be lost after the values were stored, and
+an armed flight controller stores them at the disarm. If the values were not kept, the row does not end at the
+value the flight controller holds, and the advisor stops following the record there, so your own value is still
+the one on the flight controller.
 
 Once an Apply leaves `changes.csv` above 16 KiB, it is started afresh: it keeps one row per setting and PID profile, the advisor's newest run of its own changes from the value it started at to the value it ended at, which is all the page needs to work out your own P. The full record before that is kept beside it as `changes.csv.old` until the next time.
 
