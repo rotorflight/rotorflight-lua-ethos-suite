@@ -32,6 +32,9 @@ Greyed out until the flight controller answers. Read-only while the model is arm
 - *ELRS -> RF* reads the flight controller's telemetry config again, writes the module's packet rate
   and telemetry ratio into it and saves the EEPROM once per tap. Leaving the page while that read is
   still queued writes nothing (issue #2838).
+- *RF -> ELRS* picks the module's packet rate by what it runs on air: a DVDA mode such as D250
+  runs at 1000 Hz, so a flight controller at 250 Hz gets 250Hz, not D250. A module already at the
+  rate keeps its mode; otherwise a plain rate is taken over a DVDA one.
 
 ## Related
 
