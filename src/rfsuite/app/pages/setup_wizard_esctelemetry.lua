@@ -703,10 +703,19 @@ local function new(wiz)
   end
 
   -- The pilot's number of packs. Fewer: the profiles that leave the table go back to the values
-  -- they had when the table opened, so nothing changed in them is written.
+  -- they had when the table opened, so nothing changed in them is written. Never fewer than
+  -- reach the active battery profile: the one the flight controller flies on stays in view.
   local function setPackCount(n)
     n = tonumber(n)
-    if not n or n == packCount or n < 1 or n > power.PROFILE_COUNT then return end
+    if not n or n < 1 or n > power.PROFILE_COUNT then return end
+    local active = pw.activeProfile()
+    if active and n < active + 1 then n = active + 1 end
+    if n == packCount then
+      -- The list may show the count asked for; put it back to the one kept
+      focusRow = PACKS_ROW
+      wiz.rebuild()
+      return
+    end
     if n < packCount then pw.keepFrom(n) end
     packCount = n
     focusRow = PACKS_ROW

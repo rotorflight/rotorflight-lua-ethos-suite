@@ -62,7 +62,7 @@ The batteries as one table, across the screen.
 
 | Setting | What it does |
 | --- | --- |
-| Different packs | How many different packs you fly, 1 to 6: one battery profile each. It starts at the profiles that hold a capacity, and the active one. |
+| Different packs | How many different packs you fly, 1 to 6: one battery profile each. It starts at the profiles that hold a capacity, and the active one, and never goes below the active one: the battery the flight controller flies on stays in the table. |
 | Battery 1 to 6 | One per pack, two to a row: the cell count (Auto, or 1S to 24S; Auto lets the flight controller detect it) and the capacity in mAh, 0 to 40000. |
 
 Only the profiles up to the number of packs are shown and changed. A profile beyond that number keeps

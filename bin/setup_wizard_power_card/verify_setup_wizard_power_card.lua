@@ -16,13 +16,14 @@
 --   4. Fewer packs: a profile that leaves the table goes back to the values it had, and the
 --      profiles beyond the number of packs are never changed.
 --   5. Firmware without a cell count per profile: its one cell count beside the number of packs,
---      and a capacity alone in each cell.
+--      and a capacity alone in each cell. Fewer packs than reach the active battery profile keep
+--      it in the table.
 --   6. Screen 6: a line under the SmartFuel choice says what the chosen mode does, and the note
 --      for a missing voltage source stays.
 --   7. docs/pages/wizards/setup_wizard/esctelemetry.md describes the six screens.
 --
--- --self-test runs the checks against two mutants (fewer packs keeps the edited values; no line
--- under the SmartFuel choice) and requires each to go red.
+-- --self-test runs the checks against three mutants (fewer packs keeps the edited values; no line
+-- under the SmartFuel choice; fewer packs can drop the active profile) and requires each to go red.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -320,6 +321,14 @@ local function runLegacyCells(pageSource)
     #first == 2 and first[1].label == T.packs and first[1].choice ~= nil
       and first[2].label == T.cellCount and first[2].choice and #first[2].choice.values == 25)
   check("5b. it starts with the active profile included (3)", first[1] and first[1].choice.get() == 3)
+  if first[1] and first[1].choice then
+    first[1].choice.set(1)
+    local again = cellsOf((scr.rows or {})[1])
+    check("5e. fewer packs than reach the active profile (Battery 3) keeps it in the table",
+      again[1] and again[1].choice.get() == 3 and #(scr.rows or {}) == 3)
+    rows = scr.rows or {}
+    first = again
+  end
   local c = cellsOf(rows[2])[1]
   check("5c. each pack is a capacity alone", c and c.number ~= nil and c.choice == nil)
   if first[2] and first[2].choice then
@@ -388,15 +397,17 @@ local function mutant(name, src, ps)
 end
 
 local keepless, n1 = page:gsub("if n < packCount then pw%.keepFrom%(n%) end", "")
+local floorless, n3 = page:gsub("if active and n < active %+ 1 then n = active %+ 1 end", "")
 local sfless, n2 = page:gsub('{note = SF_MODE_TEXT%[pw%.mode%(%)%] or "", plain = true},', "")
-if n1 ~= 1 or n2 ~= 1 then
-  print("FAIL  self-test: could not splice the mutants (" .. n1 .. ", " .. n2 .. ")")
+if n1 ~= 1 or n2 ~= 1 or n3 ~= 1 then
+  print("FAIL  self-test: could not splice the mutants (" .. n1 .. ", " .. n2 .. ", " .. n3 .. ")")
   os.exit(1)
 end
 mutant("fewer packs keeps the edited values", keepless, readFile(POWER))
 mutant("no line under the SmartFuel choice", sfless, readFile(POWER))
+mutant("fewer packs can drop the active profile", floorless, readFile(POWER))
 if ok then
-  print("OK  self-test: both mutants go red")
+  print("OK  self-test: every mutant goes red")
   os.exit(0)
 end
 os.exit(1)
