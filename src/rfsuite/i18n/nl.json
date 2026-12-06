@@ -1740,6 +1740,27 @@
           "reverse_text": false,
           "translation": "ELRS Telemetri"
         },
+        "rate_hz": {
+          "english": "%d Hz",
+          "max_length": 8,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "%d Hz"
+        },
+        "ratio_effective": {
+          "english": "(effective 1:%d)",
+          "max_length": 16,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "(effectief 1:%d)"
+        },
+        "ratio_n": {
+          "english": "1:%d",
+          "max_length": 6,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "1:%d"
+        },
         "rotorflight": {
           "english": "Rotorflight",
           "max_length": 11,
@@ -10197,19 +10218,26 @@
           "reverse_text": false,
           "translation": "%d van %d"
         },
-        "pwr_bat_body": {
-          "english": "Cell count: 0 detects it automatically. The active battery is shown only.",
-          "max_length": 73,
+        "pwr_bat_title": {
+          "english": "Batteries",
+          "max_length": 9,
           "needs_translation": false,
           "reverse_text": false,
-          "translation": "Celaantal: 0 detecteert automatisch. De actieve accu wordt alleen getoond."
+          "translation": "Accu's"
         },
-        "pwr_cap_body": {
-          "english": "Capacity in mAh. Editing a battery does not activate it.",
-          "max_length": 56,
+        "pwr_cells_auto": {
+          "english": "Auto",
+          "max_length": 4,
           "needs_translation": false,
           "reverse_text": false,
-          "translation": "Capaciteit in mAh. Een accu bewerken activeert hem niet."
+          "translation": "Auto"
+        },
+        "pwr_packs": {
+          "english": "Different packs",
+          "max_length": 15,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Verschillende accu's"
         },
         "pwr_sf_body": {
           "english": "How the flight controller works out the remaining capacity.",
@@ -10225,6 +10253,34 @@
           "reverse_text": false,
           "translation": "SmartFuel is op deze firmware niet beschikbaar."
         },
+        "pwr_sf_mode_combined": {
+          "english": "The FC uses the lower of the voltage and the current estimate.",
+          "max_length": 62,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "De FC neemt de laagste van de spannings- en stroomschatting."
+        },
+        "pwr_sf_mode_current": {
+          "english": "The FC counts the used mAh against the pack capacity.",
+          "max_length": 53,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "De FC telt de verbruikte mAh af van de accucapaciteit."
+        },
+        "pwr_sf_mode_off": {
+          "english": "The radio estimates the remaining capacity itself.",
+          "max_length": 50,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "De zender schat de resterende capaciteit zelf."
+        },
+        "pwr_sf_mode_voltage": {
+          "english": "The FC estimates the remaining capacity from the pack voltage.",
+          "max_length": 62,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "De FC schat de resterende capaciteit uit de accuspanning."
+        },
         "pwr_sf_voltage": {
           "english": "SmartFuel needs a voltage source.",
           "max_length": 33,
@@ -10238,6 +10294,20 @@
           "needs_translation": false,
           "reverse_text": false,
           "translation": "Kies de bron en controleer de live meting."
+        },
+        "pwr_src_title": {
+          "english": "Voltage and current",
+          "max_length": 19,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Spanning en stroom"
+        },
+        "pwr_table_body": {
+          "english": "Cells (Auto: the FC detects them) and capacity (mAh) per pack.",
+          "max_length": 62,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Cellen (Auto: de FC herkent ze) en capaciteit (mAh) per accu."
         },
         "rates_3d": {
           "english": "3D",
@@ -12794,9 +12864,9 @@
         "err_save": {
           "english": "Saving was not confirmed. The changes are active and may already be stored: restart the flight controller, then check PIDs, Rates and PID Controller.",
           "max_length": 149,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Saving was not confirmed. The changes are active and may already be stored: restart the flight controller, then check PIDs, Rates and PID Controller."
+          "translation": "Opslaan niet bevestigd. De wijzigingen zijn actief en misschien al opgeslagen: herstart de vluchtcontroller en controleer PIDs, Raten en PID Controller."
         },
         "err_switched": {
           "english": "The PID or rate profile changed while writing. Nothing was saved: restart the flight controller to undo any part already sent.",

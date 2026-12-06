@@ -392,7 +392,7 @@ local function buildBoxes(W, H)
                 {value = "SPOOLUP", textcolor = colorMode.accentcolor},
                 {value = "RECOVERY", textcolor = colorMode.fillwarncolor},
                 {value = "ACTIVE", textcolor = colorMode.fillcolor},
-                {value = "@i18n(widgets.governor.THROFF)@", textcolor = colorMode.fillcritcolor}
+                {value = "THR OFF", textcolor = colorMode.fillcritcolor}
             }
         },
 
@@ -416,7 +416,7 @@ local function buildBoxes(W, H)
             max = getThemeValue("rpm_max"),
             thickness = math.max(3, opts.thickness - - 3),
             unit = "",
-            maxprefix = "Max: ",
+            maxprefix = "@i18n(widgets.dashboard.max)@: ",
             font = "FONT_XL",
             maxpaddingtop = opts.maxpaddingtop + 14,
             maxpaddingleft = opts.maxpaddingleft + -13,
@@ -454,7 +454,7 @@ local function buildBoxes(W, H)
             thickness = math.max(3, math.floor((opts.thickness - 10) )),
             font = "FONT_XL",
             maxfont = smallGaugeMaxFont,
-            maxprefix = "Max: ",
+            maxprefix = "@i18n(widgets.dashboard.max)@: ",
             maxpaddingtop = smallGaugeMaxTop,
             maxpaddingleft = 0,
             gaugepadding = math.max(18, math.floor(W * 0.035)),
@@ -493,7 +493,7 @@ local function buildBoxes(W, H)
             valuepaddingbottom = smallGaugeValueBottom,
             maxpaddingleft = 0,
             maxpaddingtop = smallGaugeMaxTop,
-            maxprefix = "Max: ",
+            maxprefix = "@i18n(widgets.dashboard.max)@: ",
             maxfont = smallGaugeMaxFont,
             font = "FONT_XL",
             gaugepadding = math.max(18, math.floor(W * 0.04)),

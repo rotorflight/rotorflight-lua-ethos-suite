@@ -32,6 +32,8 @@ Greyed out until the flight controller answers. Read-only while the model is arm
 - *Voltage Drop Rate* and *Charge Drop Rate* are editable with *OFF (LOCAL)*, where the radio runs its
   own estimate with them, and with *VOLTAGE* and *COMBINED*. *Sag Gain* is editable with *VOLTAGE* and
   *COMBINED* only. With *CURRENT* all three are greyed out.
+- A drop rate of 0 sets no limit: the estimate follows the voltage or the charge level as fast as it
+  falls, on the radio's own estimate as on the flight controller.
 
 ## Related
 

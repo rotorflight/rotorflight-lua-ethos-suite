@@ -6,16 +6,16 @@ sidebar_position: 38
 
 # ESC telemetry
 
-Step 12 of the Model setup wizard. It has eight screens. The first asks that all blades are removed.
+Step 12 of the Model setup wizard. It has six screens. The first asks that all blades are removed.
 The second sets whether the ESC sends telemetry to the flight controller, the ESC's protocol, and the
 serial port the telemetry uses. The third finds how the telemetry wire is connected, and shows the
-battery voltage and the ESC temperature. Screens 4 to 8 set the voltage and current sources, the
-battery (cell count and capacities), and SmartFuel.
+battery voltage and the ESC temperature. Screen 4 sets the voltage and the current source, screen 5
+the batteries (cell count and capacity of each pack), and screen 6 SmartFuel.
 
 ## Where to find it
 
-*Configuration* → *Wizards* → *Model setup*, step 12 *ESC telemetry*. Eight screens: "Step 1 of 8"
-to "Step 8 of 8".
+*Configuration* → *Wizards* → *Model setup*, step 12 *ESC telemetry*. Six screens: "Step 1 of 6"
+to "Step 6 of 6".
 
 Only inside the wizard. Greyed out until the flight controller answers. Read-only while the model is
 armed.
@@ -47,31 +47,44 @@ owed, the forward button goes to screen 3.
 | Battery voltage | Read from the telemetry. Shows "--" until the battery is connected and the telemetry arrives. |
 | ESC temperature | Read from the telemetry, the same way. |
 
-## Screens 4 and 5: the voltage and current source
+## Screen 4: the voltage and current source
+
+Both sources on one screen, each with its live reading below it.
 
 | Setting | What it does |
 | --- | --- |
 | Voltage Source / Current Source | Where the flight controller reads the value: None, Battery ADC, ESC Telemetry, or FrSky F.BUS. |
 | Voltage / Current | The live reading of that source. The ESC's telemetry is read live. ADC and F.BUS read the flight controller's own measurement, shown while it is fresh. "--" when there is none. |
 
-## Screen 6: the battery
+## Screen 5: the batteries
+
+The batteries as one table, across the screen.
 
 | Setting | What it does |
 | --- | --- |
-| Selected | The active battery profile, shown only. The step does not change it. |
-| Cell Count | The cells of the active profile: 0 to 24. 0 detects them automatically. |
+| Different packs | How many different packs you fly, 1 to 6: one battery profile each. It starts at the profiles that hold a capacity, and the active one, and never goes below the active one: the battery the flight controller flies on stays in the table. |
+| Battery 1 to 6 | One per pack, two to a row: the cell count (Auto, or 1S to 24S; Auto lets the flight controller detect it) and the capacity in mAh, 0 to 40000. |
 
-## Screen 7: the capacities
+Only the profiles up to the number of packs are shown and changed. A profile beyond that number keeps
+its values: lowering the number puts back the values a profile had when the screen was opened. Editing
+a battery does not activate it; the active profile is the one the flight controller or your battery
+switch selects.
 
-Six batteries on one screen, in three rows: Battery 1 with Battery 4, Battery 2 with Battery 5, and
-Battery 3 with Battery 6, each label before its field. Each is a capacity in mAh, 0 to 40000. Editing a
-battery does not activate it.
+On firmware without a cell count per battery profile, the one cell count (Auto, 1S to 24S) is beside
+*Different packs*, and each battery has its capacity only.
 
-## Screen 8: SmartFuel
+## Screen 6: SmartFuel
 
 | Setting | What it does |
 | --- | --- |
 | Smart Fuel | The flight controller's SmartFuel mode: off (local), voltage, current, or combined. |
+
+A line under the choice says what the chosen mode does:
+
+- *OFF (LOCAL)*: the radio estimates the remaining capacity itself.
+- *VOLTAGE*: the flight controller estimates it from the pack voltage.
+- *CURRENT*: the flight controller counts the used mAh against the pack capacity.
+- *COMBINED*: the flight controller uses the lower of the voltage and the current estimate.
 
 A voltage or combined mode needs a voltage source; without one, the screen says so. On firmware without
 SmartFuel the screen says that too.

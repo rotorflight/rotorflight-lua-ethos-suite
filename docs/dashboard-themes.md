@@ -227,7 +227,12 @@ Once a flight is under way the last reading is **held**, in flight as well as in
 * `source` / `value`, `unit`, `transform`, `decimals`, `font`.
 * `bgcolor`, `fillcolor`, `gaugecolor`, `gaugebgcolor`.
 * `title`, `titlepos`, `titlealign`, `titlecolor`, `padding`.
-* `thresholds`: array of `{ value, fillcolor, textcolor }`.
+* `thresholds`: array of `{ value, fillcolor, textcolor }`. A text `value` must equal the displayed
+  text exactly. A governor box displays its state untranslated in every language (`OFF`, `IDLE`,
+  `SPOOLUP`, `RECOVERY`, `ACTIVE`, `THR OFF`, `LOST HS`, `AUTOROT`, `BAILOUT`, `DISABLED`,
+  `DISARMED`, `PASSTHRU`), so write its thresholds as those names, not as
+  `@i18n(widgets.governor.*)@` markers, which are translated (issue #2842). An armflags box displays
+  the translated `@i18n(widgets.governor.ARMED)@` / `DISARMED`, so its thresholds keep the markers.
 
 **Simple Shortcuts:**
 

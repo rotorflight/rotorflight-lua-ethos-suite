@@ -1498,6 +1498,24 @@
           "needs_translation": false,
           "translation": "ELRS Telemetry"
         },
+        "rate_hz": {
+          "english": "%d Hz",
+          "max_length": 8,
+          "needs_translation": false,
+          "translation": "%d Hz"
+        },
+        "ratio_effective": {
+          "english": "(effective 1:%d)",
+          "max_length": 16,
+          "needs_translation": false,
+          "translation": "(effective 1:%d)"
+        },
+        "ratio_n": {
+          "english": "1:%d",
+          "max_length": 6,
+          "needs_translation": false,
+          "translation": "1:%d"
+        },
         "rotorflight": {
           "english": "Rotorflight",
           "max_length": 11,
@@ -8874,19 +8892,26 @@
           "needs_translation": false,
           "translation": "%d of %d"
         },
-        "pwr_bat_body": {
-          "english": "Cell count: 0 detects it automatically. The active battery is shown only.",
-          "max_length": 73,
+        "pwr_bat_title": {
+          "english": "Batteries",
+          "max_length": 9,
           "needs_translation": false,
           "reverse_text": false,
-          "translation": "Cell count: 0 detects it automatically. The active battery is shown only."
+          "translation": "Batteries"
         },
-        "pwr_cap_body": {
-          "english": "Capacity in mAh. Editing a battery does not activate it.",
-          "max_length": 56,
+        "pwr_cells_auto": {
+          "english": "Auto",
+          "max_length": 4,
           "needs_translation": false,
           "reverse_text": false,
-          "translation": "Capacity in mAh. Editing a battery does not activate it."
+          "translation": "Auto"
+        },
+        "pwr_packs": {
+          "english": "Different packs",
+          "max_length": 15,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Different packs"
         },
         "pwr_sf_body": {
           "english": "How the flight controller works out the remaining capacity.",
@@ -8902,6 +8927,34 @@
           "reverse_text": false,
           "translation": "SmartFuel is not available on this firmware."
         },
+        "pwr_sf_mode_combined": {
+          "english": "The FC uses the lower of the voltage and the current estimate.",
+          "max_length": 62,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "The FC uses the lower of the voltage and the current estimate."
+        },
+        "pwr_sf_mode_current": {
+          "english": "The FC counts the used mAh against the pack capacity.",
+          "max_length": 53,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "The FC counts the used mAh against the pack capacity."
+        },
+        "pwr_sf_mode_off": {
+          "english": "The radio estimates the remaining capacity itself.",
+          "max_length": 50,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "The radio estimates the remaining capacity itself."
+        },
+        "pwr_sf_mode_voltage": {
+          "english": "The FC estimates the remaining capacity from the pack voltage.",
+          "max_length": 62,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "The FC estimates the remaining capacity from the pack voltage."
+        },
         "pwr_sf_voltage": {
           "english": "SmartFuel needs a voltage source.",
           "max_length": 33,
@@ -8915,6 +8968,20 @@
           "needs_translation": false,
           "reverse_text": false,
           "translation": "Choose the source and check the live reading."
+        },
+        "pwr_src_title": {
+          "english": "Voltage and current",
+          "max_length": 19,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Voltage and current"
+        },
+        "pwr_table_body": {
+          "english": "Cells (Auto: the FC detects them) and capacity (mAh) per pack.",
+          "max_length": 62,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Cells (Auto: the FC detects them) and capacity (mAh) per pack."
         },
         "rates_3d": {
           "english": "3D",

@@ -47,7 +47,16 @@ flight out instead of counting it twice. Nothing saved is removed. The radio can
 - After a link loss or a radio restart. A fresh pack restarts the flight controller, and the radio cannot tell
   that apart from the same flight continuing. The reading is then saved beside the earlier flight unmarked, and
   both count.
-- A tune changed in flight and changed back.
+- A change the reading does not carry. The tune the radio compares is what the flight controller reports: P, F, B,
+  the I-term relax cut-off and type, the rates type and the rates, and the Cyclic polarity and ring. A change that
+  makes the flight controller start its measurements again but is not among these (an I, D or O gain, the PID mode,
+  an expo or, from rotorflight-firmware #608 on, a master gain) erases the earlier flight from it too. It needs no
+  change back: made between flights it restarts the measurements when you arm, and made during a flight it does so
+  on firmware with #607. On firmware with #607 a value the reading does carry, or the profile, changed during the
+  flight and set back does the same. A longer next reading on the same profiles and tune, with no count smaller on
+  any axis, can then be taken as holding the earlier flight, and the page leaves the earlier flight out of the
+  advice; it stays saved. If the reading has exactly the earlier flight's seconds, it is taken as nothing new flown
+  and is not saved, and the clear that follows can then erase it from the flight controller.
 - A clear the flight controller did but whose answer was lost.
 
 In the last two cases one real flight can be left out of the advice.
@@ -161,7 +170,11 @@ both flights.
 
 Each change written is added to `changes.csv` beside the flight history (date, axis, setting,
 old value, new value, PID profile), so you can always see what the advisor changed and set it back by hand. *Clear*
-does not erase it.
+does not erase it. A change is added once the flight controller has acknowledged every write, also when the save
+to its EEPROM or the read-back after it then fails: the save's answer can be lost after the values were stored, and
+an armed flight controller stores them at the disarm. If the values were not kept, the row does not end at the
+value the flight controller holds, and the advisor stops following the record there, so your own value is still
+the one on the flight controller.
 
 Once an Apply leaves `changes.csv` above 16 KiB, it is started afresh: it keeps one row per setting and PID profile, the advisor's newest run of its own changes from the value it started at to the value it ended at, which is all the page needs to work out your own P. The full record before that is kept beside it as `changes.csv.old` until the next time.
 
@@ -172,13 +185,15 @@ record.
 
 ## Adjustment functions
 
-In-flight adjustments (*Setup* → *Controls* → *Adjustments*) can change the same settings the advisor measures
-and writes: P, F, B, the rates and Iterm Relax Cutoff per axis, and the PID and rate profile. The firmware
-applies an adjustment straight away and saves it when you disarm.
+In-flight adjustments (*Setup* → *Controls* → *Adjustments*) can change settings the advisor compares (P, F, B and
+the rates per axis) and can switch the PID and rate profile. *Save* never switches a profile: it writes to the PID
+and rate profile that are active when you press it, and stops if they change while it reads and writes. It does not
+compare them with the profiles the flights were flown on, only the values. The firmware applies an adjustment
+straight away and saves it when you disarm.
 
 - **Adjusting during a flight starts the measurements again.** On firmware that has rotorflight-firmware pull
   request #607, a PID or rate profile switch during a flight, or a change to a P, I, D, F, B or O gain, Iterm Relax
-  Cutoff, the rates type, a rate or an expo, makes the flight controller drop what it has measured and start again
+  Cutoff, the PID mode, the rates type, a rate or an expo, makes the flight controller drop what it has measured and start again
   on the new tune. A change to a master gain does the same only from pull request #608 on. That holds for an
   adjustment and for a write from the radio or the configurator alike. The flight is then saved with only the part
   flown after the last change: a change shortly before landing leaves too little, or nothing, to save. A flight the
@@ -188,15 +203,22 @@ applies an adjustment straight away and saves it when you disarm.
   controller checks the tune only when you arm, so a flight where you adjusted one of these settings (or switched
   profile) is measured partly on the old value and saved as if flown on the value you ended on. A build with #607
   but not #608 does the same for a master gain. If you did use one, press *Clear* and fly again.
-- **Adjusting between flights is fine.** A *Stepped* adjustment (a switch) is saved at disarm, so the next flight is on
-  a new tune and the advisor starts again from it, as it does after *Save*.
+- **Adjusting between flights is fine for what the advisor compares.** A *Stepped* adjustment (a switch) is saved at
+  disarm, so the next flight is on a new tune. After a change to P, F, B or a rate the advisor starts again from it
+  on that axis, as it does after *Save*. An I or D gain, a master gain and an expo are not among what it compares:
+  after a change to one of them, the flights from before can stay combined with the next ones, and one the flight
+  controller still holds can instead be left out (see the cases at the top of this page). Press *Clear* after such a change if
+  the advice should rest on the new tune only.
 - **A *Mapped* adjustment (a knob or slider) overrides Apply.** It sets the value from the knob's position: once the
   knob moves, and at every power-up while its range is enabled, the value goes back to what the knob says. A value
   written by *Save* then lasts only until that happens. Before applying advice to a setting, set its *Mapped*
   adjustment's *Type* to *Off*, or leave the knob where it gives the new value.
-- The advice refreshes when the active PID profile changes, so its P cap follows the new profile. *Save* checks the
-  values before it writes, so an adjustment made since the flights stops it with nothing changed. It checks the
-  profiles before each write: a switch before the first write stops it with nothing changed, and a switch between
+- The advice refreshes when the active PID profile changes, so its P cap follows the new profile. Before its first
+  write, *Save* checks the profiles, the compared settings of the shown axis (for Roll with polar cyclic, the Cyclic
+  rates rather than Roll's own) and each change's starting value. So an adjustment to P, F, B or a rate made since
+  the flights stops it with nothing changed, as long as the value still differs when *Save* reads it; an adjustment
+  on another axis, or one set back, does not. An adjustment to an I or D gain, a master gain or an expo does not
+  stop it either. It checks the profiles before each write: a switch before the first write stops it with nothing changed, and a switch between
   two writes stops it with nothing saved (see *Applying the changes*).
 
 ## Source

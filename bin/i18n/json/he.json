@@ -6060,6 +6060,27 @@
           "reverse_text": true,
           "max_length": 14
         },
+        "rate_hz": {
+          "english": "%d Hz",
+          "translation": "%d Hz",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 8
+        },
+        "ratio_effective": {
+          "english": "(effective 1:%d)",
+          "translation": "(בפועל 1:%d)",
+          "needs_translation": false,
+          "reverse_text": true,
+          "max_length": 16
+        },
+        "ratio_n": {
+          "english": "1:%d",
+          "translation": "1:%d",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 6
+        },
         "rotorflight": {
           "english": "Rotorflight",
           "translation": "Rotorflight",
@@ -9106,9 +9127,9 @@
         },
         "err_save": {
           "english": "Saving was not confirmed. The changes are active and may already be stored: restart the flight controller, then check PIDs, Rates and PID Controller.",
-          "translation": "Saving was not confirmed. The changes are active and may already be stored: restart the flight controller, then check PIDs, Rates and PID Controller.",
-          "needs_translation": true,
-          "reverse_text": false,
+          "translation": "השמירה לא אושרה. השינויים פעילים ואולי כבר נשמרו: הפעל מחדש את בקר הטיסה, ואז בדוק PIDs, תעריפים ו-PID Controller.",
+          "needs_translation": false,
+          "reverse_text": true,
           "max_length": 149
         },
         "err_verify": {
@@ -11682,18 +11703,67 @@
           "max_length": 45,
           "reverse_text": true
         },
-        "pwr_bat_body": {
-          "english": "Cell count: 0 detects it automatically. The active battery is shown only.",
-          "translation": "מספר תאים: 0 מזהה אוטומטית. הסוללה הפעילה מוצגת בלבד.",
+        "pwr_src_title": {
+          "english": "Voltage and current",
+          "translation": "מתח וזרם",
           "needs_translation": false,
-          "max_length": 73,
+          "max_length": 19,
           "reverse_text": true
         },
-        "pwr_cap_body": {
-          "english": "Capacity in mAh. Editing a battery does not activate it.",
-          "translation": "קיבולת ב-mAh. עריכת סוללה אינה מפעילה אותה.",
+        "pwr_bat_title": {
+          "english": "Batteries",
+          "translation": "סוללות",
           "needs_translation": false,
-          "max_length": 56,
+          "max_length": 9,
+          "reverse_text": true
+        },
+        "pwr_packs": {
+          "english": "Different packs",
+          "translation": "סוגי סוללות",
+          "needs_translation": false,
+          "max_length": 15,
+          "reverse_text": true
+        },
+        "pwr_table_body": {
+          "english": "Cells (Auto: the FC detects them) and capacity (mAh) per pack.",
+          "translation": "תאים (Auto: הבקר מזהה אותם) וקיבולת (mAh) לכל סוללה.",
+          "needs_translation": false,
+          "max_length": 62,
+          "reverse_text": true
+        },
+        "pwr_cells_auto": {
+          "english": "Auto",
+          "translation": "Auto",
+          "needs_translation": false,
+          "max_length": 4,
+          "reverse_text": true
+        },
+        "pwr_sf_mode_off": {
+          "english": "The radio estimates the remaining capacity itself.",
+          "translation": "המשדר מעריך בעצמו את הקיבולת הנותרת.",
+          "needs_translation": false,
+          "max_length": 50,
+          "reverse_text": true
+        },
+        "pwr_sf_mode_voltage": {
+          "english": "The FC estimates the remaining capacity from the pack voltage.",
+          "translation": "הבקר מעריך את הקיבולת הנותרת לפי מתח הסוללה.",
+          "needs_translation": false,
+          "max_length": 62,
+          "reverse_text": true
+        },
+        "pwr_sf_mode_current": {
+          "english": "The FC counts the used mAh against the pack capacity.",
+          "translation": "הבקר סופר את ה-mAh שנצרכו מול קיבולת הסוללה.",
+          "needs_translation": false,
+          "max_length": 53,
+          "reverse_text": true
+        },
+        "pwr_sf_mode_combined": {
+          "english": "The FC uses the lower of the voltage and the current estimate.",
+          "translation": "הבקר משתמש בנמוכה מבין הערכת המתח והזרם.",
+          "needs_translation": false,
+          "max_length": 62,
           "reverse_text": true
         },
         "pwr_sf_body": {
