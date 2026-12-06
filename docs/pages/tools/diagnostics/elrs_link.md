@@ -29,6 +29,9 @@ Greyed out until the flight controller answers. Read-only while the model is arm
   ratio as the module names them, for example "D250(-104dBm)  Std (effective 1:128)"; the effective
   ratio is added when the module's label is not already 1:N. Both rows are in the installed
   language, apart from the module's own labels (issue #2844).
+- *ELRS -> RF* reads the flight controller's telemetry config again, writes the module's packet rate
+  and telemetry ratio into it and saves the EEPROM once per tap. Leaving the page while that read is
+  still queued writes nothing (issue #2838).
 
 ## Related
 
