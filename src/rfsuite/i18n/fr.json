@@ -14432,7 +14432,7 @@
         "max_length": 3,
         "needs_translation": false,
         "reverse_text": false,
-        "translation": "Maximum"
+        "translation": "Max"
       },
       "max_current": {
         "english": "Max Current",
