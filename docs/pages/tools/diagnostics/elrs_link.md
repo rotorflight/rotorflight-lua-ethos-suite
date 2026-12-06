@@ -24,6 +24,9 @@ Greyed out until the flight controller answers. Read-only while the model is arm
 ## Notes
 
 - Changes are written to the flight controller EEPROM upon Save.
+- *RF -> ELRS* picks the module's packet rate by what it runs on air: a DVDA mode such as D250
+  runs at 1000 Hz, so a flight controller at 250 Hz gets 250Hz, not D250. A module already at the
+  rate keeps its mode; otherwise a plain rate is taken over a DVDA one.
 
 ## Related
 

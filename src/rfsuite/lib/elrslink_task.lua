@@ -99,6 +99,9 @@ local taskComplete = false
 local probeStartedAt = 0
 local nextActionAt = 0
 local state = "idle"
+-- Bumped by resetState(): an FC reply from an earlier run (the page or card reset the task while
+-- the read was queued) is then dropped instead of writing the FC (issue #2838).
+local runId = 0
 
 local sensor = nil
 local deviceId = nil
@@ -191,6 +194,8 @@ bus.subscribe("session.update", function(snapshot)
     fcConfig = nil
     fcConfigRequested = false
     linkConfig = nil
+    -- A save owed to the FC that is gone: the next aircraft owes nothing.
+    fcSaveOwed = false
   end
 end)
 
@@ -438,15 +443,24 @@ end
 local function findRateTarget(field, targetRate)
   if type(field) ~= "table" or type(field.options) ~= "table" then return nil, nil end
 
+  -- Already at the rate on air (a DVDA mode the pilot chose included): nothing to change.
+  if field.selectedIndex ~= nil and packetRateFromLabel(field.selectedLabel) == targetRate then
+    return field.selectedIndex, field.selectedLabel
+  end
+
   local currentPrefix, currentIsFull = getRateLabelStyle(field.selectedLabel)
   local haveCurrentStyle = type(field.selectedLabel) == "string" and field.selectedLabel ~= ""
   local bestIndex, bestLabel, bestScore = nil, nil, nil
 
   for i = 1, #field.options do
     local label = field.options[i]
-    if extractFirstInteger(label) == targetRate then
+    -- The rate on air: a DVDA label ("D250(-104dBm)") runs at 1000 Hz, not at its number.
+    local airRate = packetRateFromLabel(label)
+    if airRate == targetRate then
       local prefix, isFull = getRateLabelStyle(label)
       local score = 0
+      -- A plain label at the rate wins over a DVDA one that also runs at it.
+      if airRate == extractFirstInteger(label) then score = score + 8 end
       if haveCurrentStyle then
         if prefix == currentPrefix then score = score + 4 end
         if isFull == currentIsFull then score = score + 2 end
@@ -581,7 +595,13 @@ local function syncElrsToRotorflight(moduleRate, moduleRateText, moduleRatioText
   -- The cached copy can predate a Setup > Telemetry save made since this
   -- connection (issue #2674), and the write sends the whole frame back. So the
   -- FC's config is read again here, and the write starts from that copy.
+  -- The state leaves "read" before the read is queued: until a callback completes the task,
+  -- each further module parameter, and the 8 s read deadline, would otherwise call finalize()
+  -- again and queue another read, write and EEPROM save (issue #2838).
+  state = "fc"
+  local run = runId
   bus.publish("msp.request", telemetryConfig.buildReadConfigMessage(function(fresh)
+    if run ~= runId then return end
     fcConfigData = fresh
     fcConfig = {mode = fresh.crsf_telemetry_mode, linkRate = fresh.crsf_telemetry_link_rate, linkRatio = fresh.crsf_telemetry_link_ratio}
 
@@ -591,10 +611,13 @@ local function syncElrsToRotorflight(moduleRate, moduleRateText, moduleRatioText
         log("Rotorflight follows ELRS but its last save failed: saving again")
         setStatus(T.savingRotorflight)
         bus.publish("msp.request", eeprom.buildWriteMessage(function()
+          -- Saved, whichever run asked: nothing is owed any more.
           fcSaveOwed = false
+          if run ~= runId then return end
           setStatus(T.rotorflightUpdated)
           completeTask()
         end, function()
+          if run ~= runId then return end
           setStatus(T.rotorflightSaveFailed)
           completeTask()
         end))
@@ -613,6 +636,7 @@ local function syncElrsToRotorflight(moduleRate, moduleRateText, moduleRatioText
     setStatus(T.writingRotorflight)
 
     bus.publish("msp.request", telemetryConfig.buildWriteMessage(fresh, function()
+      if run ~= runId then return end
       fcConfig.linkRate = moduleRate
       fcConfig.linkRatio = effectiveRatio
       log("Rotorflight telemetry now matches ELRS: mode=" .. telemetryModeLabel(fcConfig.mode) .. ", rate=" .. tostring(moduleRate) .. ", ratio=1:" .. tostring(effectiveRatio))
@@ -621,20 +645,24 @@ local function syncElrsToRotorflight(moduleRate, moduleRateText, moduleRatioText
 
       bus.publish("msp.request", eeprom.buildWriteMessage(function()
         fcSaveOwed = false
+        if run ~= runId then return end
         log("Saved Rotorflight telemetry sync to EEPROM")
         setStatus(T.rotorflightUpdated)
         completeTask()
       end, function()
+        if run ~= runId then return end
         log("EEPROM write failed after ELRS telemetry sync")
         setStatus(T.rotorflightSaveFailed)
         completeTask()
       end))
     end, function(reason)
+      if run ~= runId then return end
       log("Failed to sync Rotorflight telemetry from ELRS (" .. tostring(reason) .. ")")
       setStatus(T.rotorflightWriteFailed)
       completeTask()
     end))
   end, function(reason)
+    if run ~= runId then return end
     log("ELRS sync could not re-read the Rotorflight telemetry config (" .. tostring(reason) .. "), nothing written")
     setStatus(T.rotorflightConfigNotReady)
     completeTask()
@@ -740,6 +768,7 @@ end
 -- Rotorflight sync does not trust this cache: it re-reads the config before
 -- it writes (issue #2674).
 local function resetState()
+  runId = runId + 1
   taskComplete = false
   probeStartedAt = 0
   nextActionAt = 0
@@ -800,6 +829,9 @@ function elrslink.refreshFcConfig()
 end
 
 local function handleDeviceInfo(data)
+  -- Only the ping asks for Device Info. A late duplicate, or another script's ping, must not
+  -- restart the parameter read once the task has moved on (issue #2838).
+  if state ~= "ping" then return end
   if data[2] ~= CRSF_ADDRESS_CRSF_TRANSMITTER then return end
 
   local deviceName, offset = readString(data, 3)
@@ -1054,6 +1086,8 @@ end
 function elrslink.reset()
   manualSyncMode = SYNC_MODE_OFF
   selectKind, selectIndex = nil, nil
+  -- The page or card is left: a save still owed is not made later behind the pilot's back.
+  fcSaveOwed = false
   resetState()
   taskComplete = true
   setStatus(T.idle)

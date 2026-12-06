@@ -1279,6 +1279,17 @@ local function new(wiz)
   local function elrsChoiceRow(kind, label)
     local values = elrsChoices(kind)
     if #values == 0 then return {label = label, value = "--"} end
+    -- The module's own ratio not in the list (Race, Off): the first one the FC can take is shown,
+    -- and is what Set on both sets. A new rate alone would otherwise save the FC with Race's
+    -- disarmed ratio while the module stays on Race.
+    if kind == "ratio" and not elrsDraft.ratio then
+      local field = elrsField(kind)
+      local own, listed = field and field.selectedIndex, false
+      for i = 1, #values do
+        if values[i][2] == own then listed = true break end
+      end
+      if not listed then elrsDraft.ratio = values[1][2] end
+    end
     return {label = label, disabled = not elrsWritable(), choice = {values = values,
       get = function()
         if elrsDraft[kind] then return elrsDraft[kind] end
@@ -1402,10 +1413,15 @@ local function new(wiz)
         return field or rowField
       elseif screen == "elrs_set" then
         scr:text(T.elrsSetBoth, T.elrsSetText)
+        local rateRow, ratioRow = elrsChoiceRow("rate", T.elrsRate), elrsChoiceRow("ratio", T.elrsRatio)
+        -- Without a ratio chosen the module keeps its own, which the FC must be able to take.
+        local ratioField = elrs().getRatioField()
+        local ratioOk = elrsDraft.ratio ~= nil
+          or (ratioField ~= nil and elrs().ratioOf(ratioField.selectedLabel or "", elrsModuleValues()) ~= nil)
         local field = scr:checks({
-          elrsChoiceRow("rate", T.elrsRate),
-          elrsChoiceRow("ratio", T.elrsRatio),
-          {answer = T.elrsSetBoth, disabled = not writable or (not elrsDraft.rate and not elrsDraft.ratio),
+          rateRow,
+          ratioRow,
+          {answer = T.elrsSetBoth, disabled = not writable or (not elrsDraft.rate and not elrsDraft.ratio) or not ratioOk,
             press = function() elrsAsk("both") end},
         })
         local rowField = scr:row(function() go("elrs") end, nil, false)
