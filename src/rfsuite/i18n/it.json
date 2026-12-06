@@ -1734,6 +1734,27 @@
           "reverse_text": false,
           "translation": "Telemetria"
         },
+        "rate_hz": {
+          "english": "%d Hz",
+          "max_length": 8,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "%d Hz"
+        },
+        "ratio_effective": {
+          "english": "(effective 1:%d)",
+          "max_length": 16,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "(effettivo 1:%d)"
+        },
+        "ratio_n": {
+          "english": "1:%d",
+          "max_length": 6,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "1:%d"
+        },
         "rotorflight": {
           "english": "Rotorflight",
           "max_length": 11,

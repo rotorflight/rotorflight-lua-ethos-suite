@@ -5200,6 +5200,24 @@
           "needs_translation": false,
           "max_length": 14
         },
+        "rate_hz": {
+          "english": "%d Hz",
+          "translation": "%d Hz",
+          "needs_translation": false,
+          "max_length": 8
+        },
+        "ratio_effective": {
+          "english": "(effective 1:%d)",
+          "translation": "(effective 1:%d)",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "ratio_n": {
+          "english": "1:%d",
+          "translation": "1:%d",
+          "needs_translation": false,
+          "max_length": 6
+        },
         "rotorflight": {
           "english": "Rotorflight",
           "translation": "Rotorflight",
