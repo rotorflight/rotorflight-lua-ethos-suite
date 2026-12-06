@@ -507,9 +507,48 @@ do
   resetFc()
   openPage()
   pump()
+  logged = {}
   local sent = applyNow(function(m) if m.command == 204 then return "error" end end)
   check("no EEPROM commit after a failed write", not has(sent, EEPROM), table.concat(sent, ","))
   check("the failed write is reported", lastMessage():find("tune_advisor.err_write", 1, true) ~= nil, lastMessage())
+  check("a write that was not acknowledged is not recorded", #logged == 0, #logged .. " recorded")
+end
+
+-- Issue #2837: the commit's answer can be lost after the FC stored the values,
+-- and an armed FC refuses the commit but stores the values at the disarm. The
+-- changes are recorded once every write was acknowledged, or the next advice
+-- takes the advised values as the pilot's own.
+print("A commit that is not confirmed still records the changes (issue #2837)")
+do
+  resetFc()
+  openPage()
+  pump()
+  logged = {}
+  local sent = applyNow(function(m) if m.command == EEPROM then return "error" end end)
+  check("every write went out and the commit was asked", has(sent, 202) and has(sent, 204) and has(sent, EEPROM),
+    table.concat(sent, ","))
+  check("the failed commit is reported", lastMessage():find("tune_advisor.err_save", 1, true) ~= nil, lastMessage())
+  check("the changes are recorded with their old values", #logged == 1 and logged[1].axis == 1
+    and logged[1].changes[1].from == 120 and logged[1].changes[1].to == 96, #logged .. " recorded")
+  check("Save stays available: the advice is not marked as applied", saveEnabled == true)
+end
+
+print("A commit refused while armed still records the changes (issue #2837)")
+do
+  resetFc()
+  openPage()
+  pump()
+  logged = {}
+  applyNow(function(m)
+    if m.command == EEPROM then
+      session.isArmed = true
+      subs["session.update"](session)
+      return "error"
+    end
+  end)
+  check("the changes are recorded", #logged == 1, #logged .. " recorded")
+  session.isArmed = false
+  subs["session.update"](session)
 end
 
 print("A read-back that differs is reported")
@@ -517,6 +556,7 @@ do
   resetFc()
   openPage()
   pump()
+  logged = {}
   local reads = 0
   applyNow(function(m)
     if m.command == 112 then
@@ -529,6 +569,7 @@ do
     end
   end)
   check("reported as unconfirmed", lastMessage():find("tune_advisor.err_verify", 1, true) ~= nil, lastMessage())
+  check("every write was acknowledged, so the changes are recorded (issue #2837)", #logged >= 1, #logged .. " recorded")
 end
 
 print("Armed or offline, Save is unavailable")
