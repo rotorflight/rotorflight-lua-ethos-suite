@@ -1,6 +1,6 @@
 -- Setup Wizard helper for the power screens of the ESC telemetry step: the voltage and the
--- current source, the battery (the cell count of the active profile and the six capacities),
--- and SmartFuel. These are the settings the EdgeTX suite's helicopter wizard shows on its power
+-- current source, the batteries (the cell count and the capacity of each battery profile, or the
+-- one cell count on firmware without a count per profile), and SmartFuel. These are the settings the EdgeTX suite's helicopter wizard shows on its power
 -- cards, and the Ethos Setup > Power pages save.
 --
 -- Battery and SmartFuel settings apply live, without a restart. They are written as they are
@@ -22,6 +22,7 @@ P.SOURCE_FBUS = 3
 P.CAPACITY_MAX = 40000
 P.CAPACITY_SLOTS = 6
 P.CELL_MAX = 24
+P.PROFILE_COUNT = 6
 -- SmartFuel modes that need a voltage: VOLTAGE (1) and COMBINED (3).
 local VOLTAGE_MODES = {[1] = true, [3] = true}
 local CHANGE_KEY = "power_settings"
@@ -49,6 +50,11 @@ end
 P.SOURCE_CHOICES = toChoices(batteryConfig.SOURCE_CHOICES)
 P.MODE_CHOICES = toChoices(smartfuelConfig.MODE_CHOICES)
 
+-- A cell count as a list: Auto (0, the flight controller detects the count), then 1S to 24S.
+local CELL_AUTO = "@i18n(app.modules.setup_wizard.pwr_cells_auto)@"
+P.CELL_CHOICES = {{text = CELL_AUTO, value = 0}}
+for n = 1, P.CELL_MAX do P.CELL_CHOICES[n + 1] = {text = n .. "S", value = n} end
+
 function P.needsVoltage(mode)
   return VOLTAGE_MODES[mode] == true
 end
@@ -65,6 +71,7 @@ function P.new(wiz)
       smartfuel = function(ok, err) return smartfuelConfig.buildReadMessage(ok, err) end,
     }, function(results)
       self.battery = results.battery
+      self.kept = self.battery and copy(self.battery) or nil
       local p = results.profile and tonumber(results.profile.batteryProfile)
       if p and p >= 0 and p <= 5 and p % 1 == 0 then self.profile = p else self.profile = nil end
       self.smartfuel = results.smartfuel
@@ -146,6 +153,64 @@ function P.new(wiz)
     -- The legacy field mirrors the active profile, as the Setup > Power > Battery page saves it.
     if key ~= "batteryCellCount" then self.battery.batteryCellCount = value end
     writeBattery()
+  end
+
+  -- Firmware that keeps a cell count per battery profile (the reply carries them).
+  function self.hasProfileCells()
+    return self.battery ~= nil and self.battery.hasProfileCells == true
+  end
+
+  -- The cell count of a battery profile (0 to 5): 0 is Auto.
+  function self.profileCells(index)
+    return self.battery and self.battery["batteryCellCount_" .. index] or 0
+  end
+
+  function self.setProfileCells(index, value)
+    if not self.hasProfileCells() then return end
+    value = clamp(value, 0, P.CELL_MAX)
+    local key = "batteryCellCount_" .. index
+    if self.battery[key] == value then return end
+    wiz.change(CHANGE_KEY, snapshot(), restore)
+    self.battery[key] = value
+    -- The legacy field is the active profile's, as the Setup > Power > Battery page saves it.
+    if index == self.profile then self.battery.batteryCellCount = value end
+    writeBattery()
+  end
+
+  -- How many packs the pilot flies, to begin with: every battery profile up to the last one that
+  -- holds a capacity, and the active one; at least one.
+  function self.usedProfiles()
+    local used = 1
+    for i = 0, P.PROFILE_COUNT - 1 do
+      if self.capacity(i) > 0 then used = i + 1 end
+    end
+    if self.profile and self.profile + 1 > used then used = self.profile + 1 end
+    return used
+  end
+
+  -- The values the batteries table started from (keep()): a profile that leaves the table
+  -- (keepFrom()) goes back to them, so it keeps the values it had.
+  function self.keep()
+    if self.battery then self.kept = copy(self.battery) end
+  end
+
+  function self.keepFrom(first)
+    local b, k = self.battery, self.kept
+    if not b or not k then return end
+    local changed = false
+    for i = first, P.PROFILE_COUNT - 1 do
+      local cells, cap = "batteryCellCount_" .. i, "batteryCapacity_" .. i
+      if b[cells] ~= k[cells] or b[cap] ~= k[cap] then
+        if not changed then wiz.change(CHANGE_KEY, snapshot(), restore) end
+        changed = true
+        b[cells], b[cap] = k[cells], k[cap]
+        if i == self.profile then
+          if k[cells] ~= nil then b.batteryCellCount = k[cells] end
+          b.batteryCapacity = k[cap]
+        end
+      end
+    end
+    if changed then writeBattery() end
   end
 
   function self.capacity(index)
