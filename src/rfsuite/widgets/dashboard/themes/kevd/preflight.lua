@@ -370,7 +370,7 @@ local function buildBoxes(W)
             titlecolor = colorMode.titlecolor,
             thresholds = {
                 {value = "DISARMED", textcolor = colorMode.fillcritcolor}, {value = "OFF", textcolor = colorMode.fillcritcolor}, {value = "IDLE", textcolor = colorMode.accentcolor}, {value = "SPOOLUP", textcolor = colorMode.accentcolor}, {value = "RECOVERY", textcolor = lcd.RGB(0xE3, 0xA3, 0x00)}, {value = "ACTIVE", textcolor = colorMode.fillcolor},
-                {value = "@i18n(widgets.governor.THROFF)@", textcolor = colorMode.fillcritcolor}
+                {value = "THR OFF", textcolor = colorMode.fillcritcolor}
             }
         }
     }

@@ -171,8 +171,8 @@ local function buildBoxes(W)
             titlecolor = colorMode.textcolor,
             textcolor = colorMode.textcolor,
             thresholds = {
-                {value = "@i18n(widgets.governor.DISARMED)@", textcolor = colorMode.fillcritcolor}, {value = "@i18n(widgets.governor.OFF)@", textcolor = colorMode.fillcritcolor}, {value = "@i18n(widgets.governor.IDLE)@", textcolor = "blue"}, {value = "@i18n(widgets.governor.SPOOLUP)@", textcolor = "blue"}, {value = "@i18n(widgets.governor.RECOVERY)@", textcolor = colorMode.fillwarncolor}, {value = "@i18n(widgets.governor.ACTIVE)@", textcolor = colorMode.fillcolor},
-                {value = "@i18n(widgets.governor.THROFF)@", textcolor = colorMode.fillcritcolor}
+                {value = "DISARMED", textcolor = colorMode.fillcritcolor}, {value = "OFF", textcolor = colorMode.fillcritcolor}, {value = "IDLE", textcolor = "blue"}, {value = "SPOOLUP", textcolor = "blue"}, {value = "RECOVERY", textcolor = colorMode.fillwarncolor}, {value = "ACTIVE", textcolor = colorMode.fillcolor},
+                {value = "THR OFF", textcolor = colorMode.fillcritcolor}
             }
         }, {col = 4, row = 13, rowspan = 2, type = "time", subtype = "flight", titlecolor = colorMode.textcolor, textcolor = colorMode.textcolor}, {col = 3, row = 13, rowspan = 2, type = "text", subtype = "telemetry", source = "rpm", nosource = "-", unit = "rpm", transform = "floor", titlecolor = colorMode.textcolor, textcolor = colorMode.textcolor},
         {col = 2, row = 13, rowspan = 2, type = "text", subtype = "telemetry", source = "link", nosource = "-", unit = "dB", transform = "floor", titlecolor = colorMode.textcolor, textcolor = colorMode.textcolor}
