@@ -1,0 +1,7 @@
+{
+  "id": "smartfuel-zero-rate",
+  "name": "A SmartFuel drop rate of 0 sets no limit on the radio's own estimate",
+  "step": "Check the local SmartFuel estimate with a drop rate of 0",
+  "script": "bin/smartfuel_zero_rate/verify_smartfuel_zero_rate.lua",
+  "rationale": "Issue #2843: with the flight controller's SmartFuel mode off, the radio computes the estimate\nitself and limits how fast the cell voltage and the charge level may fall with the flight\ncontroller's two drop rates. Both accept 0, and the limit then held the value: the estimate\nstopped falling (stuck at 100 % without consumption telemetry). The firmware limits only when the\nrate is above 0.\n\nThe harness drives the real estimator on the issue's pack and voltage ramp. It checks that a rate\nof 0 lets the estimate fall at least as far as the default rates do, that the voltage half still\ncounts with consumption rising, that the default rates still limit the fall, and that a call with\nno time elapsed holds the value. Against unpatched master five of the seven checks fail."
+}
