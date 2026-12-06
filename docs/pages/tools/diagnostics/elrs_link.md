@@ -24,6 +24,11 @@ Greyed out until the flight controller answers. Read-only while the model is arm
 ## Notes
 
 - Changes are written to the flight controller EEPROM upon Save.
+- The *Rotorflight* row shows the flight controller's telemetry mode, link rate and ratio, for
+  example "custom, 500 Hz  1:4". The *ELRS Module* row shows the module's packet rate and telemetry
+  ratio as the module names them, for example "D250(-104dBm)  Std (effective 1:128)"; the effective
+  ratio is added when the module's label is not already 1:N. Both rows are in the installed
+  language, apart from the module's own labels (issue #2844).
 
 ## Related
 
