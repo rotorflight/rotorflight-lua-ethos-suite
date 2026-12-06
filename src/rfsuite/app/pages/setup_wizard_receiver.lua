@@ -1128,6 +1128,10 @@ local function new(wiz)
     if not plan.holdUntil then plan.holdUntil = now + PLAN_HOLD end
     return now < plan.holdUntil
   end
+  -- A wait that has run out: the step is not started again, even with the link back just after.
+  local function elrsExpired(plan)
+    return plan.holdUntil ~= nil and os.clock() >= plan.holdUntil
+  end
 
   -- One step of Set on both, from wakeup once the task is idle: the module's options one at a
   -- time, each read back by a probe; then the wizard's own unsaved changes are saved (the task
@@ -1144,6 +1148,7 @@ local function new(wiz)
     end
     if wiz.armed() then return elrsStopPlan(nil) end
     if not plan.started then
+      if elrsExpired(plan) then return elrsStopPlan(step.kind == "fc" and T.elrsBothFcFailed or nil) end
       local ok
       if step.kind == "fc" then
         -- Only now, with every module value taken: a refusal leaves the wizard's changes unsaved.
@@ -1186,6 +1191,7 @@ local function new(wiz)
         if elrsHold(plan) then return end
         return elrsStopPlan(T.elrsBothFailed)
       end
+      if elrsExpired(plan) then return elrsStopPlan(T.elrsBothFailed) end
       if task.start(task.MODE_PROBE) then
         plan.readBack = true
         return

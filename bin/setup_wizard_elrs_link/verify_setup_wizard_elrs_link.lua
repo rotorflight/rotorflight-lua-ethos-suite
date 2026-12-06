@@ -614,6 +614,29 @@ local function run(provider, slow)
   check("15c. from 500Hz, an FC at 1000 Hz gets F1000, not a DVDA mode",
     module.fields[1].value == optionIndex(DVDA_RATES, "F1000(-104dBm)"), DVDA_RATES[module.fields[1].value + 1])
 
+  print("a Set on both wait that runs out just as the link comes back")
+  resetModule()
+  resetFc()
+  reenter()
+  local elrsTask = package.loaded["rfsuite.lib.elrslink_task"]
+  module.dropOnWrite = true
+  log = {}
+  setBoth("333Hz Full(-105dBm)", nil)
+  for _ = 1, 400 do
+    tick()
+    if #moduleWrites > 0 then break end
+  end
+  reconnectAt = nil
+  for _ = 1, 400 do
+    tick()
+    if elrsTask.statusIs("connectFirst") then break end
+  end
+  -- The read-back's first failed start began the 15 s wait: the link is back on its last tick.
+  reconnectAt = clock + 15
+  settle()
+  check("17. the plan stops at its 15 s bound, not on the link that comes back then: the FC is not written",
+    count("fc_write") == 0 and status("rcv_elrs_both_failed"), table.concat(log, ","))
+
   if slow then
     print("leaving the card while the FC read is out")
     resetModule()
@@ -706,6 +729,8 @@ if SELF_TEST then
   mustGoRed("with the rate matched on the label's first number",
     nil, mutate(taskSource, "local airRate = packetRateFromLabel%(label%)", "local airRate = extractFirstInteger(label)", 1),
     {"15a"})
+  mustGoRed("with Set on both started again after its wait ran out",
+    mutate(source, "if elrsExpired%(plan%) then return elrsStopPlan%(T%.elrsBothFailed%) end", "", 1), nil, {"17"})
   mustGoRed("without the owed save cleared on a disconnect",
     nil, mutate(taskSource, "aircraft owes nothing%.(%s+)fcSaveOwed = false", "aircraft owes nothing.%1", 1), {"13a"})
   os.exit(0)
