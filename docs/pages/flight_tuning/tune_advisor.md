@@ -53,9 +53,10 @@ flight out instead of counting it twice. Nothing saved is removed. The radio can
   an expo or, from rotorflight-firmware #608 on, a master gain) erases the earlier flight from it too. It needs no
   change back: made between flights it restarts the measurements when you arm, and made during a flight it does so
   on firmware with #607. On firmware with #607 a value the reading does carry, or the profile, changed during the
-  flight and set back does the same. A longer next reading on the same profiles and tune is then taken as holding
-  the earlier flight, and the page leaves the earlier flight out of the advice; it stays saved. If the reading has
-  exactly the earlier flight's seconds, it is taken as nothing new flown and is not saved.
+  flight and set back does the same. A longer next reading on the same profiles and tune, with no count smaller on
+  any axis, can then be taken as holding the earlier flight, and the page leaves the earlier flight out of the
+  advice; it stays saved. If the reading has exactly the earlier flight's seconds, it is taken as nothing new flown
+  and is not saved, and the clear that follows can then erase it from the flight controller.
 - A clear the flight controller did but whose answer was lost.
 
 In the last two cases one real flight can be left out of the advice.
@@ -181,9 +182,10 @@ record.
 ## Adjustment functions
 
 In-flight adjustments (*Setup* → *Controls* → *Adjustments*) can change settings the advisor compares (P, F, B and
-the rates per axis) and can switch the PID and rate profile. *Save* never switches a profile: it only checks that
-the active ones are those the flights were flown on. The firmware applies an adjustment straight away and saves it
-when you disarm.
+the rates per axis) and can switch the PID and rate profile. *Save* never switches a profile: it writes to the PID
+and rate profile that are active when you press it, and stops if they change while it reads and writes. It does not
+compare them with the profiles the flights were flown on, only the values. The firmware applies an adjustment
+straight away and saves it when you disarm.
 
 - **Adjusting during a flight starts the measurements again.** On firmware that has rotorflight-firmware pull
   request #607, a PID or rate profile switch during a flight, or a change to a P, I, D, F, B or O gain, Iterm Relax
@@ -208,9 +210,11 @@ when you disarm.
   written by *Save* then lasts only until that happens. Before applying advice to a setting, set its *Mapped*
   adjustment's *Type* to *Off*, or leave the knob where it gives the new value.
 - The advice refreshes when the active PID profile changes, so its P cap follows the new profile. Before its first
-  write, *Save* checks the profiles, the compared settings of the shown axis and each change's starting value, so an
-  adjustment to P, F, B or a rate made since the flights stops it with nothing changed. An adjustment to an I or D
-  gain, a master gain or an expo does not stop it. It checks the profiles before each write: a switch before the first write stops it with nothing changed, and a switch between
+  write, *Save* checks the profiles, the compared settings of the shown axis (for Roll with polar cyclic, the Cyclic
+  rates rather than Roll's own) and each change's starting value. So an adjustment to P, F, B or a rate made since
+  the flights stops it with nothing changed, as long as the value still differs when *Save* reads it; an adjustment
+  on another axis, or one set back, does not. An adjustment to an I or D gain, a master gain or an expo does not
+  stop it either. It checks the profiles before each write: a switch before the first write stops it with nothing changed, and a switch between
   two writes stops it with nothing saved (see *Applying the changes*).
 
 ## Source
