@@ -1734,6 +1734,27 @@
           "reverse_text": false,
           "translation": "ELRS 遥测"
         },
+        "rate_hz": {
+          "english": "%d Hz",
+          "max_length": 8,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "%d Hz"
+        },
+        "ratio_effective": {
+          "english": "(effective 1:%d)",
+          "max_length": 16,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "(实际 1:%d)"
+        },
+        "ratio_n": {
+          "english": "1:%d",
+          "max_length": 6,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "1:%d"
+        },
         "rotorflight": {
           "english": "Rotorflight",
           "max_length": 11,
@@ -10167,19 +10188,26 @@
           "reverse_text": false,
           "translation": "%d / %d"
         },
-        "pwr_bat_body": {
-          "english": "Cell count: 0 detects it automatically. The active battery is shown only.",
-          "max_length": 73,
+        "pwr_bat_title": {
+          "english": "Batteries",
+          "max_length": 9,
           "needs_translation": false,
           "reverse_text": false,
-          "translation": "电芯数：0 为自动检测。当前电池仅作显示。"
+          "translation": "电池"
         },
-        "pwr_cap_body": {
-          "english": "Capacity in mAh. Editing a battery does not activate it.",
-          "max_length": 56,
+        "pwr_cells_auto": {
+          "english": "Auto",
+          "max_length": 4,
           "needs_translation": false,
           "reverse_text": false,
-          "translation": "容量，单位 mAh。编辑电池不会将其激活。"
+          "translation": "Auto"
+        },
+        "pwr_packs": {
+          "english": "Different packs",
+          "max_length": 15,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "不同电池数"
         },
         "pwr_sf_body": {
           "english": "How the flight controller works out the remaining capacity.",
@@ -10195,6 +10223,34 @@
           "reverse_text": false,
           "translation": "此固件不支持 SmartFuel。"
         },
+        "pwr_sf_mode_combined": {
+          "english": "The FC uses the lower of the voltage and the current estimate.",
+          "max_length": 62,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "飞控取电压估算和电流估算中较低的一个。"
+        },
+        "pwr_sf_mode_current": {
+          "english": "The FC counts the used mAh against the pack capacity.",
+          "max_length": 53,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "飞控按电池容量扣除已用 mAh。"
+        },
+        "pwr_sf_mode_off": {
+          "english": "The radio estimates the remaining capacity itself.",
+          "max_length": 50,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "由遥控器自行估算剩余容量。"
+        },
+        "pwr_sf_mode_voltage": {
+          "english": "The FC estimates the remaining capacity from the pack voltage.",
+          "max_length": 62,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "飞控根据电池电压估算剩余容量。"
+        },
         "pwr_sf_voltage": {
           "english": "SmartFuel needs a voltage source.",
           "max_length": 33,
@@ -10208,6 +10264,20 @@
           "needs_translation": false,
           "reverse_text": false,
           "translation": "选择来源并检查实时读数。"
+        },
+        "pwr_src_title": {
+          "english": "Voltage and current",
+          "max_length": 19,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "电压和电流"
+        },
+        "pwr_table_body": {
+          "english": "Cells (Auto: the FC detects them) and capacity (mAh) per pack.",
+          "max_length": 62,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "电芯数（Auto：飞控自动检测）和每块电池的容量（mAh）。"
         },
         "rates_3d": {
           "english": "3D",
@@ -12642,11 +12712,11 @@
           "translation": "Could not read the settings from the flight controller. Nothing was changed."
         },
         "err_save": {
-          "english": "Saving failed. The changes are active until the flight controller restarts, then undone.",
-          "max_length": 88,
-          "needs_translation": true,
+          "english": "Saving was not confirmed. The changes are active and may already be stored: restart the flight controller, then check PIDs, Rates and PID Controller.",
+          "max_length": 149,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Saving failed. The changes are active until the flight controller restarts, then undone."
+          "translation": "保存未确认。更改已生效，可能已保存：请重启飞控，然后检查 PIDs、速率和 PID Controller。"
         },
         "err_switched": {
           "english": "The PID or rate profile changed while writing. Nothing was saved: restart the flight controller to undo any part already sent.",

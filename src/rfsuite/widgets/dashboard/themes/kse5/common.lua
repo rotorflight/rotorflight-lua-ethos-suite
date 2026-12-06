@@ -98,13 +98,13 @@ local function fuelTitle()
 end
 
 local GOVERNOR_THRESHOLDS = {
-    {value = "@i18n(widgets.governor.DISARMED)@", textcolor = colorMode.fillcritcolor},
-    {value = "@i18n(widgets.governor.OFF)@",      textcolor = colorMode.fillcritcolor},
-    {value = "@i18n(widgets.governor.IDLE)@",     textcolor = colorMode.accentcolor},
-    {value = "@i18n(widgets.governor.SPOOLUP)@",  textcolor = colorMode.accentcolor},
-    {value = "@i18n(widgets.governor.RECOVERY)@", textcolor = colorMode.fillwarncolor},
-    {value = "@i18n(widgets.governor.ACTIVE)@",   textcolor = colorMode.fillcolor},
-    {value = "@i18n(widgets.governor.THROFF)@",   textcolor = colorMode.fillcritcolor},
+    {value = "DISARMED", textcolor = colorMode.fillcritcolor},
+    {value = "OFF",      textcolor = colorMode.fillcritcolor},
+    {value = "IDLE",     textcolor = colorMode.accentcolor},
+    {value = "SPOOLUP",  textcolor = colorMode.accentcolor},
+    {value = "RECOVERY", textcolor = colorMode.fillwarncolor},
+    {value = "ACTIVE",   textcolor = colorMode.fillcolor},
+    {value = "THR OFF",   textcolor = colorMode.fillcritcolor},
 }
 
 local FUEL_THRESHOLDS = {

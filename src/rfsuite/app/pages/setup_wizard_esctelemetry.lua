@@ -1,4 +1,4 @@
--- Setup Wizard step: ESC telemetry, in eight screens. Opened by app/pages/setup_wizard.lua after the
+-- Setup Wizard step: ESC telemetry, in six screens. Opened by app/pages/setup_wizard.lua after the
 -- Connect servos gate, so the servos are plugged in. The first screen is the blades card. The step is
 -- a restart point: a restart owed from the steps before it, or the port change made on screen 1, is
 -- done with Save and restart, and the step reopens on the wiring screen, where the port is live.
@@ -21,13 +21,17 @@
 --   * Battery voltage and ESC temperature from the telemetry, read live (lib/live_sensors.lua)
 --     over the session's transport (sport or crsf). They show "--" until the port is live.
 --
--- Screens 3 to 7, the power settings the EdgeTX suite's helicopter wizard shows on the same step
+-- Screens 4 to 6, the power settings the EdgeTX suite's helicopter wizard shows on the same step
 -- (app/setup_wizard_power.lua):
---   3 voltage source, 4 current source: the source, and its live reading. The ESC's own
---     telemetry is read live; ADC and F.BUS read the flight controller (MSP_ANALOG, lib/msp_analog.lua).
---   5 battery: the active profile (shown only) and its cell count.
---   6 capacity: the six battery capacities, Battery 1 to 3 on the left of each row and 4 to 6 on the right.
---   7 SmartFuel: the firmware's SmartFuel mode, with a note when it needs a voltage source.
+--   4 sources: the voltage and the current source on one card, each with its live reading. The
+--     ESC's own telemetry is read live; ADC and F.BUS read the flight controller (MSP_ANALOG,
+--     lib/msp_analog.lua).
+--   5 batteries: how many different packs are flown, then one cell per battery profile, two to a
+--     row: the cell count (Auto, 1S to 24S) and the capacity. Profiles beyond that number keep
+--     their values. Firmware without a cell count per profile has one cell count, beside the
+--     number of packs, and a capacity per profile.
+--   6 SmartFuel: the firmware's SmartFuel mode, a line saying what the chosen mode does, and a
+--     note when it needs a voltage source.
 --
 -- Everything is written as it is set and kept for Discard. Leaving the step cancels a running trial.
 
@@ -61,12 +65,15 @@ local TRIAL_TIMEOUT = 12      -- seconds; seven protocols need up to 10 s for al
 local ANALOG_INTERVAL = 0.5   -- seconds between MSP_ANALOG reads on a flight controller source
 local ANALOG_MAX_AGE = 1.0    -- a reading older than this is shown as "--"
 
-local BLADES, SETUP, WIRING, VOLTAGE, CURRENT, BATTERY, CAPS, SMARTFUEL = 1, 2, 3, 4, 5, 6, 7, 8
-local SCREEN_COUNT = 8
--- Rows of the wiring screen: status, detect, then the readings. Rows of a source screen: the
--- source, then its reading.
+local BLADES, SETUP, WIRING, SOURCES, BATTERIES, SMARTFUEL = 1, 2, 3, 4, 5, 6
+local SCREEN_COUNT = 6
+-- Rows of the wiring screen: status, detect, then the readings. Rows of the sources screen: the
+-- voltage source and its reading, then the current source and its reading.
 local STATUS_ROW, VOLTAGE_ROW, TEMP_ROW = 1, 3, 4
-local READING_ROW = 2
+local VOLTAGE_SOURCE_ROW, VOLTAGE_READING_ROW, CURRENT_SOURCE_ROW, CURRENT_READING_ROW = 1, 2, 3, 4
+-- The batteries screen: the number of packs, then two battery profiles to a row.
+local PACKS_ROW = 1
+local PACKS_PER_ROW = 2
 
 local T = {
   title = "@i18n(app.modules.setup_wizard.tel_title)@",
@@ -105,16 +112,20 @@ local T = {
   currentSource = "@i18n(app.modules.power.current_meter_source)@",
   sensorVoltage = "@i18n(telemetry.sensor_voltage)@",
   sensorCurrent = "@i18n(telemetry.sensor_current)@",
+  srcTitle = "@i18n(app.modules.setup_wizard.pwr_src_title)@",
   srcBody = "@i18n(app.modules.setup_wizard.pwr_src_body)@",
   battery = "@i18n(app.modules.power.battery_name)@",
-  selected = "@i18n(app.modules.power.selected)@",
   cellCount = "@i18n(app.modules.power.cell_count)@",
-  batBody = "@i18n(app.modules.setup_wizard.pwr_bat_body)@",
-  capacity = "@i18n(app.modules.power.capacity)@",
-  capBody = "@i18n(app.modules.setup_wizard.pwr_cap_body)@",
+  batTitle = "@i18n(app.modules.setup_wizard.pwr_bat_title)@",
+  batBody = "@i18n(app.modules.setup_wizard.pwr_table_body)@",
+  packs = "@i18n(app.modules.setup_wizard.pwr_packs)@",
   smartFuel = "@i18n(app.modules.power.smartfuel_name)@",
   smartFuelRow = "@i18n(sensors.smartfuel)@",
   sfBody = "@i18n(app.modules.setup_wizard.pwr_sf_body)@",
+  sfModeOff = "@i18n(app.modules.setup_wizard.pwr_sf_mode_off)@",
+  sfModeVoltage = "@i18n(app.modules.setup_wizard.pwr_sf_mode_voltage)@",
+  sfModeCurrent = "@i18n(app.modules.setup_wizard.pwr_sf_mode_current)@",
+  sfModeCombined = "@i18n(app.modules.setup_wizard.pwr_sf_mode_combined)@",
   sfVoltage = "@i18n(app.modules.setup_wizard.pwr_sf_voltage)@",
   sfMissing = "@i18n(app.modules.setup_wizard.pwr_sf_missing)@",
   loading = "@i18n(app.msg_loading)@",
@@ -183,6 +194,19 @@ local function sourceCurrentText(c)
   return string.format("%.2f A", c)
 end
 
+-- The number of packs, 1 to one per battery profile: built once, when the batteries screen is first shown.
+local packChoices = nil
+local function packChoiceList()
+  if not packChoices then
+    packChoices = {}
+    for n = 1, power.PROFILE_COUNT do packChoices[n] = {text = tostring(n), value = n} end
+  end
+  return packChoices
+end
+
+-- What each SmartFuel mode does (firmware sensors/smartfuel.c), by mode.
+local SF_MODE_TEXT = {[0] = T.sfModeOff, [1] = T.sfModeVoltage, [2] = T.sfModeCurrent, [3] = T.sfModeCombined}
+
 local function new(wiz)
   local self = {}
   local scr = ui.new(wiz)
@@ -211,7 +235,9 @@ local function new(wiz)
   local trial = nil        -- {startedAt, nextPoll, inFlight, combo} while the flight controller tries
   local shownStatus = nil
   local shownVoltage, shownTemp = nil, nil
-  local shownReading = nil
+  local shownVoltageStep, shownCurrentStep = nil, nil   -- the readings on the sources screen
+  local packCount = nil    -- the number of packs on the batteries screen, once it is known
+  local focusRow = nil     -- the row whose field keeps the focus over a rebuild it caused
   local analogData, analogAt, analogNext = nil, nil, 0
 
   local protocolValues = {}
@@ -501,7 +527,11 @@ local function new(wiz)
 
   local function go(to)
     if to ~= WIRING and trial then stopWith(T.stopped) end
+    -- The batteries table starts from the values as they are now: a profile that leaves it goes
+    -- back to them.
+    if to == BATTERIES and screen ~= BATTERIES then pw.keep() end
     screen = to
+    focusRow = nil
     wiz.rebuild()
   end
 
@@ -538,19 +568,21 @@ local function new(wiz)
   -- Power settings: the readings --------------------------------------------------------
 
   -- The live reading of a source: the ESC's telemetry, or the flight controller's analog
-  -- reading for ADC and F.BUS, shown only while it is fresh.
-  local function sourceReadingText(key, signal)
+  -- reading for ADC and F.BUS, only while it is fresh; nil when there is none.
+  local function sourceReading(key, signal)
     local source = pw.source(key)
-    if source == power.SOURCE_NONE or not pw.loaded then return "--" end
-    if source == power.SOURCE_ESC then
-      local v = escLive(signal)
-      if signal == "voltage" then return sourceVoltageText(v) end
-      return sourceCurrentText(v)
-    end
+    if source == power.SOURCE_NONE or not pw.loaded then return nil end
+    if source == power.SOURCE_ESC then return escLive(signal) end
     local age = analogAt and os.clock() - analogAt
-    if not analogData or not age or age > ANALOG_MAX_AGE then return "--" end
-    if signal == "voltage" then return sourceVoltageText(analogData.voltage / 100) end
-    return sourceCurrentText(analogData.current / 100)
+    if not analogData or not age or age > ANALOG_MAX_AGE then return nil end
+    if signal == "voltage" then return analogData.voltage / 100 end
+    return analogData.current / 100
+  end
+
+  -- A reading in hundredths, as it is shown (false for "--"): the text is made only when it changes.
+  local function readingStep(v)
+    if v == nil then return false end
+    return math.floor(v * 100 + 0.5)
   end
 
   local function pollAnalog(now)
@@ -625,69 +657,116 @@ local function new(wiz)
     return field or rowField
   end
 
-  -- A voltage or current source and its reading: the source as a drop-down, the reading below.
-  local function buildSource(index)
-    local key = index == VOLTAGE and "voltageMeterSource" or "currentMeterSource"
-    local signal = index == VOLTAGE and "voltage" or "current"
+  -- The drop-down values of a source: the known sources, and the stored one when it is not known.
+  local function sourceValues(key)
     local values = {}
     for i, c in ipairs(power.SOURCE_CHOICES) do values[i] = c end
     local current = pw.source(key)
     local known = false
     for _, c in ipairs(values) do if c.value == current then known = true end end
     if not known then values[#values + 1] = {text = tostring(current), value = current} end
+    return values
+  end
 
-    scr:text(index == VOLTAGE and T.voltageSource or T.currentSource, T.srcBody)
-    scr:picture(art.power(index == VOLTAGE and "voltage" or "current"))
-    shownReading = sourceReadingText(key, signal)
+  -- The voltage and the current source on one card, each a drop-down with its reading below.
+  local function buildSources()
+    scr:text(T.srcTitle, T.srcBody)
+    scr:picture(art.power("voltage"))
+    local volts = sourceReading("voltageMeterSource", "voltage")
+    local amps = sourceReading("currentMeterSource", "current")
+    shownVoltageStep, shownCurrentStep = readingStep(volts), readingStep(amps)
     local rows = {
-      {label = index == VOLTAGE and T.voltageSource or T.currentSource, choice = {
-        values = values,
-        get = function() return pw.source(key) end,
-        set = function(val) pw.setSource(key, tonumber(val)); wiz.rebuild() end}},
-      {label = index == VOLTAGE and T.sensorVoltage or T.sensorCurrent, value = shownReading},
+      {label = T.voltageSource, choice = {
+        values = sourceValues("voltageMeterSource"),
+        get = function() return pw.source("voltageMeterSource") end,
+        set = function(val)
+          pw.setSource("voltageMeterSource", tonumber(val))
+          focusRow = VOLTAGE_SOURCE_ROW
+          wiz.rebuild()
+        end}},
+      {label = T.sensorVoltage, value = sourceVoltageText(volts)},
+      {label = T.currentSource, choice = {
+        values = sourceValues("currentMeterSource"),
+        get = function() return pw.source("currentMeterSource") end,
+        set = function(val)
+          pw.setSource("currentMeterSource", tonumber(val))
+          focusRow = CURRENT_SOURCE_ROW
+          wiz.rebuild()
+        end}},
+      {label = T.sensorCurrent, value = sourceCurrentText(amps)},
     }
-    local field = scr:checks(rows)
-    scr:step(index, SCREEN_COUNT)
-    local rowField = scr:row(backTo(index), nil, wiz.forward(function() forwardFrom(index) end))
+    local field = scr:checks(rows, focusRow)
+    focusRow = nil
+    scr:step(SOURCES, SCREEN_COUNT)
+    local rowField = scr:row(backTo(SOURCES), nil, wiz.forward(function() forwardFrom(SOURCES) end))
     return field or rowField
   end
 
-  local function buildBattery()
-    scr:text(T.battery, T.batBody)
-    scr:picture(art.power("battery"))
-    local profile = pw.activeProfile()
-    local rows = {
-      {label = T.selected, value = profile and (T.battery .. " #" .. (profile + 1)) or "--"},
-      {label = T.cellCount, number = {
-        0, power.CELL_MAX,
-        function() return pw.cellCount() end,
-        function(val) pw.setCellCount(val) end}},
-    }
-    local field = scr:checks(rows)
-    scr:step(BATTERY, SCREEN_COUNT)
-    local rowField = scr:row(backTo(BATTERY), nil, wiz.forward(function() forwardFrom(BATTERY) end))
-    return field or rowField
-  end
-
-  -- The six capacities on one screen, across the full width: three rows, each with two cells.
-  -- Battery 1 to 3 on the left, Battery 4 to 6 on the right, each label before its field.
-  local function buildCapacities()
-    scr:text(T.capacity, T.capBody)
-    scr:wide()
-    local rows = {}
-    for k = 1, 3 do
-      local left, right = k - 1, k + 2
-      rows[#rows + 1] = {cells = {
-        {label = T.battery .. " " .. (left + 1), number = {0, power.CAPACITY_MAX,
-          function() return pw.capacity(left) end,
-          function(val) pw.setCapacity(left, val) end, "mAh"}},
-        {label = T.battery .. " " .. (right + 1), number = {0, power.CAPACITY_MAX,
-          function() return pw.capacity(right) end,
-          function(val) pw.setCapacity(right, val) end, "mAh"}}}}
+  -- The pilot's number of packs. Fewer: the profiles that leave the table go back to the values
+  -- they had when the table opened, so nothing changed in them is written. Never fewer than
+  -- reach the active battery profile: the one the flight controller flies on stays in view.
+  local function setPackCount(n)
+    n = tonumber(n)
+    if not n or n < 1 or n > power.PROFILE_COUNT then return end
+    local active = pw.activeProfile()
+    if active and n < active + 1 then n = active + 1 end
+    if n == packCount then
+      -- The list may show the count asked for; put it back to the one kept
+      focusRow = PACKS_ROW
+      wiz.rebuild()
+      return
     end
-    local field = scr:checks(rows)
-    scr:step(CAPS, SCREEN_COUNT)
-    local rowField = scr:row(backTo(CAPS), nil, wiz.forward(function() forwardFrom(CAPS) end))
+    if n < packCount then pw.keepFrom(n) end
+    packCount = n
+    focusRow = PACKS_ROW
+    wiz.rebuild()
+  end
+
+  -- One battery profile's cell: its cell count as a list and its capacity (in mAh, as the body
+  -- says: the unit does not fit beside both fields on the X18). On firmware without a cell count
+  -- per profile, the capacity alone.
+  local function batteryCell(index)
+    local cell = {label = T.battery .. " " .. (index + 1),
+      number = {0, power.CAPACITY_MAX,
+        function() return pw.capacity(index) end,
+        function(val) pw.setCapacity(index, val) end}}
+    if pw.hasProfileCells() then
+      cell.choice = {values = power.CELL_CHOICES,
+        get = function() return pw.profileCells(index) end,
+        set = function(val) pw.setProfileCells(index, tonumber(val)) end}
+    end
+    return cell
+  end
+
+  -- The batteries as one table: the number of packs, then the packs two to a row, Battery 1 and
+  -- 2 on the first. Firmware without a cell count per profile has its one cell count beside the
+  -- number of packs.
+  local function buildBatteries()
+    if not packCount then packCount = pw.usedProfiles() end
+    scr:text(T.batTitle, T.batBody)
+    scr:wide()
+    local packs = {values = packChoiceList(), get = function() return packCount end, set = setPackCount}
+    local rows
+    if pw.hasProfileCells() then
+      rows = {{label = T.packs, choice = packs}}
+    else
+      rows = {{cells = {
+        {label = T.packs, choice = packs},
+        {label = T.cellCount, choice = {values = power.CELL_CHOICES,
+          get = function() return pw.cellCount() end,
+          set = function(val) pw.setCellCount(tonumber(val)) end}}}}}
+    end
+    for first = 0, packCount - 1, PACKS_PER_ROW do
+      local cells = {}
+      for index = first, math.min(first + PACKS_PER_ROW, packCount) - 1 do
+        cells[#cells + 1] = batteryCell(index)
+      end
+      rows[#rows + 1] = {cells = cells, columns = PACKS_PER_ROW}
+    end
+    local field = scr:checks(rows, focusRow)
+    focusRow = nil
+    scr:step(BATTERIES, SCREEN_COUNT)
+    local rowField = scr:row(backTo(BATTERIES), nil, wiz.forward(function() forwardFrom(BATTERIES) end))
     return field or rowField
   end
 
@@ -702,11 +781,13 @@ local function new(wiz)
         {label = T.smartFuelRow, choice = {
           values = power.MODE_CHOICES,
           get = function() return pw.mode() end,
-          set = function(val) pw.setMode(tonumber(val)); wiz.rebuild() end}},
+          set = function(val) pw.setMode(tonumber(val)); focusRow = 1; wiz.rebuild() end}},
+        {note = SF_MODE_TEXT[pw.mode()] or "", plain = true},
       }
       if pw.voltageMissing() then rows[#rows + 1] = {note = T.sfVoltage} end
     end
-    local field = scr:checks(rows)
+    local field = scr:checks(rows, focusRow)
+    focusRow = nil
     scr:step(SMARTFUEL, SCREEN_COUNT)
     local rowField = scr:row(backTo(SMARTFUEL), nil, wiz.forward(function() forwardFrom(SMARTFUEL) end))
     return field or rowField
@@ -733,9 +814,8 @@ local function new(wiz)
       scr:text(T.title, T.loadFailed)
       return scr:row()
     end
-    if screen == VOLTAGE or screen == CURRENT then return buildSource(screen) end
-    if screen == BATTERY then return buildBattery() end
-    if screen == CAPS then return buildCapacities() end
+    if screen == SOURCES then return buildSources() end
+    if screen == BATTERIES then return buildBatteries() end
     return buildSmartFuel()
   end
 
@@ -761,14 +841,27 @@ local function new(wiz)
     if changed then wiz.invalidate() end
   end
 
-  local function updateSourceInPlace(index)
-    local key = index == VOLTAGE and "voltageMeterSource" or "currentMeterSource"
-    local signal = index == VOLTAGE and "voltage" or "current"
-    local text = sourceReadingText(key, signal)
-    if text ~= shownReading then
-      shownReading = text
-      if scr:setCheckValue(READING_ROW, text) then wiz.invalidate() end
+  local function updateSourcesInPlace()
+    local changed = false
+    local v = sourceReading("voltageMeterSource", "voltage")
+    local step = readingStep(v)
+    if step ~= shownVoltageStep then
+      shownVoltageStep = step
+      changed = scr:setCheckValue(VOLTAGE_READING_ROW, sourceVoltageText(v)) or changed
     end
+    v = sourceReading("currentMeterSource", "current")
+    step = readingStep(v)
+    if step ~= shownCurrentStep then
+      shownCurrentStep = step
+      changed = scr:setCheckValue(CURRENT_READING_ROW, sourceCurrentText(v)) or changed
+    end
+    if changed then wiz.invalidate() end
+  end
+
+  -- A source the flight controller measures itself (ADC, F.BUS): its reading is polled.
+  local function readsFc(key)
+    local source = pw.source(key)
+    return source ~= power.SOURCE_ESC and source ~= power.SOURCE_NONE
   end
 
   -- Polls while the wiring trial runs, and gives up after the timeout. The readings and the
@@ -788,11 +881,9 @@ local function new(wiz)
       wiz.send(trialConfig.buildPollMessage(handle, fail))
       return
     end
-    if screen == VOLTAGE or screen == CURRENT then
-      local key = screen == VOLTAGE and "voltageMeterSource" or "currentMeterSource"
-      local source = pw.source(key)
-      if source ~= power.SOURCE_ESC and source ~= power.SOURCE_NONE then pollAnalog(now) end
-      updateSourceInPlace(screen)
+    if screen == SOURCES then
+      if readsFc("voltageMeterSource") or readsFc("currentMeterSource") then pollAnalog(now) end
+      updateSourcesInPlace()
     end
   end
 

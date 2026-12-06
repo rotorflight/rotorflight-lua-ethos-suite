@@ -1012,10 +1012,16 @@ local function open(opts)
       if disposed or not applying then return end
       local source = SOURCES[index]
       if not source then
+        -- Every write was acknowledged: the FC holds the changes from here on,
+        -- whatever the commit and the read-back answer (issue #2837)
+        applying.allWritten = true
         checkProfiles(T.errWrite, T.errSwitched, function()
           applyStage = T.stageSave
+          -- A failed commit is not a failed save (issue #2829): its answer
+          -- can be lost after the FC stored the values, and an armed FC that
+          -- refuses it marks the config dirty and stores it at the disarm.
           bus.publish("msp.request", eeprom.buildWriteMessage(verify, function()
-            finish(link.armed and T.errArmed or T.errSave)
+            finish(T.errSave)
           end))
         end)
         return
@@ -1088,10 +1094,16 @@ local function open(opts)
     -- The FC write has already succeeded; a record that cannot be written is
     -- reported, not rolled back.
     local recorded = true
-    if result == true then
+    if result == true or done.allWritten then
+      -- Recorded once every write was acknowledged, also when the commit or the
+      -- read-back then failed: the commit's answer can be lost after the FC stored
+      -- the values, and an armed FC stores them at the disarm. Without the record
+      -- the next advice took the advised values as the pilot's own (issue #2837).
+      -- A row the FC did not keep costs nothing: pilotValue() stops at a row that
+      -- does not end at the current value.
       recorded = tuneHistory.logChanges(mcuId, done.axis, done.changes, done.pidProfile) == true
       changeLog = tuneHistory.readChanges(mcuId)
-      applied[done.axis] = true
+      if result == true then applied[done.axis] = true end
       render()
     end
     local message = result

@@ -6054,6 +6054,27 @@
           "reverse_text": false,
           "max_length": 14
         },
+        "rate_hz": {
+          "english": "%d Hz",
+          "translation": "%d Hz",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 8
+        },
+        "ratio_effective": {
+          "english": "(effective 1:%d)",
+          "translation": "(efetivo 1:%d)",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 16
+        },
+        "ratio_n": {
+          "english": "1:%d",
+          "translation": "1:%d",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 6
+        },
         "rotorflight": {
           "english": "Rotorflight",
           "translation": "Rotorflight",
@@ -9099,11 +9120,11 @@
           "max_length": 95
         },
         "err_save": {
-          "english": "Saving failed. The changes are active until the flight controller restarts, then undone.",
-          "translation": "Saving failed. The changes are active until the flight controller restarts, then undone.",
-          "needs_translation": true,
+          "english": "Saving was not confirmed. The changes are active and may already be stored: restart the flight controller, then check PIDs, Rates and PID Controller.",
+          "translation": "Gravação não confirmada. As alterações estão ativas e talvez já gravadas: reinicie a controladora de voo e confira PIDs, Taxa e PID Controller.",
+          "needs_translation": false,
           "reverse_text": false,
-          "max_length": 88
+          "max_length": 149
         },
         "err_verify": {
           "english": "Saved, but reading back did not confirm it. Check the settings on PIDs, Rates and PID Controller.",
@@ -11676,18 +11697,67 @@
           "max_length": 45,
           "reverse_text": false
         },
-        "pwr_bat_body": {
-          "english": "Cell count: 0 detects it automatically. The active battery is shown only.",
-          "translation": "Número de células: 0 detecta automaticamente. A bateria ativa só é mostrada.",
+        "pwr_src_title": {
+          "english": "Voltage and current",
+          "translation": "Tensão e corrente",
           "needs_translation": false,
-          "max_length": 73,
+          "max_length": 19,
           "reverse_text": false
         },
-        "pwr_cap_body": {
-          "english": "Capacity in mAh. Editing a battery does not activate it.",
-          "translation": "Capacidade em mAh. Editar uma bateria não a ativa.",
+        "pwr_bat_title": {
+          "english": "Batteries",
+          "translation": "Baterias",
           "needs_translation": false,
-          "max_length": 56,
+          "max_length": 9,
+          "reverse_text": false
+        },
+        "pwr_packs": {
+          "english": "Different packs",
+          "translation": "Packs diferentes",
+          "needs_translation": false,
+          "max_length": 15,
+          "reverse_text": false
+        },
+        "pwr_table_body": {
+          "english": "Cells (Auto: the FC detects them) and capacity (mAh) per pack.",
+          "translation": "Células (Auto: a FC as detecta) e capacidade (mAh) por pack.",
+          "needs_translation": false,
+          "max_length": 62,
+          "reverse_text": false
+        },
+        "pwr_cells_auto": {
+          "english": "Auto",
+          "translation": "Auto",
+          "needs_translation": false,
+          "max_length": 4,
+          "reverse_text": false
+        },
+        "pwr_sf_mode_off": {
+          "english": "The radio estimates the remaining capacity itself.",
+          "translation": "O rádio estima sozinho a capacidade restante.",
+          "needs_translation": false,
+          "max_length": 50,
+          "reverse_text": false
+        },
+        "pwr_sf_mode_voltage": {
+          "english": "The FC estimates the remaining capacity from the pack voltage.",
+          "translation": "A FC estima a capacidade restante pela tensão do pack.",
+          "needs_translation": false,
+          "max_length": 62,
+          "reverse_text": false
+        },
+        "pwr_sf_mode_current": {
+          "english": "The FC counts the used mAh against the pack capacity.",
+          "translation": "A FC desconta os mAh usados da capacidade do pack.",
+          "needs_translation": false,
+          "max_length": 53,
+          "reverse_text": false
+        },
+        "pwr_sf_mode_combined": {
+          "english": "The FC uses the lower of the voltage and the current estimate.",
+          "translation": "A FC usa a menor das estimativas por tensão e por corrente.",
+          "needs_translation": false,
+          "max_length": 62,
           "reverse_text": false
         },
         "pwr_sf_body": {
