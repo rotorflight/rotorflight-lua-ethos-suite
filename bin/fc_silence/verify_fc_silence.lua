@@ -59,6 +59,9 @@ local REAL = {
   ["lib/msp_flight_stats.lua"] = true,
   ["lib/msp_eeprom.lua"] = true,
   ["tasks/flight_timer.lua"] = true,
+  -- Evaluated on every telemetry tick since #2840. A stand-in returns a fresh table each
+  -- call, which never equals the last result and would publish on every tick.
+  ["lib/main_power.lua"] = true,
 }
 
 -- The session's clock. Each call advances it a little, as the handshake harness does.
