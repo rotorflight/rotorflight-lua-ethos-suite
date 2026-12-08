@@ -1018,7 +1018,7 @@ local function mainPowerChecks()
   -- never-measured pack to fire. If this stops turning red, the checks above prove
   -- nothing.
   local libSource = readFile(SUITE .. "/lib/main_power.lua")
-  local strippedLib = libSource:gsub("if not latch.packSeen then return false end", "", 1)
+  local strippedLib = libSource:gsub("if not latch.packSeen then return false, false end", "", 1)
   check("the pack-seen latch could be located in main_power.evaluate()", strippedLib ~= libSource)
   local strippedEvaluate = assert(load(strippedLib, "@main_power_stripped"))().evaluate
   local rig = newTaskRig({main_power_lost = true}, nil, strippedEvaluate)
