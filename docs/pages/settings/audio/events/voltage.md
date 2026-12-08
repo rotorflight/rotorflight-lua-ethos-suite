@@ -46,9 +46,22 @@ Always available offline without an active flight controller connection. Read-on
 - A pack reading below 1 V in total is ignored, so a bench run on USB power with no pack
   attached does not sound the low-voltage alarm on noise.
 - *Main power lost* needs two readings to mean anything: the pack voltage and a BEC voltage.
-  It fires only once the pack has read above 1.0 V in the current connection and then falls
-  to 1.0 V or below while the BEC stays up, so a model whose pack is not measured at all --
-  or one with no BEC sensor -- stays quiet. It repeats every 10 seconds while the pack is
+  It fires only once the pack has read above 1.0 V in the current connection and a BEC voltage
+  is there beside it, so a model whose pack is not measured at all -- or one with no BEC
+  sensor -- stays quiet. The pack then counts as gone in any of three ways:
+  - it reads 1.0 V or less in total;
+  - it reads 2.0 V per cell or less, once it has read at least 3.0 V per cell in this
+    connection (6S: 12.0 V). No flight pack gets that low, even under load;
+  - it keeps falling while the current reads 1 A or less -- what an unplugged pack does while
+    the ESC's capacitors discharge. A pack only drops under load and recovers without it.
+    Disarmed this is enough on its own; armed it also needs a current sensor that has shown a
+    load in this connection, so a spool-up on a model whose current always reads 0 is not
+    mistaken for a lost pack.
+
+  While the pack is falling away or gone, the *Low voltage alert* and the fuel callouts stay
+  quiet, so the first thing the pilot hears after unplugging is *Main power lost*, not a run
+  of low-voltage and *Battery empty* callouts. With *Main power lost* off they sound as before.
+  It repeats every 10 seconds while the pack is
   gone, speaks the remaining BEC voltage to one decimal (e.g. "4.6 volts"), and announces once
   more when the pack comes back. The alert plays the dedicated *Main power lost* sound: the pack's own copy, else the English
   one. Without either it falls back to the *Battery empty* word, and if no loss sound resolves at all

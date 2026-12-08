@@ -42,6 +42,9 @@ The callouts distinguish Nitro (Fuel / Low Fuel) from Electric (Battery / Batter
   *Consumption Warning %* set on the Battery page (35 % by default). The low-fuel warning is
   spoken at 0 %, so it comes while that share of the pack is still left. To be warned at 40 % left,
   set *Consumption Warning %* to 40.
+- **An unplugged pack is not announced as empty.** While *Main power lost* (Settings → Audio →
+  Events → Voltage) is on and the suite sees the pack falling away or gone, the fuel callouts stay
+  quiet, so the pilot hears *Main power lost* instead of a run of percentages and *Battery empty*.
 - Changes are saved to the radio's settings store, not to the flight controller.
 
 ## Related
