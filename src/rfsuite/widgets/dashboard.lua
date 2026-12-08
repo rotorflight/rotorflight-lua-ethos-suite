@@ -1454,11 +1454,11 @@ end
 -- swipe up (as for the info panel) closes it without a change. Nothing else in
 -- the dashboard runs under it.
 --
--- Keys are not gated on lcd.hasFocus() here, unlike the toolbar and the info
--- panel (#2852). Those two are opened by the pilot from a focused widget. The
--- picker also opens by itself once per connection (wakeup()), while the
--- widget on the home screen has no focus: behind the gate, rotary and Enter
--- were dropped and only a tap could choose or dismiss the pack.
+-- A key press arrives as KEY_*_FIRST on press and KEY_*_BREAK on release, and
+-- the picker acts on the BREAK. It must not call system.killEvents() on the
+-- FIRST: Ethos then drops the rest of that press, so the BREAK never comes and
+-- Enter, Exit and Return do nothing (#2852). Returning true is what keeps the
+-- keys from the dashboard and the home screen.
 local function batteryPickerEvent(widget, category, value, x, y)
   local picker = widget.batteryPicker
   if category == EVT_TOUCH then
@@ -1489,7 +1489,7 @@ local function batteryPickerEvent(widget, category, value, x, y)
     return true
   end
 
-  if category == EVT_KEY then
+  if category == EVT_KEY and lcd.hasFocus() then
     if value == ROTARY_LEFT or value == KEY_ROTARY_RIGHT then
       local delta = value == ROTARY_LEFT and -1 or 1
       picker.selected = ensureBatteryPicker().step(picker.selected, delta, #picker.items)
@@ -1500,7 +1500,6 @@ local function batteryPickerEvent(widget, category, value, x, y)
     elseif value == KEY_EXIT_BREAK or value == KEY_RTN_BREAK then
       closeBatteryPicker(widget)
     end
-    system.killEvents(value)
     return true
   end
 
