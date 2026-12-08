@@ -97,6 +97,11 @@ local drawn = {}
 -- behind the panel can be found and its alpha checked.
 local rects, currentColor = {}, nil
 
+-- Whether the dashboard widget has focus on the home screen. The picker that
+-- opens by itself on connect does so on an unfocused widget (#2852), so the
+-- harness can take focus away.
+local focused = true
+
 lcd = setmetatable({
   RGB = function(_, _, _, alpha) return {alpha = alpha or 1} end,
   color = function(c) currentColor = c end,
@@ -107,7 +112,7 @@ lcd = setmetatable({
   font = function() end,
   getTextSize = function(text) return #tostring(text) * 7, 14 end,
   getWindowSize = function() return 480, 320 end,
-  hasFocus = function() return true end,
+  hasFocus = function() return focused end,
   isVisible = function() return true end,
   invalidate = function() end,
 }, {__index = function() return function() end end})
@@ -356,10 +361,37 @@ check("the picker starts on the pack the FC reports as active",
   state.batteryPicker and state.batteryPicker.selected == 4,
   "selected " .. tostring(state.batteryPicker and state.batteryPicker.selected))
 
-key(KEY_EXIT_BREAK)
-check("Exit closes the prompt that connecting opened", state.batteryPicker == nil)
+-- The prompt that connecting opens sits on a widget without focus (#2852):
+-- nothing selected the dashboard on the home screen. Rotary and Enter must
+-- still reach the picker, not only a tap.
+focused = false
+key(KEY_ROTARY_RIGHT)
+check("without focus, rotary moves the prompt's selection (cell 4 to 5)",
+  state.batteryPicker and state.batteryPicker.selected == 5,
+  "selected " .. tostring(state.batteryPicker and state.batteryPicker.selected))
+key(ROTARY_LEFT)
+key(ROTARY_LEFT)
+check("without focus, rotary moves the prompt's selection back (to cell 3)",
+  state.batteryPicker and state.batteryPicker.selected == 3,
+  "selected " .. tostring(state.batteryPicker and state.batteryPicker.selected))
+key(KEY_ENTER_BREAK)
+check("without focus, Enter writes the pack under the cursor and closes the prompt",
+  state.batteryPicker == nil and #requests == 1 and requests[1].sessionBatteryProfile == 2,
+  "requests=" .. #requests .. " sessionBatteryProfile="
+    .. tostring(requests[1] and requests[1].sessionBatteryProfile))
+completeLastWrite()
 descriptor.wakeup(state)
 check("the prompt is not opened again within the same connection", state.batteryPicker == nil)
+
+-- With the picker closed, an unfocused widget still leaves the keys alone:
+-- Page long press belongs to the home screen, not to the dashboard toolbar.
+key(KEY_PAGE_LONG)
+check("without focus and with the picker closed, Page long press raises no toolbar",
+  state.toolbarVisible ~= true)
+focused = true
+
+-- The checks below count writes from here.
+for i = #requests, 1, -1 do requests[i] = nil end
 
 openPickerFromToolbar()
 check("choosing the Battery tile opens the picker", state.batteryPicker ~= nil)

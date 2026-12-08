@@ -1453,6 +1453,12 @@ end
 -- tap or by rotary plus Enter. Exit or Return, a tap outside the panel, or a
 -- swipe up (as for the info panel) closes it without a change. Nothing else in
 -- the dashboard runs under it.
+--
+-- Keys are not gated on lcd.hasFocus() here, unlike the toolbar and the info
+-- panel (#2852). Those two are opened by the pilot from a focused widget. The
+-- picker also opens by itself once per connection (wakeup()), while the
+-- widget on the home screen has no focus: behind the gate, rotary and Enter
+-- were dropped and only a tap could choose or dismiss the pack.
 local function batteryPickerEvent(widget, category, value, x, y)
   local picker = widget.batteryPicker
   if category == EVT_TOUCH then
@@ -1483,7 +1489,7 @@ local function batteryPickerEvent(widget, category, value, x, y)
     return true
   end
 
-  if category == EVT_KEY and lcd.hasFocus() then
+  if category == EVT_KEY then
     if value == ROTARY_LEFT or value == KEY_ROTARY_RIGHT then
       local delta = value == ROTARY_LEFT and -1 or 1
       picker.selected = ensureBatteryPicker().step(picker.selected, delta, #picker.items)
