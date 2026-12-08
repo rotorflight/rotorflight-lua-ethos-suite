@@ -73,6 +73,10 @@ dimmed part of the dashboard, or a swipe up, the same as for the info panel.
 Choosing the pack that is already active changes nothing and shows a short
 confirmation.
 
+The rotary, Enter, Exit and Return work the same when the picker opened by
+itself on connect: the dashboard does not have to be selected on the home
+screen first (#2852).
+
 ## Info panel
 
 Slide down on the dashboard to open it, or pick **Info** on the toolbar. It
