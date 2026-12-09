@@ -11850,6 +11850,48 @@
           "max_length": 186,
           "reverse_text": true
         },
+                "srv_out_title": {
+          "english": "Servo outputs",
+          "translation": "יציאות סרוו",
+          "needs_translation": false,
+          "max_length": 13,
+          "reverse_text": false
+        },
+        "srv_out_text": {
+          "english": "Bus servo output (FBUS or SBUS) is on. Bus: the servos on the bus channels. PWM: the servos on the servo ports. Bus needs those channels on source Mixer, the default for channels 1 to 8; the wizard does not check it.",
+          "translation": "יציאת הסרוו דרך הבאס (FBUS או SBUS) פעילה. Bus: הסרוו בערוצי הבאס. PWM: הסרוו ביציאות ה-PWM. Bus דורש שערוצים אלה יהיו במקור Mixer, ברירת המחדל לערוצים 1 עד 8; האשף אינו בודק זאת.",
+          "needs_translation": false,
+          "max_length": 216,
+          "reverse_text": false
+        },
+        "srv_out_row": {
+          "english": "Servos on",
+          "translation": "סרוו על",
+          "needs_translation": false,
+          "max_length": 9,
+          "reverse_text": false
+        },
+        "srv_out_bus": {
+          "english": "Bus",
+          "translation": "באס",
+          "needs_translation": false,
+          "max_length": 3,
+          "reverse_text": false
+        },
+        "srv_out_pwm": {
+          "english": "PWM",
+          "translation": "PWM",
+          "needs_translation": false,
+          "max_length": 3,
+          "reverse_text": false
+        },
+        "srv_out_missing": {
+          "english": "Fewer PWM outputs than servos: choose Bus to go on.",
+          "translation": "פחות יציאות PWM מסרוו: בחרו Bus כדי להמשיך.",
+          "needs_translation": false,
+          "max_length": 51,
+          "reverse_text": false
+        },
         "srv_back_centre": {
           "english": "Back to centre",
           "translation": "חזרה למרכז",

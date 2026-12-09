@@ -52,7 +52,6 @@ local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("
 -- (app/setup_wizard_ui.lua's notLoaded()).
 local SHELL_MODULES = {
   "rfsuite.lib.msp_mixer_input", "rfsuite.lib.msp_mixer_config", "rfsuite.lib.msp_servo_config",
-  "rfsuite.lib.msp_bus_servo_config",
   "rfsuite.lib.msp_servo", "rfsuite.lib.msp_rc_channels", "rfsuite.lib.msp_motor",
   "rfsuite.lib.msp_arming_disabled", "rfsuite.lib.setup_wizard_heli",
   "rfsuite.app.setup_wizard_ui", "rfsuite.app.setup_wizard_art", "rfsuite.lib.heli3d",
@@ -77,7 +76,6 @@ local governorConfig = requireModule("lib/msp_governor_config.lua")
 local featureConfig = requireModule("lib/msp_feature_config.lua")
 local servoRead = requireModule("lib/msp_servo.lua")
 local servoOverride = requireModule("lib/msp_servo_override.lua")
-local busServoConfig = requireModule("lib/msp_bus_servo_config.lua")
 local serialConfig = requireModule("lib/msp_serial_config.lua")
 local servoBusGuard = requireModule("app/servo_bus_guard.lua")
 local mixerOverride = requireModule("lib/msp_mixer_override.lua")
@@ -275,11 +273,11 @@ local function open(opts)
   local mixConfig = nil    -- decoded MSP_MIXER_CONFIG
 
   local servos = {}        -- lib/setup_wizard_heli.lua's wizardServos()
-  -- An SBUS or FBUS output port is set: the bus channels' sources, read once it is
-  -- known (nil until then, and without the port).
+  -- An SBUS or FBUS output port is set (bus servo output): the bus servos' slots are read
+  -- once it is known. pwmMissingAny: a servo the helicopter needs has no PWM output.
   local busOutput = false
   local busRequested = false
-  local busSources = nil
+  local pwmMissingAny = false
   local swashServoCount = 0
   local missingServos = {}
   local positions = {}     -- servo (0-based) -> live output, us
@@ -429,9 +427,20 @@ local function open(opts)
     servos = heli.wizardServos(swashType, tailMode, servoCount)
     missingServos = {}
     swashServoCount = 0
+    pwmMissingAny = false
     for _, s in ipairs(servos) do
-      if s.missing then missingServos[#missingServos + 1] = s.servo + 1 end
+      if s.missing then
+        pwmMissingAny = true
+        missingServos[#missingServos + 1] = s.servo + 1
+      end
       if not s.tail then swashServoCount = swashServoCount + 1 end
+    end
+    -- With bus servo output on, the bus channels carry the servos the PWM count lacks, so
+    -- none is missing here (Connect the servos passes); the Servo centre step still checks
+    -- the PWM outputs when PWM is chosen (wiz.pwmMissing()).
+    if busOutput then
+      for _, s in ipairs(servos) do s.missing = false end
+      missingServos = {}
     end
   end
 
@@ -459,8 +468,10 @@ local function open(opts)
   -- The swash and tail servos the wizard works on (see
   -- lib/setup_wizard_heli.lua's wizardServos()), only those present.
   function wiz.servos() return servos end
-  -- The bus channels' sources (channel -> source), or nil without an SBUS/FBUS output.
-  function wiz.busSources() return busSources end
+  -- Bus servo output (an SBUS or FBUS output port is set).
+  function wiz.busOutput() return busOutput end
+  -- A servo the helicopter needs has no PWM output (with or without bus servo output).
+  function wiz.pwmMissing() return pwmMissingAny end
   function wiz.missingServos() return missingServos end
   function wiz.servoCount() return servoCount end
   function wiz.motorCount() return motorCount end
@@ -702,7 +713,7 @@ local function open(opts)
   function wiz.roleName(role) return ROLE_NAMES[role] or role end
 
   -- "Servo 2 (Left)". The number is the servo's own (a bus servo's `number`, see
-  -- lib/setup_wizard_heli.lua's hardwareServos()), not the index it is held at.
+  -- lib/setup_wizard_heli.lua's outputServos()), not the index it is held at.
   function wiz.servoName(s)
     return string.format("@i18n(app.modules.setup_wizard.servo_role_fmt)@", s.number or (s.servo + 1),
       ROLE_NAMES[s.role] or s.role)
@@ -1355,18 +1366,11 @@ local function open(opts)
     end
   end
 
-  -- With a bus output set: the source of each bus channel, and the config of the bus
-  -- slot each swash or tail servo would use (raw 8 + servo, for servos 0..TAIL_SERVO).
-  -- Read after the rest, and only with the port set: the firmware answers MSP_BUS_SERVO_CONFIG
-  -- only when a bus output is built in.
+  -- With a bus output set: the config of the bus slot each swash or tail servo would use
+  -- (raw 8 + servo, for servos 0..TAIL_SERVO). Read after the rest, and only with the port set.
   local function requestBus()
     busRequested = true
-    outstanding = 1 + heli.TAIL_SERVO + 1
-    send(busServoConfig.buildReadMessage(function(data)
-      if disposed then return end
-      busSources = data
-      answered()
-    end, failed))
+    outstanding = heli.TAIL_SERVO + 1
     for servo = 0, heli.TAIL_SERVO do
       local slot = heli.BUS_SERVO_OFFSET + servo
       send(servoConfig.buildReadMessage(slot, function(data)
@@ -1390,7 +1394,7 @@ local function open(opts)
   beginLoad = function()
     loaded = false
     outstanding = -1
-    busOutput, busRequested, busSources = false, false, nil
+    busOutput, busRequested = false, false
     if not dialog then
       dialog = progressDialog.open({title = MSG_LOADING_TITLE, message = MSG_LOADING_BODY})
     end
