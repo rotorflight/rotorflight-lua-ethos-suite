@@ -89,6 +89,9 @@ local session = {
   -- true while the pack voltage falls the way an unplugged pack does, before that is
   -- confirmed as mainPowerLost (#2840). The audio task holds back the battery warnings.
   mainPowerFalling = false,
+  -- The voltage the pack has to read above to count as back after a loss (#2855): the
+  -- per-cell line once that test applies in this connection, 1.0 V otherwise.
+  mainPowerBackAbove = mainPower.THRESHOLD_VOLTS,
   mcuId = nil,
   craftName = nil,
   clockSynced = false,
@@ -430,6 +433,7 @@ local function flush()
     apiVersionSupported = session.apiVersionSupported,
     mainPowerLost = session.mainPowerLost,
     mainPowerFalling = session.mainPowerFalling,
+    mainPowerBackAbove = session.mainPowerBackAbove,
     mcuId = session.mcuId,
     craftName = session.craftName,
     batteryConfig = copyBatteryConfig(session.batteryConfig),
@@ -1096,6 +1100,7 @@ local function setConnected(value, mspQueue, protocol)
     session.becVoltage = nil
     session.mainPowerLost = false
     session.mainPowerFalling = false
+    session.mainPowerBackAbove = mainPower.THRESHOLD_VOLTS
     mainPower.resetLatch(mainPowerLatch)
     session.smartfuelMode = nil
     session.smartfuelVoltageFallPerSecond = nil
@@ -1160,12 +1165,16 @@ local function updateMainPower(now)
   local config = session.batteryConfig
   local armed = session.isArmed
   if armed ~= true and armed ~= false then armed = nil end
+  local cellCount = tonumber(config and config.cellCount)
   local lost, falling = mainPower.evaluate(
     tonumber(session.voltage), tonumber(session.becVoltage), mainPowerLatch,
-    tonumber(config and config.cellCount), tonumber(session.current), now, armed)
-  if lost ~= session.mainPowerLost or falling ~= session.mainPowerFalling then
+    cellCount, tonumber(session.current), now, armed)
+  local backAbove = mainPower.backAboveVolts(mainPowerLatch, cellCount)
+  if lost ~= session.mainPowerLost or falling ~= session.mainPowerFalling
+    or backAbove ~= session.mainPowerBackAbove then
     session.mainPowerLost = lost
     session.mainPowerFalling = falling
+    session.mainPowerBackAbove = backAbove
     publish()
   end
 end

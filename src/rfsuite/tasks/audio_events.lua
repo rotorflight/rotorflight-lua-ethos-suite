@@ -166,6 +166,7 @@ local AUDIO_SESSION_KEYS = {
   "becVoltage",
   "mainPowerLost",
   "mainPowerFalling",
+  "mainPowerBackAbove",
   "fuelPercent",
   "adjFunction",
   "adjValue",
@@ -675,10 +676,9 @@ local function announceMainPowerLost(now)
   if voltage == nil then return end
 
   if not mainPowerLost() then
-    -- Above the pack-gone threshold for this cell count (#2840), not merely above 1 V:
-    -- with the per-cell test the flag clears only once the pack reads above it.
-    local config = session.batteryConfig
-    local backAbove = mainPower.threshold(config and config.cellCount)
+    -- Above the line the pack was lost under (#2840, #2855): the per-cell line once that test
+    -- applies in this connection, 1.0 V otherwise. The session holds the latch and publishes it.
+    local backAbove = tonumber(session.mainPowerBackAbove) or mainPower.THRESHOLD_VOLTS
     if voltage > backAbove and mainPowerLostActive then
       mainPowerLostActive = false
       lastAlertAt.main_power = nil
