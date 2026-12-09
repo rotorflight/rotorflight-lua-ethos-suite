@@ -96,6 +96,33 @@ function M.pwmServoCount(statusCount)
   return n
 end
 
+-- Bus servos (SBUS/FBUS out). The raw servo index of bus channel 0 (pg/bus_servo.h,
+-- BUS_SERVO_OFFSET), and the source of a channel that follows the mixer (MSP_BUS_SERVO_CONFIG).
+M.BUS_SERVO_OFFSET = 8
+M.BUS_SOURCE_MIXER = 0
+
+-- The servos the Servo centre step works on, with the index each one is held and
+-- centred at. A bus channel with source Mixer carries the mixer output of the same
+-- number (rotorflight-firmware sbus_output.c: mixerGetServoOutput(channel)), and
+-- its override, centre and reverse flag live at raw index BUS_SERVO_OFFSET + channel.
+-- A PWM override does not reach it, so such a servo is worked on at that index.
+-- `sources` is the channel -> source table, or nil when no bus output is set.
+-- Each entry keeps the servo's number (servo + 1) in `number`; `servo` is the index
+-- to hold, centre and reverse. Returns new tables; `servos` is not changed.
+function M.hardwareServos(servos, sources)
+  local out = {}
+  for _, s in ipairs(servos or {}) do
+    local e = {servo = s.servo, role = s.role, angle = s.angle, tail = s.tail,
+      missing = s.missing, number = s.servo + 1}
+    if sources and sources[s.servo] == M.BUS_SOURCE_MIXER then
+      e.servo = M.BUS_SERVO_OFFSET + s.servo
+      e.missing = false
+    end
+    out[#out + 1] = e
+  end
+  return out
+end
+
 ---------------------------------------------------------------------------
 -- Units
 ---------------------------------------------------------------------------

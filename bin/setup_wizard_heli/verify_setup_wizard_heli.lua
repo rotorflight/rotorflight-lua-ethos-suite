@@ -78,6 +78,25 @@ local function run(M)
   check("pwm count plain", M.pwmServoCount(4), 4)
   check("pwm count with bus", M.pwmServoCount(22), 4)
 
+  -- Bus servos: a swash or tail servo whose bus channel has source Mixer is held at its
+  -- bus slot (8 + channel). Without a bus output the list is the PWM one.
+  local base = M.wizardServos(2, M.TAIL_VARIABLE, 4)
+  local plain = M.hardwareServos(base, nil)
+  check("hardware no bus count", #plain, 4)
+  check("hardware no bus servo", plain[2].servo, 1)
+  check("hardware number", plain[4].number, 4)
+  local hw = M.hardwareServos(base, {[0] = 0, [1] = 0, [2] = 0, [3] = 1})
+  check("bus left slot", hw[2].servo, 9)
+  check("bus left number", hw[2].number, 2)
+  check("bus tail on RX stays PWM", hw[4].servo, 3)
+  check("bus input untouched", base[2].servo, 1)
+  check("bus tail on Mixer", M.hardwareServos(base, {[3] = 0})[4].servo, 11)
+  local short = M.wizardServos(4, M.TAIL_VARIABLE, 3)
+  check("pwm tail missing without bus", M.hardwareServos(short, nil)[4].missing, true)
+  local shortBus = M.hardwareServos(short, {[3] = 0})
+  check("bus tail not missing", shortBus[4].missing, false)
+  check("bus tail slot past PWM count", shortBus[4].servo, 11)
+
   -- Servo types.
   local cfg = {mid = 1520, min = -700, max = 700, rneg = 500, rpos = 500, rate = 50}
   check("type wide50", M.servoTypeOf(cfg), "wide50")

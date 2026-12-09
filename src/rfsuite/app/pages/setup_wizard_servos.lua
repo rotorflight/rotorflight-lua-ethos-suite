@@ -20,6 +20,10 @@
 --                       move the arm a spline instead.
 --
 -- The tail servo is only centred: its direction is the Tail rotor step's, so it has no move or reverse.
+--
+-- With an SBUS or FBUS output set, a swash or tail servo whose bus channel has source Mixer is
+-- worked on through that channel (its bus slot, 8 + servo), since a PWM override does not reach a
+-- bus servo. The page shows the same number either way. A bus channel with source RX is left alone.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 local ui = requireModule("app/setup_wizard_ui.lua")
@@ -59,9 +63,10 @@ local function new(wiz)
   local scr = ui.new(wiz)
   local picture = art.image("servo-arm", 220, 160)
 
-  -- Only the servos the board has.
+  -- Only the servos the board has, each at the index it is held and centred at (a bus servo at
+  -- its bus slot, see lib/setup_wizard_heli.lua's hardwareServos()).
   local list = {}
-  for _, s in ipairs(wiz.servos()) do
+  for _, s in ipairs(heli.hardwareServos(wiz.servos(), wiz.busSources())) do
     if not s.missing and wiz.configs[s.servo] then list[#list + 1] = s end
   end
 

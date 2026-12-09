@@ -36,6 +36,15 @@ model is armed. The step lists only the swash and tail servos that exist.
 - The wizard warns when the centre is more than 100 µs from the band centre. Move the servo arm
   a spline instead of typing a centre that far away.
 - The tail servo is only centred. Its direction is set in the Tail rotor step.
+- With an SBUS or FBUS output set on the Ports page, a swash or tail servo whose bus channel has
+  the source *Mixer* is moved, centred and reversed through that bus channel. This suite does not
+  set the bus channel's source: the flight controller's own setting does (the default is *Mixer* for
+  bus channels 1 to 8).
+  A PWM override does not reach a bus servo, so the page works on the bus channel instead. The page
+  still reads *Servo 1*, *Servo 2* and so on, the same as for a PWM servo. A bus channel set to *RX*
+  leaves its servo on the PWM output, as before.
+- Bus servos follow the override in the same units as PWM servos (1000 = 50 degrees of servo arm).
+  How far 20 degrees moves a bus servo depends on its bus travel, so check the arm after *Move up*.
 - Keep the servos plugged in, as the Connect servos step asked.
 
 ## Related
