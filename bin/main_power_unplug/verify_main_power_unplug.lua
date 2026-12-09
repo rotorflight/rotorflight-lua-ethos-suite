@@ -111,13 +111,14 @@ out("the unplug pattern")
 
 -- Feeds `samples(t)` every 0.5 s from t0 to t1 and returns when lost and falling first
 -- turned true (nil if never), and the voltage at the first loss.
-local function run(opts)
-  local latch = opts.latch or mp.newLatch()
+local function run(opts, lib)
+  local L = lib or mp
+  local latch = opts.latch or L.newLatch()
   local firstLost, firstFalling, lostAt
   local t = opts.t0 or 0
   while t <= opts.t1 + 1e-9 do
     local v, current, armed = opts.samples(t)
-    local lost, falling = mp.evaluate(v, opts.bec or 5.0, latch, opts.cells or 6, current, t, armed)
+    local lost, falling = L.evaluate(v, opts.bec or 5.0, latch, opts.cells or 6, current, t, armed)
     if lost and not firstLost then firstLost = t; lostAt = v end
     if falling and not firstFalling then firstFalling = t end
     t = t + 0.5
@@ -235,6 +236,71 @@ do
 end
 
 -- ---------------------------------------------------------------------------
+out("the confirm window, a load and the line a lost pack must read above (#2855)")
+-- ---------------------------------------------------------------------------
+
+-- The sag from the issue: 25.0 V, then 23.5 V settles, then a one-step wobble to 23.4 V
+-- while the current reads idle; the load (40 A) comes at 2.5 s and the pack reads 23.0 V.
+local function issueSag(armed)
+  return function(t)
+    if t < 0.5 then return 25.0, 5.0, armed end
+    if t < 1.0 then return 25.0, 0.0, armed end
+    if t < 2.0 then return 23.5, 0.0, armed end
+    if t < 2.5 then return 23.4, 0.0, armed end
+    if t < 3.0 then return 23.4, 40.0, armed end
+    return 23.0, 40.0, armed
+  end
+end
+
+do
+  local lost = run({t1 = 30, samples = issueSag(true)})
+  check("issue table, armed: the settled sag and its wobble are not lost", lost == nil,
+    "lost at t=" .. tostring(lost))
+  lost = run({t1 = 30, samples = issueSag(false)})
+  check("issue table, disarmed: the settled sag and its wobble are not lost", lost == nil,
+    "lost at t=" .. tostring(lost))
+end
+
+do
+  -- Disarmed, 23.5 V settles at 5 s, then one step down to 23.4 V at 7 s and flat for ten
+  -- minutes with the current idle: a sag, never a loss.
+  local lost = run({t1 = 600, samples = function(t)
+    if t < 5 then return 25.0, 0, false end
+    if t < 7 then return 23.5, 0, false end
+    return 23.4, 0, false
+  end})
+  check("a settled sag with a one-step wobble, disarmed, is never lost", lost == nil,
+    "lost at t=" .. tostring(lost))
+end
+
+do
+  -- The confirmed loss that a load ends. Confirmed at 6.5 s on the 20 s decay (21.1 V to
+  -- 20.6 V); the pack reads 20.6 V, so the 1 V return is not what ends it.
+  local latch = mp.newLatch()
+  run({latch = latch, t1 = 6.5, samples = function(t)
+    if t < 5 then return 22.2, 0, false end
+    return q(22.2 * math.exp(-(t - 5) / 20)), 0, false
+  end})
+  check("confirmed at 6.5 s, before the load test", latch.unplugged == true)
+  local frozen = mp.evaluate(20.6, 5.0, latch, 6, 0, 7.0, false)
+  check("a confirmed loss whose reading freezes at idle stays lost", frozen == true and latch.unplugged == true)
+  local ended = mp.evaluate(20.6, 5.0, latch, 6, 40.0, 7.5, false)
+  check("a load above idle ends a confirmed loss, before the pack comes back",
+    ended == false and latch.unplugged == false)
+end
+
+do
+  -- The line a lost pack has to read above: the per-cell line once that test applies in
+  -- this connection, the 1.0 V line otherwise.
+  local latch = mp.newLatch()
+  mp.evaluate(22.2, 5.0, latch, 6)
+  check("6S, per-cell test applies: back above 12.0 V", mp.backAboveVolts(latch, 6) == 12.0)
+  local latch12 = mp.newLatch()
+  mp.evaluate(22.2, 5.0, latch12, 12)
+  check("12S configured, a 6S pack: back above 1.0 V", mp.backAboveVolts(latch12, 12) == 1.0)
+end
+
+-- ---------------------------------------------------------------------------
 out("the audio task over an unplug")
 -- ---------------------------------------------------------------------------
 
@@ -326,17 +392,20 @@ end
 local function discharge(opts)
   local a = newAudio(opts.events or copyEvents(), opts.audioSource, opts.libSource)
   local latch = a.lib.newLatch()
-  local batt = {cellCount = 6, vbatWarningCell = 3.5}
+  local cells = opts.cells or 6
+  local batt = {cellCount = cells, vbatWarningCell = 3.5}
   local t = 0
   while t <= opts.t1 + 1e-9 do
     local v = opts.voltage(t)
     local bec = opts.bec == nil and 5.0 or opts.bec
     if bec == false then bec = nil end
-    local lost, falling = a.lib.evaluate(v, bec, latch, 6, 0, t, false)
+    local lost, falling = a.lib.evaluate(v, bec, latch, cells, 0, t, false)
+    -- As tasks/session.lua publishes it: the line a lost pack has to read above.
     a.step(t, {
       connected = true, isArmed = false, voltage = v, becVoltage = bec,
       batteryConfig = batt, fuelPercent = fuelFor(v),
       mainPowerLost = lost, mainPowerFalling = falling,
+      mainPowerBackAbove = a.lib.backAboveVolts(latch, cells),
     })
     t = t + 0.5
   end
@@ -417,6 +486,23 @@ do
   check("a low pack at rest gets no Main power lost", count(names, "mainpower") == 0, summary)
 end
 
+do
+  -- A cell count set too high (12S configured) with a 6S pack: the pack is pulled out at
+  -- 5 s, and a 6S pack plugged back in at 23 V at 20 s. The per-cell test never applies to
+  -- it, so the return is judged against 1.0 V and announced; against 24 V (12 cells) it
+  -- was never announced and Main power lost stayed on (#2855). Low voltage is off here
+  -- because a 6S reading on a 12S setting is a misconfiguration, not what this checks.
+  local names, summary = unplugCase("12s-back", {t1 = 30, cells = 12,
+    events = copyEvents({voltage = false, smartfuel = false}),
+    voltage = function(t)
+      if t < 5 then return 22.2 end
+      if t < 20 then return 0 end
+      return 23.0
+    end})
+  check("12S configured, 6S pack back at 23 V: Main power lost came first", count(names, "mainpower") >= 1, summary)
+  check("12S configured, 6S pack back at 23 V: the return is announced", count(names, "mainpowerok") == 1, summary)
+end
+
 -- ---------------------------------------------------------------------------
 out("tasks/session.lua wiring")
 -- ---------------------------------------------------------------------------
@@ -426,9 +512,14 @@ do
   check("updateMainPower(now) runs in the telemetry tick",
     src:find("updateBecVoltage%(sensorProtocol%)\n%s*updateMainPower%(now%)") ~= nil)
   check("evaluate() gets the cell count, the current, the clock and the arm state",
-    src:find("tonumber%(config and config%.cellCount%), tonumber%(session%.current%), now, armed%)") ~= nil)
+    src:find("cellCount, tonumber%(session%.current%), now, armed%)") ~= nil
+    and src:find("local cellCount = tonumber%(config and config%.cellCount%)") ~= nil)
   check("the snapshot carries mainPowerFalling",
     src:find("mainPowerFalling = session%.mainPowerFalling,") ~= nil)
+  check("the snapshot carries the line a lost pack has to read above (#2855)",
+    src:find("mainPowerBackAbove = session%.mainPowerBackAbove,") ~= nil)
+  check("updateMainPower() publishes that line from the latch and the cell count",
+    src:find("local backAbove = mainPower%.backAboveVolts%(mainPowerLatch, cellCount%)") ~= nil)
   check("a disconnect resets the whole latch",
     src:find("mainPower%.resetLatch%(mainPowerLatch%)") ~= nil)
   local calls = select(2, src:gsub("\n%s*updateMainPower%(", ""))
@@ -459,6 +550,68 @@ do
   local names, summary = unplugCase("strip-audio", {t1 = 95, voltage = issueVoltage(20), audioSource = stripped})
   check("without it Low voltage sounds while the pack is gone (this check can go red)",
     count(names, "lowvoltage") > 0 or count(names, "lowbat") > 0, summary)
+end
+
+-- Replaces `old` by `new` in `src` as plain text, and returns the copy and the count.
+local function plainReplace(src, old, new)
+  local out, n, pos = {}, 0, 1
+  while true do
+    local s, e = src:find(old, pos, true)
+    if not s then break end
+    out[#out + 1] = src:sub(pos, s - 1)
+    out[#out + 1] = new
+    pos = e + 1
+    n = n + 1
+  end
+  out[#out + 1] = src:sub(pos)
+  return table.concat(out), n
+end
+
+do
+  -- The confirm baseline: without the wobble rule, a one-step wobble after a settled sag
+  -- confirms the unplug. Disarmed, the issue's table has the wobble after the window.
+  local libSource = readFile(LIB_PATH)
+  local stripped, n = plainReplace(libSource,
+    "if voltage < latch.windowLowV - main_power.NOISE_VOLTS", "if voltage < latch.windowLowV")
+  check("the confirm baseline could be located in main_power.evaluate()", n == 1)
+  local lost = run({t1 = 30, samples = issueSag(false)}, loadLib(stripped))
+  check("without the wobble rule the disarmed issue table is lost (this check can go red)",
+    lost ~= nil, "lost at t=" .. tostring(lost))
+end
+
+do
+  -- The load that ends a confirmed loss: without it the loss holds at the same reading.
+  local libSource = readFile(LIB_PATH)
+  local stripped, n = plainReplace(libSource,
+    "if current ~= nil and current > main_power.IDLE_AMPS then\n      latch.unplugged = false",
+    "if false then\n      latch.unplugged = false")
+  check("the load test could be located in main_power.evaluate()", n == 1)
+  local lib = loadLib(stripped)
+  local latch = lib.newLatch()
+  run({latch = latch, t1 = 6.5, samples = function(t)
+    if t < 5 then return 22.2, 0, false end
+    return q(22.2 * math.exp(-(t - 5) / 20)), 0, false
+  end}, lib)
+  local ended = lib.evaluate(20.6, 5.0, latch, 6, 40.0, 7.5, false)
+  check("without it a load does not end a confirmed loss (this check can go red)", ended == true)
+end
+
+do
+  -- The return line: the audio task judged the return against the cell count's line again.
+  local audioSource = readFile(AUDIO_PATH)
+  local stripped, n = plainReplace(audioSource,
+    "local backAbove = tonumber(session.mainPowerBackAbove) or mainPower.THRESHOLD_VOLTS",
+    "local backAbove = mainPower.threshold(session.batteryConfig and session.batteryConfig.cellCount)")
+  check("the return line could be located in tasks/audio_events.lua", n == 1)
+  local names, summary = unplugCase("strip-return", {t1 = 30, cells = 12,
+    events = copyEvents({voltage = false, smartfuel = false}), audioSource = stripped,
+    voltage = function(t)
+      if t < 5 then return 22.2 end
+      if t < 20 then return 0 end
+      return 23.0
+    end})
+  check("judged against the cell count's line, the 6S return is not announced (this check can go red)",
+    count(names, "mainpowerok") == 0, summary)
 end
 
 io.open = realIoOpen

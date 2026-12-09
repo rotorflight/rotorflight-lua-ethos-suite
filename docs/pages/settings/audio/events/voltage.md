@@ -56,14 +56,19 @@ Always available offline without an active flight controller connection. Read-on
     the ESC's capacitors discharge. A pack only drops under load and recovers without it.
     Disarmed this is enough on its own; armed it also needs a current sensor that has shown a
     load in this connection, so a spool-up on a model whose current always reads 0 is not
-    mistaken for a lost pack.
+    mistaken for a lost pack. The fall is confirmed only if it goes on for a second (two armed,
+    where a current sensor may lag the voltage), so a sag that settles and wobbles by one step
+    is not taken for an unplug. A load above 1 A ends a loss at once: a connected pack is the
+    only thing that supplies one.
 
   While the pack is falling away or gone, the *Low voltage alert* and the fuel callouts stay
   quiet, so the first thing the pilot hears after unplugging is *Main power lost*, not a run
   of low-voltage and *Battery empty* callouts. With *Main power lost* off they sound as before.
   It repeats every 10 seconds while the pack is
   gone, speaks the remaining BEC voltage to one decimal (e.g. "4.6 volts"), and announces once
-  more when the pack comes back. The alert plays the dedicated *Main power lost* sound: the pack's own copy, else the English
+  more when the pack comes back, once it reads above 1.0 V, or above 2.0 V per cell when that
+  test applies in this connection (6S: 12.0 V; with the cell count set too high it does not, and
+  the 1.0 V line is the one that counts). The alert plays the dedicated *Main power lost* sound: the pack's own copy, else the English
   one. Without either it falls back to the *Battery empty* word, and if no loss sound resolves at all
   the BEC voltage and the haptic still sound.
 - Each threshold belongs to the toggle above it and is greyed out while that toggle is off, so
