@@ -54,6 +54,7 @@ local heli = assert(loadfile(HELI))()
 
 -- ── recording stubs ───────────────────────────────────────────────────
 
+local WIZARD_DEFAULT = "wiz.forward()"
 local scr
 local function newScreen()
   local s = {}
@@ -66,7 +67,10 @@ local function newScreen()
   function s.setCheckValue() return false end
   -- checks() returns nothing, so the step's build() returns the row below.
   function s.checks(_, rows) s.rows = rows end
+  -- Screen:row() (app/setup_wizard_ui.lua:540): a nil forward is the wizard's default, Next or Save
+  -- and continue. A step passes false to show no forward button at all.
   function s.row(_, back, buttons, forward)
+    if forward == nil then forward = WIZARD_DEFAULT end
     local r = {back = back, buttons = buttons, forward = forward}
     s.last = r
     return r
@@ -167,7 +171,7 @@ end
 
 -- Presses the row's Next, or records that there is none (a refused Next is a failure, not a crash).
 local function pressNext(r, label)
-  if r.forward then
+  if type(r.forward) == "table" then
     r.forward.press()
   else
     check(label, false, "no Next on this page")
@@ -196,7 +200,7 @@ local function run(stepModule)
     check("outputs: the choice row is shown", row ~= nil)
     check("outputs: Bus is the default", row and row.answer == tag("srv_out_bus"),
       "answer " .. tostring(row and row.answer))
-    check("outputs: Next allowed on Bus", r.forward ~= nil)
+    check("outputs: Next allowed on Bus", type(r.forward) == "table")
 
     pressNext(r, "Next reaches the first servo on Bus")  -- first servo on Bus
     r = step.build()
@@ -213,11 +217,12 @@ local function run(stepModule)
     r = step.build()
     check("PWM: the holds on the bus slots are released", w.releases > before)
     check("PWM: short of servos shows the note", hasNote("srv_out_missing"))
-    check("PWM: short of servos refuses Next", r.forward == nil)
+    check("PWM: short of servos shows no Next", r.forward == false,
+      "forward " .. tostring(r.forward))
 
     toggleOutput("Bus again: the output row is shown")
     r = step.build()
-    check("Bus again: Next allowed", r.forward ~= nil)
+    check("Bus again: Next allowed", type(r.forward) == "table")
   end
 
   -- 4: bus servo output on, four PWM outputs, PWM chosen: the PWM indices are used.
@@ -229,7 +234,7 @@ local function run(stepModule)
     step.build()
     toggleOutput("PWM: the output row is shown")
     r = step.build()
-    check("PWM with all outputs: Next allowed", r.forward ~= nil)
+    check("PWM with all outputs: Next allowed", type(r.forward) == "table")
     pressNext(r, "PWM with all outputs: Next reaches the first servo")
     r = step.build()
     check("PWM: servo 1 held at index 0", heldAt(w, 0))

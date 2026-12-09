@@ -11547,7 +11547,7 @@
           "max_length": 51,
           "needs_translation": false,
           "reverse_text": false,
-          "translation": "פחות יציאות PWM מסרוו: בחרו Bus כדי להמשיך."
+          "translation": "פחות יציאות PWM מסרוו: בחרו באס כדי להמשיך."
         },
         "srv_out_pwm": {
           "english": "PWM",

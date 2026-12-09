@@ -232,7 +232,9 @@ local function new(wiz)
     if blocked then rows[#rows + 1] = {note = T.outMissing} end
     rows[#rows + 1] = {label = T.outRow, answer = onBus and T.outBus or T.outPwm, press = toggleOutput}
     local field = scr:checks(rows)
-    local forward = (not blocked) and {text = T.next, press = function() go(1) end} or nil
+    -- false, not nil, when blocked: a nil forward is the wizard's default (Next, or Save and
+    -- continue), which would finish the step past the servo pages (app/setup_wizard_ui.lua Screen:row).
+    local forward = (not blocked) and {text = T.next, press = function() go(1) end} or false
     local rowField = scr:row(toArms, nil, forward)
     return field or rowField
   end

@@ -11887,7 +11887,7 @@
         },
         "srv_out_missing": {
           "english": "Fewer PWM outputs than servos: choose Bus to go on.",
-          "translation": "פחות יציאות PWM מסרוו: בחרו Bus כדי להמשיך.",
+          "translation": "פחות יציאות PWM מסרוו: בחרו באס כדי להמשיך.",
           "needs_translation": false,
           "max_length": 51,
           "reverse_text": false
