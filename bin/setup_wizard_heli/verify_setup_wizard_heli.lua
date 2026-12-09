@@ -78,6 +78,23 @@ local function run(M)
   check("pwm count plain", M.pwmServoCount(4), 4)
   check("pwm count with bus", M.pwmServoCount(22), 4)
 
+  -- Output choice: on Bus each swash and tail servo is held at its bus slot (8 + servo),
+  -- numbered as before; on PWM the list is the PWM one, and a missing PWM servo stays missing.
+  local base = M.wizardServos(2, M.TAIL_VARIABLE, 4)
+  local pwm = M.outputServos(base, false)
+  check("output pwm count", #pwm, 4)
+  check("output pwm servo", pwm[2].servo, 1)
+  check("output number", pwm[4].number, 4)
+  local bus = M.outputServos(base, true)
+  check("output bus left slot", bus[2].servo, 9)
+  check("output bus left number", bus[2].number, 2)
+  check("output bus tail slot", bus[4].servo, 11)
+  check("output leaves input", base[2].servo, 1)
+  local short = M.wizardServos(4, M.TAIL_VARIABLE, 3)
+  check("pwm tail missing on PWM", M.outputServos(short, false)[4].missing, true)
+  check("bus tail not missing", M.outputServos(short, true)[4].missing, false)
+  check("bus tail slot past PWM count", M.outputServos(short, true)[4].servo, 11)
+
   -- Servo types.
   local cfg = {mid = 1520, min = -700, max = 700, rneg = 500, rpos = 500, rate = 50}
   check("type wide50", M.servoTypeOf(cfg), "wide50")

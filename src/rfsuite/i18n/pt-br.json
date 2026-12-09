@@ -11535,6 +11535,48 @@
           "reverse_text": false,
           "translation": "Desvio"
         },
+        "srv_out_bus": {
+          "english": "Bus",
+          "max_length": 3,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Barramento"
+        },
+        "srv_out_missing": {
+          "english": "Fewer PWM outputs than servos: choose Bus to go on.",
+          "max_length": 51,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Menos saídas PWM que servos: escolha Barramento para continuar."
+        },
+        "srv_out_pwm": {
+          "english": "PWM",
+          "max_length": 3,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "PWM"
+        },
+        "srv_out_row": {
+          "english": "Servos on",
+          "max_length": 9,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Servos em"
+        },
+        "srv_out_text": {
+          "english": "Bus servo output (FBUS or SBUS) is on. Bus: the servos on the bus channels. PWM: the servos on the servo ports. Bus needs those channels on source Mixer, the default for channels 1 to 8; the wizard does not check it.",
+          "max_length": 216,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "A saída de servos pelo barramento (FBUS ou SBUS) está ligada. Barramento: os servos nos canais do barramento. PWM: os servos nas saídas PWM. Barramento exige que esses canais tenham fonte Mixer, o padrão dos canais 1 a 8; o assistente não verifica isso."
+        },
+        "srv_out_title": {
+          "english": "Servo outputs",
+          "max_length": 13,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Saídas dos servos"
+        },
         "srv_reverse": {
           "english": "Reverse",
           "max_length": 7,

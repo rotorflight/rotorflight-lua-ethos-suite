@@ -11535,6 +11535,48 @@
           "reverse_text": false,
           "translation": "Odchylenie"
         },
+        "srv_out_bus": {
+          "english": "Bus",
+          "max_length": 3,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Magistrala"
+        },
+        "srv_out_missing": {
+          "english": "Fewer PWM outputs than servos: choose Bus to go on.",
+          "max_length": 51,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Mniej wyjść PWM niż serw: wybierz Magistrala, aby kontynuować."
+        },
+        "srv_out_pwm": {
+          "english": "PWM",
+          "max_length": 3,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "PWM"
+        },
+        "srv_out_row": {
+          "english": "Servos on",
+          "max_length": 9,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Serwa na"
+        },
+        "srv_out_text": {
+          "english": "Bus servo output (FBUS or SBUS) is on. Bus: the servos on the bus channels. PWM: the servos on the servo ports. Bus needs those channels on source Mixer, the default for channels 1 to 8; the wizard does not check it.",
+          "max_length": 216,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Wyjście serw magistralnych (FBUS lub SBUS) jest włączone. Magistrala: serwa na kanałach magistrali. PWM: serwa na wyjściach PWM. Magistrala wymaga, aby te kanały miały źródło Mixer, domyślne dla kanałów 1–8; kreator tego nie sprawdza."
+        },
+        "srv_out_title": {
+          "english": "Servo outputs",
+          "max_length": 13,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Wyjścia serw"
+        },
         "srv_reverse": {
           "english": "Reverse",
           "max_length": 7,
