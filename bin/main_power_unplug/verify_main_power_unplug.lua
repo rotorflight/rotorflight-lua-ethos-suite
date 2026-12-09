@@ -274,6 +274,48 @@ do
 end
 
 do
+  -- Armed, with a current sensor that has shown a load: 25.0 V settles at 23.5 V at 1 s, takes
+  -- one more 0.2 V step to 23.3 V at 2 s, then stays flat. The armed window is 2 s long, so
+  -- the step is inside it and the baseline is 23.3 V: a sag, not a loss (#2855 review).
+  local lost = run({t1 = 30, samples = function(t)
+    if t < 0.5 then return 25.0, 5.0, true end
+    if t < 1.0 then return 25.0, 0.0, true end
+    if t < 2.0 then return 23.5, 0.0, true end
+    return 23.3, 0.0, true
+  end})
+  check("armed, a settled sag takes one more step and stays flat: not lost", lost == nil,
+    "lost at t=" .. tostring(lost))
+end
+
+do
+  -- The same step disarmed: no motor load is possible, so the fall is a discharge, and the
+  -- 1 s window confirms it at 2 s.
+  local lost = run({t1 = 30, samples = function(t)
+    if t < 0.5 then return 25.0, 5.0, false end
+    if t < 1.0 then return 25.0, 0.0, false end
+    if t < 2.0 then return 23.5, 0.0, false end
+    return 23.3, 0.0, false
+  end})
+  check("disarmed, the same step is lost at 2 s (the 1 s window)", lost ~= nil and lost <= 2.5,
+    "lost at t=" .. tostring(lost))
+end
+
+do
+  -- The arm state changes mid-fall: disarmed until 2.5 s, armed from there. The 2 s window
+  -- that starts then would judge 23.7 V against 24.0 V, taken on the 1 s window; against the
+  -- 23.8 V lowest of its own window it is a sag. Readings from the review of #2856.
+  local lost = run({t1 = 20, samples = function(t)
+    if t < 0.5 then return 25.0, 2.0, false end
+    if t < 1.0 then return 24.4, 0.0, false end
+    if t < 1.5 then return 24.0, 0.0, false end
+    if t < 2.5 then return 23.8, 0.0, false end
+    return 23.7, 0.0, true
+  end})
+  check("the arm state changes mid-fall: the stretch starts over, not lost", lost == nil,
+    "lost at t=" .. tostring(lost))
+end
+
+do
   -- The confirmed loss that a load ends. Confirmed at 6.5 s on the 20 s decay (21.1 V to
   -- 20.6 V); the pack reads 20.6 V, so the 1 V return is not what ends it.
   local latch = mp.newLatch()
@@ -594,6 +636,39 @@ do
   end}, lib)
   local ended = lib.evaluate(20.6, 5.0, latch, 6, 40.0, 7.5, false)
   check("without it a load does not end a confirmed loss (this check can go red)", ended == true)
+end
+
+do
+  -- The armed window: at 1 s the settled step of the armed check above is confirmed at 2 s.
+  local libSource = readFile(LIB_PATH)
+  local stripped, n = plainReplace(libSource,
+    "main_power.CONFIRM_SECONDS_ARMED = 2.0", "main_power.CONFIRM_SECONDS_ARMED = 1.0")
+  check("the armed window could be located in main_power.lua", n == 1)
+  local lost = run({t1 = 30, samples = function(t)
+    if t < 0.5 then return 25.0, 5.0, true end
+    if t < 1.0 then return 25.0, 0.0, true end
+    if t < 2.0 then return 23.5, 0.0, true end
+    return 23.3, 0.0, true
+  end}, loadLib(stripped))
+  check("with a 1 s armed window the settled step is lost (this check can go red)", lost ~= nil,
+    "lost at t=" .. tostring(lost))
+end
+
+do
+  -- The arm-change restart: without it the mid-fall arm change is judged against the old baseline.
+  local libSource = readFile(LIB_PATH)
+  local stripped, n = plainReplace(libSource,
+    "if latch.fallLongWindow ~= longWindow then", "if false then")
+  check("the arm-change restart could be located in main_power.evaluate()", n == 1)
+  local lost = run({t1 = 20, samples = function(t)
+    if t < 0.5 then return 25.0, 2.0, false end
+    if t < 1.0 then return 24.4, 0.0, false end
+    if t < 1.5 then return 24.0, 0.0, false end
+    if t < 2.5 then return 23.8, 0.0, false end
+    return 23.7, 0.0, true
+  end}, loadLib(stripped))
+  check("without the restart the mid-fall arm change is lost (this check can go red)", lost ~= nil,
+    "lost at t=" .. tostring(lost))
 end
 
 do

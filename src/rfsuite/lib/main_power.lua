@@ -47,8 +47,10 @@ main_power.CELL_PACK_SEEN_VOLTS = 3.0
 -- It is confirmed as main power lost once the drop has reached FALL_CONFIRM_*, and a reading
 -- after the confirm window lands more than NOISE_VOLTS below the lowest reading of that
 -- window (#2855). The window is CONFIRM_SECONDS disarmed and CONFIRM_SECONDS_ARMED armed or
--- unknown, where a current sensor may lag the voltage. A sag that has settled by then, and a
--- one-step wobble of it, is not a fall.
+-- unknown, the longer one for a sag that takes more than a second to settle at a slower
+-- telemetry cadence. A sag that has settled by then, and a one-step wobble of it, is not a
+-- fall. If the arm state changes during a fall, the fall starts over: the window changes
+-- length, and its baseline would come from the other one.
 -- No new lowest reading for STALL_SECONDS ends a fall that is not confirmed yet: a
 -- discharging capacitor keeps going down, a load sag levels out. A confirmed loss ends when
 -- the voltage comes back RETURN_VOLTS above the lowest reading since, i.e. a pack is
@@ -88,6 +90,7 @@ function main_power.resetLatch(latch)
   latch.lowV = nil
   latch.lowT = nil
   latch.fallSince = nil
+  latch.fallLongWindow = nil
   latch.windowLowV = nil
   latch.unplugged = false
 end
@@ -117,6 +120,7 @@ local function startStretch(latch, voltage, now)
   latch.lowV = voltage
   latch.lowT = now
   latch.fallSince = nil
+  latch.fallLongWindow = nil
   latch.windowLowV = nil
 end
 
@@ -178,17 +182,27 @@ local function evaluateFall(voltage, current, now, armed, latch)
   end
 
   local drop = latch.anchorV - voltage
+  -- The window is the longer one armed or with the arm state unknown (#2855).
+  local longWindow = armed ~= false
   if latch.fallSince == nil then
     if drop >= fallNeeded(latch.anchorV, main_power.FALL_START_VOLTS, main_power.FALL_START_RATIO) then
       latch.fallSince = now
+      latch.fallLongWindow = longWindow
       latch.windowLowV = voltage
     end
     return
   end
 
+  -- The arm state changed during the fall, so the window changed length. Its baseline was
+  -- taken over the other window, so the fall starts over rather than be judged against it.
+  if latch.fallLongWindow ~= longWindow then
+    startStretch(latch, voltage, now)
+    return
+  end
+
   -- Inside the confirm window the lowest reading of it is what the fall is judged against.
   local confirmSeconds = main_power.CONFIRM_SECONDS
-  if armed ~= false then confirmSeconds = main_power.CONFIRM_SECONDS_ARMED end
+  if longWindow then confirmSeconds = main_power.CONFIRM_SECONDS_ARMED end
   if (now - latch.fallSince) < confirmSeconds then
     if voltage < latch.windowLowV then latch.windowLowV = voltage end
     return

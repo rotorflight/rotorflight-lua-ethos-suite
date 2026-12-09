@@ -56,9 +56,10 @@ Always available offline without an active flight controller connection. Read-on
     the ESC's capacitors discharge. A pack only drops under load and recovers without it.
     Disarmed this is enough on its own; armed it also needs a current sensor that has shown a
     load in this connection, so a spool-up on a model whose current always reads 0 is not
-    mistaken for a lost pack. The fall is confirmed only if it goes on for a second (two armed,
-    where a current sensor may lag the voltage), so a sag that settles and wobbles by one step
-    is not taken for an unplug. A load above 1 A ends a loss at once: a connected pack is the
+    mistaken for a lost pack. The fall is confirmed only if it goes on for a second (two armed or
+    with the arm state unknown, for a sag that settles more slowly), so a sag that settles and
+    wobbles by one step is not taken for an unplug. If the arm state changes during a fall, the
+    count starts over. A load above 1 A ends a loss at once: a connected pack is the
     only thing that supplies one.
 
   While the pack is falling away or gone, the *Low voltage alert* and the fuel callouts stay
