@@ -2791,7 +2791,7 @@
               "max_length": 7,
               "needs_translation": false,
               "reverse_text": false,
-              "translation": "Allgeme"
+              "translation": "Allgemein"
             },
             "ledcontrol": {
               "english": "LED Control",
@@ -8020,7 +8020,7 @@
           "max_length": 14,
           "needs_translation": false,
           "reverse_text": false,
-          "translation": "DEntwicklermodus"
+          "translation": "Entwicklermodus"
         },
         "developer_settings": {
           "english": "Settings",
@@ -8195,7 +8195,7 @@
           "max_length": 14,
           "needs_translation": false,
           "reverse_text": false,
-          "translation": "Sicherheitshin"
+          "translation": "Sicherheitsabfragen"
         },
         "pid_profile": {
           "english": "PID profile",
@@ -8230,49 +8230,49 @@
           "max_length": 21,
           "needs_translation": false,
           "reverse_text": false,
-          "translation": "Simulierte API-Versio"
+          "translation": "Simulierte API-Version"
         },
         "simulated_api_version_invalid": {
           "english": "Invalid",
           "max_length": 7,
           "needs_translation": false,
           "reverse_text": false,
-          "translation": "Ungülti"
+          "translation": "Ungültig"
         },
         "status_alerts": {
           "english": "FC status",
           "max_length": 9,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "FC status"
+          "translation": "FC-Status"
         },
         "status_blackbox": {
           "english": "Blackbox full",
           "max_length": 13,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Blackbox full"
+          "translation": "Blackbox voll"
         },
         "status_gps": {
           "english": "GPS not responding",
           "max_length": 18,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "GPS not responding"
+          "translation": "GPS antwortet nicht"
         },
         "status_gyro": {
           "english": "Gyro overflow",
           "max_length": 13,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Gyro overflow"
+          "translation": "Gyro-Überlauf"
         },
         "status_saturation": {
           "english": "Control limit",
           "max_length": 13,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Control limit"
+          "translation": "Regelgrenze"
         },
         "telemetry_lost": {
           "english": "Telemetry lost",
@@ -8286,7 +8286,7 @@
           "max_length": 16,
           "needs_translation": false,
           "reverse_text": false,
-          "translation": "Temperatureinhei"
+          "translation": "Temperatureinheit"
         },
         "timer_alert_interval": {
           "english": "Alert interval",
@@ -8384,7 +8384,7 @@
           "max_length": 7,
           "needs_translation": false,
           "reverse_text": false,
-          "translation": "Default"
+          "translation": "Standard"
         },
         "tx_battery_digital": {
           "english": "Digital",
@@ -8398,7 +8398,7 @@
           "max_length": 18,
           "needs_translation": false,
           "reverse_text": false,
-          "translation": "Tx Battery Options"
+          "translation": "Tx-Akku-Optionen"
         },
         "tx_battery_text": {
           "english": "Text",
@@ -8440,28 +8440,28 @@
           "max_length": 7,
           "needs_translation": false,
           "reverse_text": false,
-          "translation": "Allgeme"
+          "translation": "Allgemein"
         },
         "txt_reload_confirm": {
           "english": "Reload confirm",
           "max_length": 14,
           "needs_translation": false,
           "reverse_text": false,
-          "translation": "Neuladen best."
+          "translation": "Neuladen bestätigen"
         },
         "txt_save_confirm": {
           "english": "Save confirm",
           "max_length": 12,
           "needs_translation": false,
           "reverse_text": false,
-          "translation": "Speich."
+          "translation": "Speichern bestätigen"
         },
         "txt_show_battery_profile_connect": {
           "english": "Battery profile on connect",
           "max_length": 26,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Battery profile on connect"
+          "translation": "Akku-Profil beim Verbinden"
         },
         "txt_syncname": {
           "english": "Sync model name",
@@ -14370,14 +14370,14 @@
         "max_length": 14,
         "needs_translation": false,
         "reverse_text": false,
-        "translation": "Wählen Sie Battery"
+        "translation": "Akku-Profil wählen"
       },
       "title": {
         "english": "Battery Profile",
         "max_length": 15,
         "needs_translation": false,
         "reverse_text": false,
-        "translation": "Battery Profile"
+        "translation": "Akku-Profil"
       },
       "write_failed": {
         "english": "Battery profile could not be saved.",

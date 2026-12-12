@@ -1947,36 +1947,36 @@
         },
         "status_alerts": {
           "english": "FC status",
-          "translation": "FC status",
-          "needs_translation": true,
+          "translation": "FC-Status",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 9
         },
         "status_blackbox": {
           "english": "Blackbox full",
-          "translation": "Blackbox full",
-          "needs_translation": true,
+          "translation": "Blackbox voll",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 13
         },
         "status_gps": {
           "english": "GPS not responding",
-          "translation": "GPS not responding",
-          "needs_translation": true,
+          "translation": "GPS antwortet nicht",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 18
         },
         "status_gyro": {
           "english": "Gyro overflow",
-          "translation": "Gyro overflow",
-          "needs_translation": true,
+          "translation": "Gyro-Überlauf",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 13
         },
         "status_saturation": {
           "english": "Control limit",
-          "translation": "Control limit",
-          "needs_translation": true,
+          "translation": "Regelgrenze",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 13
         },
@@ -2255,7 +2255,7 @@
         },
         "developer_mode": {
           "english": "Developer mode",
-          "translation": "DEntwicklermodus",
+          "translation": "Entwicklermodus",
           "needs_translation": false,
           "reverse_text": false,
           "max_length": 14
@@ -2283,14 +2283,14 @@
         },
         "simulated_api_version": {
           "english": "Simulated API version",
-          "translation": "Simulierte API-Versio",
+          "translation": "Simulierte API-Version",
           "needs_translation": false,
           "reverse_text": false,
           "max_length": 21
         },
         "simulated_api_version_invalid": {
           "english": "Invalid",
-          "translation": "Ungülti",
+          "translation": "Ungültig",
           "needs_translation": false,
           "reverse_text": false,
           "max_length": 7
@@ -2768,14 +2768,14 @@
           "english": "Tx Battery Options",
           "max_length": 18,
           "needs_translation": false,
-          "translation": "Tx Battery Options",
+          "translation": "Tx-Akku-Optionen",
           "reverse_text": false
         },
         "tx_battery_default": {
           "english": "Default",
           "max_length": 7,
           "needs_translation": false,
-          "translation": "Default",
+          "translation": "Standard",
           "reverse_text": false
         },
         "tx_battery_text": {
@@ -2801,28 +2801,28 @@
         },
         "txt_general": {
           "english": "General",
-          "translation": "Allgeme",
+          "translation": "Allgemein",
           "needs_translation": false,
           "reverse_text": false,
           "max_length": 7
         },
         "panel_safety_prompts": {
           "english": "Safety Prompts",
-          "translation": "Sicherheitshin",
+          "translation": "Sicherheitsabfragen",
           "needs_translation": false,
           "reverse_text": false,
           "max_length": 14
         },
         "txt_save_confirm": {
           "english": "Save confirm",
-          "translation": "Speich.",
+          "translation": "Speichern bestätigen",
           "needs_translation": false,
           "reverse_text": false,
           "max_length": 12
         },
         "txt_reload_confirm": {
           "english": "Reload confirm",
-          "translation": "Neuladen best.",
+          "translation": "Neuladen bestätigen",
           "needs_translation": false,
           "reverse_text": false,
           "max_length": 14
@@ -2843,14 +2843,14 @@
         },
         "txt_show_battery_profile_connect": {
           "english": "Battery profile on connect",
-          "translation": "Battery profile on connect",
-          "needs_translation": true,
+          "translation": "Akku-Profil beim Verbinden",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 26
         },
         "temperature_unit": {
           "english": "Temperature Unit",
-          "translation": "Temperatureinhei",
+          "translation": "Temperatureinheit",
           "needs_translation": false,
           "reverse_text": false,
           "max_length": 16
@@ -6847,7 +6847,7 @@
             },
             "general": {
               "english": "General",
-              "translation": "Allgeme",
+              "translation": "Allgemein",
               "needs_translation": false,
               "reverse_text": false,
               "max_length": 7
@@ -14556,14 +14556,14 @@
       },
       "select_title": {
         "english": "Select Battery",
-        "translation": "Wählen Sie Battery",
+        "translation": "Akku-Profil wählen",
         "needs_translation": false,
         "reverse_text": false,
         "max_length": 14
       },
       "title": {
         "english": "Battery Profile",
-        "translation": "Battery Profile",
+        "translation": "Akku-Profil",
         "needs_translation": false,
         "reverse_text": false,
         "max_length": 15
