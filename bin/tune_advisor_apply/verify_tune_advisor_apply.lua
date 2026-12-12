@@ -134,6 +134,20 @@ tuneHistory.logChanges = function(_, axis, changes)
 end
 local changeLog = {}              -- what changes.csv holds: {axis, key, from, to} rows
 tuneHistory.readChanges = function() return changeLog end
+-- The page reads both files through lib/tune_history_reader.lua, a step per
+-- wakeup; here its first step hands over the fixtures above, grouped by
+-- setting as the real reader does.
+local realReader = assert(loadfile(ROOT .. "lib/tune_history_reader.lua"))()
+cache["lib/tune_history_reader.lua"] = {new = function(mcuId, history, changes)
+  local rows = changes and tuneHistory.readChanges(mcuId) or nil
+  return {
+    flights = history and tuneHistory.read(mcuId) or nil,
+    changes = rows,
+    byKey = rows and realReader.group(rows) or nil,
+    step = function() return true end,
+    close = function() end,
+  }
+end}
 
 -- The FC: each codec's simulator fixture, decoded
 local fc
@@ -530,6 +544,9 @@ do
   check("the failed commit is reported", lastMessage():find("tune_advisor.err_save", 1, true) ~= nil, lastMessage())
   check("the changes are recorded with their old values", #logged == 1 and logged[1].axis == 1
     and logged[1].changes[1].from == 120 and logged[1].changes[1].to == 96, #logged .. " recorded")
+  -- The record is read again over the next wakeup before the advice is shown
+  check("the advice waits for the record to be read again", saveEnabled == false)
+  wakeup()
   check("Save stays available: the advice is not marked as applied", saveEnabled == true)
 end
 

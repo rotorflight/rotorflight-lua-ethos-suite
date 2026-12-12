@@ -1,0 +1,7 @@
+{
+  "id": "tune-advisor-load",
+  "name": "Tune Advisor reads its history over several wakeups",
+  "step": "Check the Tune Advisor history read stays under the instruction limit",
+  "script": "bin/tune_advisor_load/verify_tune_advisor_load.lua",
+  "rationale": "Issue #2861: opening the Tune Advisor with saved flights stopped with\n\"Max instructions count reached ...tasks/background.lua:258\". The page read\nhistory.csv, changes.csv and its advice in one go, on the open press and\ninside the background task's tick when a session.update brought the\naircraft in after the page had opened (bus handlers run where the publish\nhappens). With five flights and a 16 KiB Apply record that was ~56000\ninstructions in one callback; Ethos aborts at 20000. The instruction-budget\njob does not see it: its harness answers every LOGS: open with nil.\n\nThis drives the real reader, history modules, bus and page on real files\nand counts VM instructions. It pins that the reader returns exactly what\nthe one-shot parse returned (flights with marks, foreign and missing files,\nCRLF, stray lines; the Apply record with legacy rows and the backup alone),\nthat the pilot's own value from one setting's rows is the one from the\nwhole record, that no step costs more than a quarter of the limit, that\nthe open press, the session.update that brings the aircraft and a\ntune_history.saved only start the read, that each wakeup stays under half\nthe limit until the advice is shown, and that leaving the page or Reload\npart way closes the open record."
+}

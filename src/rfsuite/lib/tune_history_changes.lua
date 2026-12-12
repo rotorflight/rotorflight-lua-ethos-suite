@@ -84,6 +84,22 @@ local function axisOf(name)
   return nil
 end
 
+-- One line of the record, with or without its terminator: the row's axis (1..3), setting, from,
+-- to, PID profile (nil when the row has none) and date, or nil for a line that is not a row.
+function changes.parseRow(line)
+  local date, axisName, key, from, to, pidProfile = line:gsub("[\r\n]+$", ""):match(ROW_PATTERN)
+  local axis = axisOf(axisName)
+  if not axis then return nil end
+  return axis, key, tonumber(from), tonumber(to), tonumber(pidProfile), date
+end
+
+-- The record opened for reading, or nil when there is none. An interrupted restart leaves only
+-- the backup.
+function changes.openRecord(mcuId)
+  local path = changesPath(mcuId)
+  return io.open(path, "rb") or io.open(backupPath(path), "rb")
+end
+
 -- Calls fn(date, axis, key, from, to, pidProfile) for every row that parses, oldest first,
 -- reading the file line by line rather than as one string. Returns the bytes read and the rows
 -- that parsed, or nil when the file cannot be opened or a read fails (a failed read is not
@@ -99,11 +115,10 @@ local function eachRow(path, fn)
       break
     end
     bytes = bytes + #line
-    local date, axisName, key, from, to, pidProfile = line:gsub("[\r\n]+$", ""):match(ROW_PATTERN)
-    local axis = axisOf(axisName)
+    local axis, key, from, to, pidProfile, date = changes.parseRow(line)
     if axis then
       rows = rows + 1
-      if fn then fn(date, axis, key, tonumber(from), tonumber(to), tonumber(pidProfile)) end
+      if fn then fn(date, axis, key, from, to, pidProfile) end
     end
   end
   pcall(function() file:close() end)
