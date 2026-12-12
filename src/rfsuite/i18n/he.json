@@ -12973,6 +12973,13 @@
           "reverse_text": false,
           "translation": "הטיסה לא נשמרה. ניסיון חוזר בנטרול הבא."
         },
+        "other_profile_fmt": {
+          "english": "Flown on PID %d, rates %d. Switch to them to save.",
+          "max_length": 50,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "Flown on PID %d, rates %d. Switch to them to save."
+        },
         "pitch": {
           "english": "Pitch",
           "max_length": 5,

@@ -12973,6 +12973,13 @@
           "reverse_text": false,
           "translation": "飞行记录未保存。下次解除锁定时重试。"
         },
+        "other_profile_fmt": {
+          "english": "Flown on PID %d, rates %d. Switch to them to save.",
+          "max_length": 50,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "Flown on PID %d, rates %d. Switch to them to save."
+        },
         "pitch": {
           "english": "Pitch",
           "max_length": 5,
