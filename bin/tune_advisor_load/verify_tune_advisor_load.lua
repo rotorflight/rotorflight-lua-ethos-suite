@@ -437,6 +437,7 @@ do
   freshBus()
   bus.publish("session.update", snapshot(MCU))
   local cost = openPage()
+  print(string.format("        open press: %d instructions", cost))
   check("the open press stays under " .. HANDLER_BUDGET .. " instructions", cost < HANDLER_BUDGET, cost)
   check("the page shows Loading... after the open press", shows(LOADING))
   local n, worst = wakeUntilLoaded()
@@ -453,6 +454,7 @@ do
   openPage()
   check("without an aircraft nothing is read", not shows(LOADING))
   local cost = measure(bus.publish, "session.update", snapshot(MCU))
+  print(string.format("        session.update with the aircraft: %d instructions", cost))
   check("the session.update that brings the aircraft stays under " .. HANDLER_BUDGET .. " instructions",
     cost < HANDLER_BUDGET, cost)
   check("the page shows Loading... after it", shows(LOADING))
@@ -461,6 +463,7 @@ do
   check("the advice is shown once read", shows(DATA))
 
   cost = measure(bus.publish, "tune_history.saved", MCU)
+  print(string.format("        tune_history.saved: %d instructions", cost))
   check("a flight saved while the page is open stays under " .. HANDLER_BUDGET .. " instructions",
     cost < HANDLER_BUDGET, cost)
   check("the page reads again after a save", shows(LOADING))
