@@ -11334,6 +11334,12 @@
           "needs_translation": false,
           "translation": "Last flight not saved. Retry at the next disarm."
         },
+        "other_profile_fmt": {
+          "english": "Flown on PID %d, rates %d. Switch to them to save.",
+          "max_length": 50,
+          "needs_translation": false,
+          "translation": "Flown on PID %d, rates %d. Switch to them to save."
+        },
         "pitch": {
           "english": "Pitch",
           "max_length": 5,

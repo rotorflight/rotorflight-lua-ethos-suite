@@ -7917,6 +7917,12 @@
           "translation": "Last flight not saved. Retry at the next disarm.",
           "needs_translation": false,
           "max_length": 48
+        },
+        "other_profile_fmt": {
+          "english": "Flown on PID %d, rates %d. Switch to them to save.",
+          "translation": "Flown on PID %d, rates %d. Switch to them to save.",
+          "needs_translation": false,
+          "max_length": 50
         }
       },
       "setup_wizard": {

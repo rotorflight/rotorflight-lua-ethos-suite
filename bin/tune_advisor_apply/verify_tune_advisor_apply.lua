@@ -1039,6 +1039,41 @@ do
   pump()
   check("same-aircraft profile change refreshes the P cap", saveEnabled == true)
 
+  -- Flown on one profile, landed on another: its advice is not for the active one
+  local function shown()
+    local out = {}
+    lcd.drawText = function(_, _, text) out[#out + 1] = tostring(text) end
+    paintFn()
+    lcd.drawText = function() end
+    return table.concat(out, "\n")
+  end
+  local OTHER, HINT = "tune_advisor.other_profile_fmt", "tune_advisor.apply_hint"
+  flightAxisFields[1] = {pidProfile = 2, rateProfile = 1}
+  openPage()
+  pump()
+  check("(control) the flown profile active: Save is on", saveEnabled == true
+    and shown():find(OTHER, 1, true) == nil and shown():find(HINT, 1, true) ~= nil)
+  session.pidProfile = 1
+  subs["session.update"](session)
+  pump()
+  check("another PID profile active: Save is off and the page names the one to switch to", saveEnabled == false
+    and shown():find(OTHER, 1, true) ~= nil and shown():find(HINT, 1, true) == nil, shown())
+  session.pidProfile, session.rateProfile = 2, 2
+  subs["session.update"](session)
+  pump()
+  check("another rate profile active: the same", saveEnabled == false and shown():find(OTHER, 1, true) ~= nil)
+  session.rateProfile = 1
+  subs["session.update"](session)
+  pump()
+  check("switched back: Save is on again", saveEnabled == true and shown():find(OTHER, 1, true) == nil)
+  -- The pilot's own P is the flown profile's, whatever profile is active
+  flightAxisFields[1] = {pidProfile = 1, rateProfile = 1}
+  openPage()
+  pump()
+  check("the P cap is the flown profile's: no P step to name a profile for", saveEnabled == false
+    and shown():find(OTHER, 1, true) == nil)
+  flightAxisFields[1] = nil
+
   session.pidProfile = 1
   flightRoll = nil
   changeLog = {}

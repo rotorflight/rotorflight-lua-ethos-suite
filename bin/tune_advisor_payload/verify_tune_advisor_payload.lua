@@ -209,5 +209,22 @@ do
   checkRefused("longer", got)
 end
 
+print("what the statistics were measured on (axis 3)")
+do
+  local f = tuneAdvisor.decodeFlown({3, 3 + 4 + 32, 0x2C, 0x01, 2, 4, 1, 80, 2})
+  check("it decodes", f ~= nil and f.seconds == 300 and f.pidProfile == 2 and f.rateProfile == 4
+    and f.settings[1].cyclic_polarity == 1 and f.settings[1].cyclic_ring == 80 and f.settings[2].iterm_relax_type == 2)
+  check("an axis reply, another version, another axis and an empty reply are not it", tuneAdvisor.decodeFlown(sim) == nil
+    and tuneAdvisor.decodeFlown({4, 3, 0, 0, 1, 1, 0, 0, 0}) == nil and tuneAdvisor.decodeFlown({3, 2, 0, 0, 1, 1, 0, 0, 0}) == nil
+    and tuneAdvisor.decodeFlown({}) == nil)
+  local data, reason
+  local msg = tuneAdvisor.buildFlownMessage(function(d) data = d end, function(r) reason = r end)
+  msg.processReply(msg, msg.simulatorResponse)
+  check("the simulator's answer decodes, with roll's flight time", data ~= nil
+    and data.seconds == tuneAdvisor.decode(copy(sim)).seconds and msg.payload[1] == 3)
+  msg.processReply(msg, sim)
+  check("another reply is an error, not an MSP error reply", type(reason) == "string", tostring(reason))
+end
+
 print(string.format("\n%d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)

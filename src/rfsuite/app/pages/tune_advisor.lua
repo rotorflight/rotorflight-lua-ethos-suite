@@ -53,7 +53,10 @@
 -- flown on (the same profiles, and P, F, B, Iterm Relax Cutoff, rates type
 -- and rates as the newest flight), changes only the advised fields, writes,
 -- commits to EEPROM and reads back to confirm. Anything unexpected stops it
--- before the write. The progress dialog names each stage. A rate change the
+-- before the write. A flight can be flown on one profile and landed on another
+-- (tasks/tune_history.lua): while other profiles are active than the newest flight's,
+-- there is nothing to apply and the page names the profiles to switch to.
+-- The progress dialog names each stage. A rate change the
 -- page can only give as a percentage (Betaflight, Raceflight, KISS rates)
 -- is not applied, and neither is the F change that goes with it: F alone
 -- would change the stick feel. The saved flights are kept: the next flight
@@ -94,6 +97,7 @@ local T = {
   unsupported = "@i18n(app.modules.tune_advisor.unsupported)@",
   reading = "@i18n(app.modules.tune_advisor.reading)@",
   notRead = "@i18n(app.modules.tune_advisor.not_read)@",
+  otherProfileFmt = "@i18n(app.modules.tune_advisor.other_profile_fmt)@",
   clearPrompt = "@i18n(app.modules.tune_advisor.clear_prompt)@",
   response = "@i18n(app.modules.tune_advisor.response)@",
   stops = "@i18n(app.modules.tune_advisor.stops)@",
@@ -761,12 +765,16 @@ local function open(opts)
     clearList(actions)
     clearList(whys)
     clearList(view.changes)
-    local pilotP = tuneHistory.pilotValue(changeLog, axis, "P", a.P, link.pidProfile)
+    -- The profiles the newest flight was flown on, when the radio knew them
+    local newest = flights[#flights].axes[axis]
+    local flownPid = newest and (newest.pidProfile or 0) > 0 and newest.pidProfile or link.pidProfile
+    local flownRate = newest and (newest.rateProfile or 0) > 0 and newest.rateProfile or link.rateProfile
+    local pilotP = tuneHistory.pilotValue(changeLog, axis, "P", a.P, flownPid)
     -- The pilot's own F and rates on this axis, followed back the same way (#2788)
     local own = {
-      F = tuneHistory.pilotValue(changeLog, axis, "F", a.F, link.pidProfile),
-      rcRate = tuneHistory.pilotValue(changeLog, axis, "rcRate", a.rcRate, link.pidProfile),
-      sRate = tuneHistory.pilotValue(changeLog, axis, "sRate", a.sRate, link.pidProfile),
+      F = tuneHistory.pilotValue(changeLog, axis, "F", a.F, flownPid),
+      rcRate = tuneHistory.pilotValue(changeLog, axis, "rcRate", a.rcRate, flownPid),
+      sRate = tuneHistory.pilotValue(changeLog, axis, "sRate", a.sRate, flownPid),
     }
     -- Roll under polar cyclic is advised on the Cyclic (pitch) rate bytes (#2639)
     local cyc = nil
@@ -789,7 +797,17 @@ local function open(opts)
       for i = 1, #actions do view.actions[i] = actions[i] end
       for i = 1, #whys do view.whys[i] = whys[i] end
       -- After the changes, so the compact Changes view never cuts it
-      if #view.changes > 0 then view.actions[#view.actions + 1] = T.applyHint end
+      if #view.changes > 0 then
+        local otherPid = link.pidProfile ~= nil and link.pidProfile ~= flownPid
+        local otherRate = link.rateProfile ~= nil and link.rateProfile ~= flownRate
+        if not IS_SIM and (otherPid or otherRate) then
+          -- Save writes to the active profiles: not the ones this advice is for
+          clearList(view.changes)
+          view.actions[#view.actions + 1] = string.format(T.otherProfileFmt, flownPid, flownRate or 0)
+        else
+          view.actions[#view.actions + 1] = T.applyHint
+        end
+      end
     end
     if flightNotRead() then table.insert(view.actions, 1, T.notRead) end
     changed()
@@ -841,19 +859,19 @@ local function open(opts)
 
   local function onSession(snapshot)
     if disposed then return end
-    local pidProfileChanged = false
+    local profileChanged = false
     if snapshot then
       link.connected = snapshot.connected == true
       link.armed = snapshot.isArmed == true
-      pidProfileChanged = link.pidProfile ~= snapshot.pidProfile
+      profileChanged = link.pidProfile ~= snapshot.pidProfile or link.rateProfile ~= snapshot.rateProfile
       link.pidProfile, link.rateProfile = snapshot.pidProfile, snapshot.rateProfile
       if snapshot.fcVersion ~= nil then fcVersion = snapshot.fcVersion end
     end
     -- A link loss keeps the aircraft: its saved flights do not need the link
     local nextMcuId = snapshot and snapshot.mcuId or nil
     if nextMcuId == nil or nextMcuId == mcuId then
-      -- The P cap depends on the active PID profile.
-      if pidProfileChanged then render() end
+      -- Whether the advice can be saved depends on the active profiles
+      if profileChanged then render() end
       probe()
       return
     end
