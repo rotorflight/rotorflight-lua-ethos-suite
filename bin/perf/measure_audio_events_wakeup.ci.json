@@ -1,0 +1,7 @@
+{
+  "id": "audio-events-wakeup-measurement",
+  "name": "Audio event wakeup heap and instruction measurements",
+  "step": "Measure audio-events wakeup cost",
+  "script": "bin/perf/measure_audio_events_wakeup.lua",
+  "rationale": "Issue #2610 measures retained parse/runtime heap and connected/disconnected steady-state wakeup instructions, plus ensureSettings() and rememberCurrent() costs. Paired heap samples use one Lua chunk name and the pre-load baseline; the quiet-path clock is fixed, so time-gated hold/repeat/speakingUntil paths are not covered. The in-memory prototype removes only eight redundant connection guards, verifies both falling-edge resets remain, and leaves production audio behavior unchanged."
+}
