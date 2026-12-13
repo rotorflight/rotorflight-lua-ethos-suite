@@ -165,6 +165,9 @@ do
     check("ActiveLook save/load round trip: " .. key, reloaded.activelook[key] == value)
   end
   onDisk = {activelook = {low_fuel_warning = true}}
+  -- The store reads the file once; another file needs a new store.
+  package.loaded["rfsuite.lib.settings_store"] = nil
+  store = requireModule("lib/settings_store.lua")
   local legacy = store.load().activelook
   check("legacy settings leave ESC status off", legacy.esc_status_warning == false)
   check("legacy settings fill ESC status defaults", legacy.esc_status_errors and legacy.esc_status_warnings

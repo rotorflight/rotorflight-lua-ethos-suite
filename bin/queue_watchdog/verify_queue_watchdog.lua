@@ -137,10 +137,10 @@ do
   check("the start comes before the queue, the beat after the scheduler ran",
     orderPin(wakeupBody, "\n  watchdog:start(now)\n", "\n  mspQueue:wakeup()\n")
       and orderPin(wakeupBody, "\n  scheduler:wakeup()\n", "\n  watchdog:beat()\n"))
-  check("taskInit and the revival register through the one path",
+  check("the first init, a model switch and the revival register through the one path",
     background:find("local function registerSubtasks()", 1, true) ~= nil
       and background:find("  registerSubtasks()", 1, true) ~= nil
-      and select(2, background:gsub("\n  registerSubtasks()", "")) == 2,
+      and select(2, background:gsub("\n  registerSubtasks()", "")) == 3,
     select(2, background:gsub("\n  registerSubtasks()", "")) .. " call sites")
   check("taskInit keeps its two bus subscriptions",
     select(2, background:gsub("bus%.subscribe%(", "")) == 2)

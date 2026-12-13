@@ -292,6 +292,7 @@ H.settings = {}
 local ini = assert(loadfile("lib/ini.lua"))()
 package.loaded["rfsuite.lib.ini"] = ini
 ini.load_ini_file = function() return H.settings end
+ini.open_reader = function() return {data = H.settings, done = true} end
 ini.save_ini_file = function() return true end
 
 function H.printModuleLoads(n)

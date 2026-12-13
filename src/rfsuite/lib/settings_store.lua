@@ -328,9 +328,59 @@ function settings_store.withDefaults(settings)
   return normalize(merged)
 end
 
+-- The settings as last read from the file, shared by every load(). Parsing and
+-- normalizing the file costs about 40% of the 20000 instructions Ethos allows
+-- one callback, more with every saved theme section, and a connect loads the
+-- settings several times: uncached, a model switch ended in "Max instructions
+-- count reached". Never handed out: load() returns a copy.
+local cached = nil
+local reader = nil   -- loadStep()'s half-read file
+local unreadable = false -- loadStep() found no file or a read error; load() retries
+local LINES_PER_STEP = 60
+
+local function dropReader()
+  if not reader then return end
+  ini.close_reader(reader)
+  reader = nil
+end
+
+-- The caller owns the result and may change it.
 function settings_store.load()
-  safeMkdir(SETTINGS_DIR)
-  return settings_store.withDefaults(ini.load_ini_file(SETTINGS_PATH) or {})
+  if not cached then
+    dropReader()
+    safeMkdir(SETTINGS_DIR)
+    local data, err = ini.load_ini_file(SETTINGS_PATH)
+    local settings = settings_store.withDefaults(data or {})
+    -- No file, or only part of it: good enough for now, not to be kept.
+    if not data or err then return settings end
+    cached = settings
+  end
+  return tableClone.nested(cached)
+end
+
+-- One slice of the file read that load() would otherwise do in one go. Returns
+-- true once load() is cheap, or when there is nothing it can read ahead. The background task calls it every tick, so the
+-- file is also read again, in slices, after a save.
+function settings_store.loadStep()
+  if cached or unreadable then return true end
+  if not reader then
+    safeMkdir(SETTINGS_DIR)
+    reader = ini.open_reader(SETTINGS_PATH)
+    unreadable = reader == nil
+    if unreadable then return true end
+  end
+  if not reader.done then
+    local _, err = ini.read_lines(reader, LINES_PER_STEP)
+    if err then
+      reader = nil
+      unreadable = true
+    end
+    return unreadable
+  end
+  local data = reader.data
+  reader = nil
+  cached = settings_store.withDefaults(data)
+  return true
 end
 
 -- Startup only needs this flag. Loading and normalizing every setting here can
@@ -376,6 +426,10 @@ end
 
 function settings_store.save(settings)
   safeMkdir(SETTINGS_DIR)
+  -- Read back rather than kept: the file turns "5" into 5.
+  cached = nil
+  unreadable = false
+  dropReader()
   return ini.save_ini_file(SETTINGS_PATH, settings_store.withDefaults(settings))
 end
 
