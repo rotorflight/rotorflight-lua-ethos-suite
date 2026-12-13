@@ -57,23 +57,46 @@ local function parseLine(data, section, line)
   return section
 end
 
-function ini.load_ini_file(fileName)
+-- An INI file read in slices, for a caller that must not spend a whole Ethos
+-- callback's instruction limit on it. nil when the file cannot be opened.
+function ini.open_reader(fileName)
   assert(type(fileName) == "string", 'Parameter "fileName" must be a string.')
 
   local file = io.open(fileName, "rb")
   if not file then return nil end
+  return {file = file, data = {}, section = nil, done = false}
+end
 
-  local data = {}
-  local section = nil
-
-  while true do
-    local line = file:read("L")
-    if not line then break end
-    section = parseLine(data, section, line)
+function ini.close_reader(reader)
+  if reader.file then
+    io.close(reader.file)
+    reader.file = nil
   end
+end
 
-  io.close(file)
-  return data
+-- Reads up to maxLines lines (all of them when nil) into reader.data. Returns
+-- true, with the file closed, once the end is reached.
+function ini.read_lines(reader, maxLines)
+  local file = reader.file
+  local count = 0
+  while not maxLines or count < maxLines do
+    local line = file:read("L")
+    if not line then
+      ini.close_reader(reader)
+      reader.done = true
+      return true
+    end
+    reader.section = parseLine(reader.data, reader.section, line)
+    count = count + 1
+  end
+  return false
+end
+
+function ini.load_ini_file(fileName)
+  local reader = ini.open_reader(fileName)
+  if not reader then return nil end
+  ini.read_lines(reader)
+  return reader.data
 end
 
 function ini.save_ini_file(fileName, data)

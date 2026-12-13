@@ -1868,6 +1868,21 @@ local function updateFuel(protocol)
   end
 end
 
+-- Set by onModelSwitch(), cleared by the wakeup that acts on it.
+local modelSwitched = false
+
+-- Ethos switched to another model while this module stayed loaded. The next
+-- wakeup takes the link as down for one tick, so everything known about the old
+-- aircraft goes through the normal disconnect even when the new model's link is
+-- already up by then.
+local function onModelSwitch()
+  modelSwitched = true
+  -- The name belongs to the model that was left: restoring it on that
+  -- disconnect would rename the model that is active now.
+  originalModelName = nil
+  tlm = system.getSource({category = CATEGORY_SYSTEM_EVENT, member = TELEMETRY_ACTIVE})
+end
+
 local function wakeup(mspQueue, protocol, transport, simSensors)
   local now = os.clock()
   local telemetryActive = tlm and tlm:state()
@@ -1879,6 +1894,11 @@ local function wakeup(mspQueue, protocol, transport, simSensors)
   -- comment calling out exactly this flapping.
   if isSim and simSensors then
     telemetryActive = simSensors.telemetryState()
+  end
+
+  if modelSwitched then
+    modelSwitched = false
+    telemetryActive = false
   end
 
   if protocol ~= session.mspTransport then
@@ -2017,6 +2037,7 @@ end
 
 return {
   wakeup = wakeup,
+  onModelSwitch = onModelSwitch,
   setTelemetrySensors = setTelemetrySensors,
   setBatteryProfile = setBatteryProfile,
   isHandshakeComplete = isHandshakeComplete,

@@ -425,6 +425,22 @@ or perform a second settings read during menu construction or close.
 diagnostic reads, and live logging enable/disable behavior. Cold first and second
 opens were also checked in the X20PRO ETHOS 26.2.0-RC1 simulator with ActiveLook off.
 
+### 10.2 A model switch runs the background task's `init` again
+
+Ethos calls the `init` of a registered task at boot and again on every model
+switch, in the same Lua state. Modules, bus subscriptions and caches are all
+still there, so `init` must do its one-time work once: `taskInit()` in
+`tasks/background.lua` runs `resumeAfterModelSwitch()` on later calls. Loading or
+subscribing again there leaks a full set of handlers per switch (see §4).
+
+The settings file is the other cost. Parsing and normalizing it takes about 40% of
+the 20000 instructions Ethos allows one callback, more with every saved theme
+section, and a connect asks for the settings several times. With a 250-line file a
+model switch or a boot ended in `Max instructions count reached`. Therefore
+`settings_store.load()` parses the file once and returns a copy, and the background
+task reads it in slices with `settings_store.loadStep()`, at boot and after a save.
+`bin/model_switch/verify_model_switch.lua` checks both.
+
 ## 11. The C stack is a second budget, and it has exactly one unbounded term
 
 The heap is the budget everyone watches. It is not the only one. Ethos runs
