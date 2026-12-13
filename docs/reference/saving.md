@@ -19,6 +19,10 @@ The dialog *Save failed* says which case it is.
 
 Restart FC is not offered while the model is armed.
 
+Once the flight controller has confirmed the EEPROM commit, the save counts as done. If the page then
+hits an error of its own, for example because the radio's script memory is full, no *Save failed* dialog
+is shown.
+
 ## A profile switch during a save
 
 The flight controller stores a PID or rate profile setting in whichever profile is active when the write

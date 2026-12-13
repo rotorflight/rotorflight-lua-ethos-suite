@@ -34,6 +34,7 @@ Greyed out until the flight controller answers. Read-only while the model is arm
 - Changing between a servo tail and a motor tail also sets Tail Torque Assist on every PID profile: gain 100 for a motor tail, 0 for a servo tail. The save confirmation says so. Tail Torque Assist only acts with the Electric or Direct governor.
 - On a variable pitch tail, the Tool button turns on mixer override for yaw, which holds the tail at centre. It is greyed out on a motor tail: a disarmed flight controller does not drive the tail motor from the mixer. While override is on, every field except Yaw Center Trim is locked, and the trim is sent to the flight controller half a second after you stop changing it, so you can watch the tail move. Save keeps the trim. Nothing is sent until you change the trim, and nothing is sent while the model is armed or the radio has not confirmed it is disarmed. Leaving the page without saving puts the old trim back, unless the model is armed then: the flight controller keeps the new trim until it restarts. Leaving the page also turns the override off.
 - Changes are written to the flight controller EEPROM upon Save.
+- An override switched on with the Tool button ends by itself 3 seconds after the radio stops renewing it, for example when the link is lost or Ethos stops Lua. The page then shows it as off; it is not switched on again by itself. This needs MSP API 12.10; older firmware holds the override until it is switched off or restarted.
 
 ## Related
 

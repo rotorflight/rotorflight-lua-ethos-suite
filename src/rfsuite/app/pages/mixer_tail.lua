@@ -18,6 +18,7 @@ local mixerConfig = requireModule("lib/msp_mixer_config.lua")
 local mixerInputFactory = requireModule("lib/msp_mixer_input.lua")
 local tailOutput = requireModule("lib/msp_tail_motor_output.lua")
 local mixerOverride = requireModule("lib/msp_mixer_override.lua")
+local overrideKeeper = requireModule("lib/override_keeper.lua")
 
 local PAGE_TITLE = "@i18n(app.modules.mixer.tail)@"
 local BTN_OK = "@i18n(app.btn_ok)@"
@@ -171,9 +172,17 @@ local function open(opts)
     bus.publish("msp.request", mixerConfig.buildWriteMessage(liveMixer, onTrimWritten, onTrimError))
   end
 
+  local keeper = overrideKeeper.new(function(timeoutMs, onWritten, onError, validUntil)
+    bus.publish("msp.request", mixerOverride.buildWriteMessage(OVERRIDE_YAW, 0, onWritten, onError, timeoutMs, validUntil))
+  end)
+
   local function setOverride(on)
-    bus.publish("msp.request", mixerOverride.buildWriteMessage(OVERRIDE_YAW,
-      on and 0 or mixerOverride.OVERRIDE_OFF))
+    if on then
+      keeper:start()
+    else
+      keeper:stop()
+      bus.publish("msp.request", mixerOverride.buildWriteMessage(OVERRIDE_YAW, mixerOverride.OVERRIDE_OFF))
+    end
     inOverride = on
   end
 
@@ -201,7 +210,10 @@ local function open(opts)
       liveTrim = savedTrim
       pendingTrim = nil
       -- Moving the pin restarts the FC, which drops the override.
-      if tail and tail.moved then inOverride = false end
+      if tail and tail.moved then
+        keeper:stop()
+        inOverride = false
+      end
     end,
     unloadPackageKeys = {
       "rfsuite.lib.msp_mixer_config",
@@ -321,6 +333,7 @@ local function open(opts)
       })
     end,
     onWakeup = function(rt)
+      if inOverride and not keeper:tick() then inOverride = false end
       refresh()
       -- Not while armed (or not known to be disarmed): the FC ignores the
       -- override then, but would take the trim.

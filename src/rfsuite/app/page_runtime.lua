@@ -530,19 +530,36 @@ end
 -- a radio hands back something without :close, closeMessageDialogs() skips it
 -- and the behaviour is exactly what it is today -- this cannot make the
 -- orphan case worse, only better where the handle is closable.
--- Every modal this page opened, not only the ones still up: nothing here can
--- tell whether Ethos already closed one when its button returned true, and a
--- second :close() on a closed handle is swallowed by the pcall below. The list
--- is bounded by the page, not by a timer -- the five call sites below are only
--- reached from a save, a reload, or a profile switch, and the table dies with
--- the runtime at dispose().
+-- A modal closed without a button stays in the list until dispose(); a second
+-- :close() on a closed handle is swallowed by the pcall below.
+--
+-- A dialog answered by one of its buttons leaves the list, and its button lets go of the
+-- action: Ethos keeps dialog callbacks past their dialog, so each save would otherwise hold
+-- one more handle and its closures for as long as the page stays open.
 function PageRuntime:openMessageDialog(args)
-  local handle = form.openDialog(args)
   local dialogs = self.messageDialogs
   if not dialogs then
     dialogs = {}
     self.messageDialogs = dialogs
   end
+  local handle
+  for _, button in ipairs(args.buttons or {}) do
+    local action = button.action
+    button.action = function()
+      if not action then return true end
+      local run = action
+      local result = run()
+      if result == true then
+        action = nil
+        for i = #dialogs, 1, -1 do
+          if dialogs[i] == handle then table.remove(dialogs, i) end
+        end
+        handle = nil
+      end
+      return result
+    end
+  end
+  handle = form.openDialog(args)
   dialogs[#dialogs + 1] = handle
   return handle
 end
@@ -831,12 +848,15 @@ function PageRuntime:performSave(focusFn)
 
   local self_ = self
 
+  local function closeSave()
+    if self_.disposed then return end
+    self_:setBusy(false)
+    self_:closeDialog(focusFn)
+  end
+
   local function finishSave()
     if self_.disposed then return end
-    self_:queueUiAction(function()
-      self_:setBusy(false)
-      self_:closeDialog(focusFn)
-    end)
+    self_:queueUiAction(closeSave)
   end
 
   -- Only consulted from the committed save path (never on failure -- matches
@@ -859,6 +879,22 @@ function PageRuntime:performSave(focusFn)
     return true
   end
 
+  -- Publishes the restart once; true when it is on its way.
+  local restartSent = false
+  local function restartIfRequested()
+    if restartSent then return true end
+    if not rebootRequested() then return false end
+    self_:log("performSave: publishing MSP_REBOOT")
+    bus.publish("msp.request", reboot.buildWriteMessage(function()
+      self_:log("performSave: MSP_REBOOT acked")
+    end, function(reason)
+      self_:log("performSave: MSP_REBOOT failed: " .. tostring(reason))
+    end))
+    restartSent = true
+    self_.pendingReboot = true
+    return true
+  end
+
   -- The committed half of the save, shared by the EEPROM and no-EEPROM paths:
   -- the write(s) succeeded, so snapshot the clean data and, if this page
   -- restarts the FC, publish MSP_REBOOT.
@@ -873,17 +909,37 @@ function PageRuntime:performSave(focusFn)
     self_:captureCleanData()
     self_:setDirty(false)
     if self_.onSaved then self_.onSaved(self_) end
-    if rebootRequested() then
-      self_.pendingReboot = true
-      self_:log("performSave: publishing MSP_REBOOT")
-      bus.publish("msp.request", reboot.buildWriteMessage(function()
-        self_:log("performSave: MSP_REBOOT acked")
-      end, function(reason)
-        self_:log("performSave: MSP_REBOOT failed: " .. tostring(reason))
-      end))
+    if restartIfRequested() then return end
+    closeSave()
+  end
+
+  -- The FC has acknowledged everything, so whatever goes wrong from here on is this script's own
+  -- problem, not a failed save. commitSave() therefore runs from the page's wakeup and not inside
+  -- the MSP queue's reply callback: an error there (out of memory, "Max instructions count
+  -- reached") reaches the message's errorHandler as "callback_error", and the pilot was told
+  -- "Save failed" about values that were stored.
+  --
+  -- pendingCommit holds it until it has run: dispose() runs it when the page closes first, because
+  -- the restart is owed either way. An error in the page's own work does not cancel the restart.
+  local function runCommit()
+    if not self_.pendingCommit then return end
+    self_.pendingCommit = nil
+    local ok, err = pcall(commitSave)
+    if ok then return end
+    print("[" .. (self_.logTag or "page") .. "] saved, but the page could not finish: " .. tostring(err))
+    local restartOk, restarting = pcall(restartIfRequested)
+    if restartOk and restarting then return end
+    finishSave()
+  end
+
+  local function onAllWritten()
+    self_.pendingCommit = runCommit
+    -- A page closed mid-save has no wakeup left to run it.
+    if self_.disposed then
+      runCommit()
       return
     end
-    finishSave()
+    self_:queueUiAction(runCommit)
   end
 
   -- Set once a source's write is acknowledged: from then on the FC may already run the new values.
@@ -959,10 +1015,19 @@ function PageRuntime:performSave(focusFn)
     attempt = attempt or 1
     if index > #self_.sources then
       if not self_.eepromWrite then
-        commitSave()
+        onAllWritten()
         return
       end
-      bus.publish("msp.request", eeprom.buildWriteMessage(commitSave, function(reason)
+      local stored = false
+      bus.publish("msp.request", eeprom.buildWriteMessage(function()
+        stored = true
+        onAllWritten()
+      end, function(reason)
+        -- The queue also comes here when the callback above raised
+        if stored then
+          onAllWritten()
+          return
+        end
         self_:log("performSave: EEPROM_WRITE failed: " .. tostring(reason))
         if self_.isArmed == true then
           self_.pendingSaveArmed = true
@@ -1428,6 +1493,10 @@ function PageRuntime:dispose()
   -- progress dialog below they are the ones nothing else would ever close.
   self:closeMessageDialogs()
   self:closeDialog()
+
+  -- A save the FC has acknowledged but the page has not finished: its restart is still owed, and
+  -- onSaved and the data it reads are still here.
+  if self.pendingCommit then self.pendingCommit() end
 
   if self.onDispose then
     self.onDispose(self)

@@ -25,6 +25,7 @@ Greyed out until the flight controller answers. Read-only while the model is arm
 
 - Changes are written to the flight controller EEPROM upon Save.
 - The Tool button is disabled until the page has loaded its values. In addition, confirming the override dialog before values are read is prevented as defence in depth.
+- An override switched on with the Tool button ends by itself 3 seconds after the radio stops renewing it, for example when the link is lost or Ethos stops Lua. The page then shows it as off; it is not switched on again by itself. This needs MSP API 12.10; older firmware holds the override until it is switched off or restarted.
 
 ## Related
 
