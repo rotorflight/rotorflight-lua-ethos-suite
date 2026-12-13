@@ -75,6 +75,7 @@ local closeKey = requireModule("app/close_key.lua")
 local header = requireModule("app/header.lua")
 local tuneAdvisor = requireModule("lib/msp_tune_advisor.lua")
 local tuneHistory = requireModule("lib/tune_history.lua")
+local historyReader = requireModule("lib/tune_history_reader.lua")
 local rateCurveScale = requireModule("lib/rate_curve_scale.lua")
 local progressDialog = requireModule("app/progress_dialog.lua")
 local pidTuning = requireModule("lib/msp_pid_tuning.lua")
@@ -96,6 +97,7 @@ local T = {
   noAircraft = "@i18n(app.modules.tune_advisor.no_aircraft)@",
   unsupported = "@i18n(app.modules.tune_advisor.unsupported)@",
   reading = "@i18n(app.modules.tune_advisor.reading)@",
+  loading = "@i18n(app.msg_loading)@",
   notRead = "@i18n(app.modules.tune_advisor.not_read)@",
   otherProfileFmt = "@i18n(app.modules.tune_advisor.other_profile_fmt)@",
   clearPrompt = "@i18n(app.modules.tune_advisor.clear_prompt)@",
@@ -673,6 +675,9 @@ local function clearList(list)
   for i = #list, 1, -1 do list[i] = nil end
 end
 
+-- A setting the Apply record holds no row for
+local NO_ROWS = {}
+
 local function open(opts)
   opts = opts or {}
   local disposed = false
@@ -685,8 +690,9 @@ local function open(opts)
   local capture = "idle"
   local toolEnabled = nil
   local mcuId = nil               -- the session's aircraft
-  local flights = nil             -- lib/tune_history.lua read(), nil until loaded
-  local changeLog = nil           -- lib/tune_history.lua readChanges(), loaded with flights
+  local flights = nil             -- the saved flights, nil until loaded
+  local changeLog = nil           -- the Apply record by setting (reader.byKey), loaded with flights
+  local loader = nil              -- lib/tune_history_reader.lua while it reads both
   local selected = 1              -- index into AXES
   local section = SECTION_CHANGES -- compact screens only
   local actions, whys = {}, {}
@@ -748,12 +754,20 @@ local function open(opts)
     changed()
   end
 
+  -- The pilot's own value of one setting on this axis (tune_history.pilotValue()),
+  -- following only that setting's rows of the Apply record, on the given PID profile
+  local function ownValue(axis, key, value, pidProfile)
+    local rows = changeLog and changeLog[axis .. "|" .. key] or NO_ROWS
+    return tuneHistory.pilotValue(rows, axis, key, value, pidProfile)
+  end
+
   local function render()
     if disposed then return end
     if unsupported then showOnly(T.unsupported) return end
     if not mcuId then showOnly(T.noAircraft) return end
     -- The advice would change in a few seconds: show none until it does
     if capture == "reading" then showOnly(T.reading) return end
+    if loader then showOnly(T.loading) return end
     if not flights then return end
     if #flights == 0 then showNoFlight() return end
 
@@ -769,12 +783,12 @@ local function open(opts)
     local newest = flights[#flights].axes[axis]
     local flownPid = newest and (newest.pidProfile or 0) > 0 and newest.pidProfile or link.pidProfile
     local flownRate = newest and (newest.rateProfile or 0) > 0 and newest.rateProfile or link.rateProfile
-    local pilotP = tuneHistory.pilotValue(changeLog, axis, "P", a.P, flownPid)
+    local pilotP = ownValue(axis, "P", a.P, flownPid)
     -- The pilot's own F and rates on this axis, followed back the same way (#2788)
     local own = {
-      F = tuneHistory.pilotValue(changeLog, axis, "F", a.F, flownPid),
-      rcRate = tuneHistory.pilotValue(changeLog, axis, "rcRate", a.rcRate, flownPid),
-      sRate = tuneHistory.pilotValue(changeLog, axis, "sRate", a.sRate, flownPid),
+      F = ownValue(axis, "F", a.F, flownPid),
+      rcRate = ownValue(axis, "rcRate", a.rcRate, flownPid),
+      sRate = ownValue(axis, "sRate", a.sRate, flownPid),
     }
     -- Roll under polar cyclic is advised on the Cyclic (pitch) rate bytes (#2639)
     local cyc = nil
@@ -813,10 +827,33 @@ local function open(opts)
     changed()
   end
 
-  local function load()
-    flights = mcuId and tuneHistory.read(mcuId) or nil
-    changeLog = mcuId and tuneHistory.readChanges(mcuId) or nil
-    for k in pairs(applied) do applied[k] = nil end
+  local function stopLoad()
+    if loader then loader:close() end
+    loader = nil
+  end
+
+  -- Starts reading the saved flights (unless withFlights is false: the Apply
+  -- record only) and the Apply record. Nothing is parsed here: the page's
+  -- wakeup steps the reader, a flight per wakeup, and renders once it is done.
+  -- load() runs from the open press and from bus handlers, which run inside
+  -- the background task's tick, and five flights parsed there in one go took
+  -- that tick past Ethos' 20000-instruction limit.
+  local function load(withFlights)
+    stopLoad()
+    if withFlights ~= false then
+      flights = nil
+      for k in pairs(applied) do applied[k] = nil end
+    end
+    changeLog = nil
+    if mcuId then loader = historyReader.new(mcuId, withFlights ~= false, true) end
+    render()
+  end
+
+  -- Wakeup side of load()
+  local function stepLoad()
+    if not loader or not loader:step() then return end
+    flights, changeLog = loader.flights or flights, loader.byKey
+    loader = nil
     render()
   end
 
@@ -1120,9 +1157,9 @@ local function open(opts)
       -- A row the FC did not keep costs nothing: pilotValue() stops at a row that
       -- does not end at the current value.
       recorded = tuneHistory.logChanges(mcuId, done.axis, done.changes, done.pidProfile) == true
-      changeLog = tuneHistory.readChanges(mcuId)
       if result == true then applied[done.axis] = true end
-      render()
+      -- The record is read again over the next wakeups, as on open
+      load(false)
     end
     local message = result
     if result == true then
@@ -1160,6 +1197,7 @@ local function open(opts)
   local function goBack()
     disposed = true
     unsubscribe()
+    stopLoad()
     closeApplyDialog()
     if opts.setWakeupHandler then opts.setWakeupHandler(nil) end
     if opts.setPaintHandler then opts.setPaintHandler(nil) end
@@ -1272,6 +1310,7 @@ local function open(opts)
     opts.setCleanupHandler(function()
       disposed = true
       unsubscribe()
+      stopLoad()
       closeApplyDialog()
       applying = nil
       flights = nil
@@ -1281,6 +1320,7 @@ local function open(opts)
   end
   if opts.setWakeupHandler then
     opts.setWakeupHandler(function()
+      stepLoad()
       updateApply()
       local canSave = canApply()
       if saveEnabled ~= canSave then

@@ -46,6 +46,7 @@
 --   simulatorResponse = {...},           -- reply bytes used in the Ethos simulator
 --   retryDelay = <seconds added to the 0.8s default>,
 --   maxRetries = <default 5>,
+--   validUntil = <os.clock() time after which it is not sent, or sent again: error "expired">,
 --   clearQueue = true,                    -- handled by tasks/background.lua before add()
 -- }
 
@@ -326,6 +327,12 @@ function Queue:processQueue()
   local retryDelay = DEFAULT_RETRY_DELAY + (msg.retryDelay or 0)
   local maxRetries = msg.maxRetries or DEFAULT_MAX_RETRIES
   local now = os.clock()
+
+  -- Not aborted while an answer may still be on its way: only a send is refused.
+  if msg.validUntil and now >= msg.validUntil
+    and (not self.lastSent or self.resendNow or (now - self.lastSent) >= retryDelay) then
+    return self:abortCurrent("expired")
+  end
 
   -- Held back by holdLateAnswers(). The hold stops the send only: the rest of
   -- this wakeup still reads the transport, which discards the late answer.

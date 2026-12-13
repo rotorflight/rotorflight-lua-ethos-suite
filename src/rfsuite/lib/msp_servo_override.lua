@@ -20,13 +20,14 @@ local msp_servo_override = {
   OVERRIDE_CENTER = OVERRIDE_CENTER,
 }
 
-local function writeValue(value)
+local function writeValue(value, timeoutMs)
   local payload = {}
   mspcodec.writeU16(payload, value or OVERRIDE_OFF)
+  if timeoutMs then mspcodec.writeU16(payload, timeoutMs) end
   return payload
 end
 
-function msp_servo_override.buildWriteMessage(index, value, onWritten, onError, timeoutMs)
+function msp_servo_override.buildWriteMessage(index, value, onWritten, onError, timeoutMs, validUntil)
   local payload = {tonumber(index) or 0}
   mspcodec.writeU16(payload, value or OVERRIDE_OFF)
   -- From API 12.10 a hold can carry a timeout (ms), and the FC drops it when it runs out.
@@ -39,19 +40,21 @@ function msp_servo_override.buildWriteMessage(index, value, onWritten, onError, 
       if onWritten then onWritten() end
     end,
     errorHandler = onError,
+    validUntil = validUntil,
     simulatorResponse = {},
   }
 end
 
-function msp_servo_override.buildWriteAllMessage(value, onWritten, onError)
+function msp_servo_override.buildWriteAllMessage(value, onWritten, onError, timeoutMs, validUntil)
   return {
     command = WRITE_ALL_COMMAND,
-    payload = writeValue(value),
+    payload = writeValue(value, timeoutMs),
     isWrite = true,
     processReply = function()
       if onWritten then onWritten() end
     end,
     errorHandler = onError,
+    validUntil = validUntil,
     simulatorResponse = {},
   }
 end

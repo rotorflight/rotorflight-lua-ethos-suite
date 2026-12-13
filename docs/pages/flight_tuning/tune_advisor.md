@@ -74,7 +74,7 @@ In the last two cases one real flight can be left out of the advice.
 *Configuration* → *Flight Tuning* → *Tune Advisor*
 
 Greyed out until the flight controller answers. The page works from the flights saved for the connected model,
-and updates when a flight is saved while it is open, about 10 seconds after you disarm; through a link loss it keeps showing them. While the radio reads the last flight after a disarm, it shows "Reading the last flight..." in
+and updates when a flight is saved while it is open, about 10 seconds after you disarm; through a link loss it keeps showing them. When the page opens, after a flight is saved and after *Save*, it reads the saved flights and the record of applied changes over a moment and shows "Loading..." in place of the advice until it is done. While the radio reads the last flight after a disarm, it shows "Reading the last flight..." in
 place of the advice, with *Save* and the erase button greyed out. With no flight saved yet, *Flight data* reads "No flight saved yet" and *Suggested changes* gives the reason: fly acro with real rotation, then disarm. A flight is saved only when the flight controller counted acro flight. If the flight controller holds a flight the radio could not read or save, *Suggested changes* says "Last flight not saved. Retry at the next disarm." instead of the reason. If the radio could not read or save the flight, the
 advice from the saved flights comes back with that line above it until you arm again. The page reads the
 firmware version the flight controller reports. Firmware older than 4.7.0 has no Tune Advisor: the page shows
