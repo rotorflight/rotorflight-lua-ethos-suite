@@ -19,6 +19,7 @@ local mixerConfig = requireModule("lib/msp_mixer_config.lua")
 local servoCenter = requireModule("lib/msp_servo_center.lua")
 local servoConfig = requireModule("lib/msp_servo_config.lua")
 local servoOverride = requireModule("lib/msp_servo_override.lua")
+local overrideKeeper = requireModule("lib/override_keeper.lua")
 local status = requireModule("lib/msp_status.lua")
 
 local PAGE_TITLE = "@i18n(app.modules.servos.bus)@"
@@ -95,12 +96,18 @@ local function unpackFlags(data)
   data.geometry = (flags == 2 or flags == 3) and 1 or 0
 end
 
-local function publishOverrideAll(value)
-  bus.publish("msp.request", servoOverride.buildWriteAllMessage(value))
+local function publishOverrideAll(value, timeoutMs, onWritten, onError)
+  bus.publish("msp.request", servoOverride.buildWriteAllMessage(value, onWritten, onError, timeoutMs))
 end
 
-local function publishOverride(index, value)
-  bus.publish("msp.request", servoOverride.buildWriteMessage(index, value))
+local function publishOverride(index, value, timeoutMs, onWritten, onError)
+  bus.publish("msp.request", servoOverride.buildWriteMessage(index, value, onWritten, onError, timeoutMs))
+end
+
+-- Keeps the override of every servo, switched on from the list. The editor opened from the list
+-- goes on ticking it.
+local function holdAll(timeoutMs, onWritten, onError)
+  publishOverrideAll(servoOverride.OVERRIDE_CENTER, timeoutMs, onWritten, onError)
 end
 
 local openList
@@ -109,6 +116,9 @@ local function openEditor(opts, listState, row)
   local inheritedOverride = listState.inOverride == true
   local inOverride = inheritedOverride
   local lastCenter = nil
+  local keeper = overrideKeeper.new(function(timeoutMs, onWritten, onError)
+    publishOverride(readIndex(row.uiIndex), servoOverride.OVERRIDE_CENTER, timeoutMs, onWritten, onError)
+  end)
   local lastChangeAt = 0
   local uiIndex = row.uiIndex
   local rwIndex = readIndex(uiIndex)
@@ -126,9 +136,11 @@ local function openEditor(opts, listState, row)
 
   local function disableOverride()
     if listState.inOverride then
+      listState.keeper:stop()
       publishOverrideAll(servoOverride.OVERRIDE_OFF)
       listState.inOverride = false
     else
+      keeper:stop()
       publishOverride(rwIndex, servoOverride.OVERRIDE_OFF)
     end
     inOverride = false
@@ -194,7 +206,7 @@ local function openEditor(opts, listState, row)
                 if focusFn then focusFn() end
                 return true
               end
-              publishOverride(rwIndex, servoOverride.OVERRIDE_CENTER)
+              keeper:start()
               inOverride = true
               inheritedOverride = false
               lastCenter = runtime.data.mid
@@ -217,6 +229,18 @@ local function openEditor(opts, listState, row)
       })
     end,
     onWakeup = function(rt)
+      if inOverride then
+        local shared = listState.inOverride
+        if not (shared and listState.keeper or keeper):tick() then
+          -- The FC dropped the override: the page must not go on as if it held.
+          inOverride = false
+          inheritedOverride = false
+          if shared then listState.inOverride = false end
+          for key, field in pairs(rt.fields) do
+            if key ~= "mid" then field:enable(rt.loaded) end
+          end
+        end
+      end
       if not inOverride or not rt.loaded or rt.activeDialog then return end
       local now = os.clock()
       local current = rt.data.mid
@@ -252,6 +276,7 @@ openList = function(opts, listState)
 
   local function leaveList()
     if listState.inOverride then
+      listState.keeper:stop()
       publishOverrideAll(servoOverride.OVERRIDE_OFF)
       listState.inOverride = false
       bus.publish("msp.request", eeprom.buildWriteMessage())
@@ -272,11 +297,12 @@ openList = function(opts, listState)
         buttons = {
           {label = BTN_OK, action = function()
             if listState.inOverride then
+              listState.keeper:stop()
               publishOverrideAll(servoOverride.OVERRIDE_OFF)
               listState.inOverride = false
               bus.publish("msp.request", eeprom.buildWriteMessage())
             else
-              publishOverrideAll(servoOverride.OVERRIDE_CENTER)
+              listState.keeper:start()
               listState.inOverride = true
             end
             if focusFn then focusFn() end
@@ -303,11 +329,16 @@ openList = function(opts, listState)
       return false
     end)
   end
-  if opts.setWakeupHandler then opts.setWakeupHandler(nil) end
+  if opts.setWakeupHandler then
+    opts.setWakeupHandler(function()
+      if listState.inOverride and not listState.keeper:tick() then listState.inOverride = false end
+    end)
+  end
   if opts.setPaintHandler then opts.setPaintHandler(nil) end
   if opts.setCleanupHandler then
     opts.setCleanupHandler(function()
       if listState.inOverride then
+        listState.keeper:stop()
         publishOverrideAll(servoOverride.OVERRIDE_OFF)
         listState.inOverride = false
       end
@@ -354,7 +385,7 @@ local function open(opts)
   local pendingMixer = nil
   local pendingError = nil
   local dialog = nil
-  local listState = {inOverride = false}
+  local listState = {inOverride = false, keeper = overrideKeeper.new(holdAll)}
 
   local function closeDialog(force)
     if not dialog then return end

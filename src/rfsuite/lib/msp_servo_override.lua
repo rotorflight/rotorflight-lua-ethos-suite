@@ -20,9 +20,10 @@ local msp_servo_override = {
   OVERRIDE_CENTER = OVERRIDE_CENTER,
 }
 
-local function writeValue(value)
+local function writeValue(value, timeoutMs)
   local payload = {}
   mspcodec.writeU16(payload, value or OVERRIDE_OFF)
+  if timeoutMs then mspcodec.writeU16(payload, timeoutMs) end
   return payload
 end
 
@@ -43,10 +44,10 @@ function msp_servo_override.buildWriteMessage(index, value, onWritten, onError, 
   }
 end
 
-function msp_servo_override.buildWriteAllMessage(value, onWritten, onError)
+function msp_servo_override.buildWriteAllMessage(value, onWritten, onError, timeoutMs)
   return {
     command = WRITE_ALL_COMMAND,
-    payload = writeValue(value),
+    payload = writeValue(value, timeoutMs),
     isWrite = true,
     processReply = function()
       if onWritten then onWritten() end

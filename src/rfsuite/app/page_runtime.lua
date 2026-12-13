@@ -530,19 +530,36 @@ end
 -- a radio hands back something without :close, closeMessageDialogs() skips it
 -- and the behaviour is exactly what it is today -- this cannot make the
 -- orphan case worse, only better where the handle is closable.
--- Every modal this page opened, not only the ones still up: nothing here can
--- tell whether Ethos already closed one when its button returned true, and a
--- second :close() on a closed handle is swallowed by the pcall below. The list
--- is bounded by the page, not by a timer -- the five call sites below are only
--- reached from a save, a reload, or a profile switch, and the table dies with
--- the runtime at dispose().
+-- A modal closed without a button stays in the list until dispose(); a second
+-- :close() on a closed handle is swallowed by the pcall below.
+--
+-- A dialog answered by one of its buttons leaves the list, and its button lets go of the
+-- action: Ethos keeps dialog callbacks past their dialog, so each save would otherwise hold
+-- one more handle and its closures for as long as the page stays open.
 function PageRuntime:openMessageDialog(args)
-  local handle = form.openDialog(args)
   local dialogs = self.messageDialogs
   if not dialogs then
     dialogs = {}
     self.messageDialogs = dialogs
   end
+  local handle
+  for _, button in ipairs(args.buttons or {}) do
+    local action = button.action
+    button.action = function()
+      if not action then return true end
+      local run = action
+      local result = run()
+      if result == true then
+        action = nil
+        for i = #dialogs, 1, -1 do
+          if dialogs[i] == handle then table.remove(dialogs, i) end
+        end
+        handle = nil
+      end
+      return result
+    end
+  end
+  handle = form.openDialog(args)
   dialogs[#dialogs + 1] = handle
   return handle
 end
@@ -831,12 +848,15 @@ function PageRuntime:performSave(focusFn)
 
   local self_ = self
 
+  local function closeSave()
+    if self_.disposed then return end
+    self_:setBusy(false)
+    self_:closeDialog(focusFn)
+  end
+
   local function finishSave()
     if self_.disposed then return end
-    self_:queueUiAction(function()
-      self_:setBusy(false)
-      self_:closeDialog(focusFn)
-    end)
+    self_:queueUiAction(closeSave)
   end
 
   -- Only consulted from the committed save path (never on failure -- matches
@@ -883,7 +903,28 @@ function PageRuntime:performSave(focusFn)
       end))
       return
     end
+    closeSave()
+  end
+
+  -- The FC has acknowledged everything, so whatever goes wrong from here on is this script's own
+  -- problem, not a failed save. commitSave() therefore runs from the page's wakeup and not inside
+  -- the MSP queue's reply callback: an error there (out of memory, "Max instructions count
+  -- reached") reaches the message's errorHandler as "callback_error", and the pilot was told
+  -- "Save failed" about values that were stored.
+  local function runCommit()
+    local ok, err = pcall(commitSave)
+    if ok then return end
+    print("[" .. (self_.logTag or "page") .. "] saved, but the page could not finish: " .. tostring(err))
     finishSave()
+  end
+
+  local function onAllWritten()
+    -- No wakeup is left to run it on a page closed mid-save, which still owes the restart.
+    if self_.disposed then
+      commitSave()
+      return
+    end
+    self_:queueUiAction(runCommit)
   end
 
   -- Set once a source's write is acknowledged: from then on the FC may already run the new values.
@@ -959,10 +1000,19 @@ function PageRuntime:performSave(focusFn)
     attempt = attempt or 1
     if index > #self_.sources then
       if not self_.eepromWrite then
-        commitSave()
+        onAllWritten()
         return
       end
-      bus.publish("msp.request", eeprom.buildWriteMessage(commitSave, function(reason)
+      local stored = false
+      bus.publish("msp.request", eeprom.buildWriteMessage(function()
+        stored = true
+        onAllWritten()
+      end, function(reason)
+        -- The queue also comes here when the callback above raised
+        if stored then
+          if not self_.disposed then self_:queueUiAction(runCommit) end
+          return
+        end
         self_:log("performSave: EEPROM_WRITE failed: " .. tostring(reason))
         if self_.isArmed == true then
           self_.pendingSaveArmed = true

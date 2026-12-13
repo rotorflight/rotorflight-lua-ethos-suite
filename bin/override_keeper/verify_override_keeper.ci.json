@@ -1,0 +1,7 @@
+{
+  "id": "override-keeper",
+  "name": "A servo or mixer override does not outlive the page that set it",
+  "step": "Check the override timeout, its refresh, and the loss of the link",
+  "script": "bin/override_keeper/verify_override_keeper.lua",
+  "rationale": "An override sent without a timeout holds until something switches it off. Ethos killed Lua for using too much RAM\nwhile a servo override was on, and the flight controller went on holding the servo.\n\nThe harness drives the real override_keeper.lua and msp_servo_override.lua against a fake flight controller that counts\nthe timeout down, and pins: the override stays on while the page ticks it; it lapses when the ticks stop; a lost link\nends it and it is not sent again by itself; and API 12.09 still gets one write without a timeout.\n\n--self-test sends the override without its timeout and requires the lapse check to go red."
+}

@@ -34,6 +34,7 @@ Greyed out until the flight controller answers. Read-only while the model is arm
 - The list shows only the PWM outputs. When a SBUS or FBUS port is configured, the bus channels are not listed here; they are on the Bus page.
 - The Tool button is disabled until the page has loaded the servo's values. In addition, confirming the override dialog before values are read is prevented as defence in depth.
 - The list behind the page has its own Tool button, which switches the override on for all servos at once. It exists only after the status and mixer read has answered; on a failed read the page shows the load error instead and no Tool button.
+- An override switched on with the Tool button ends by itself 3 seconds after the radio stops renewing it, for example when the link is lost or Ethos stops Lua. The page then shows it as off; it is not switched on again by itself. This needs MSP API 12.10; older firmware holds the override until it is switched off or restarted.
 
 ## Related
 

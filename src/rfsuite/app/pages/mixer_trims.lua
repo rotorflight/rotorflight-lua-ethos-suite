@@ -12,6 +12,7 @@ local header = requireModule("app/header.lua")
 local closeKey = requireModule("app/close_key.lua")
 local mixerConfig = requireModule("lib/msp_mixer_config.lua")
 local mixerOverride = requireModule("lib/msp_mixer_override.lua")
+local overrideKeeper = requireModule("lib/override_keeper.lua")
 
 local PAGE_TITLE = "@i18n(app.modules.mixer.trims)@"
 local MSG_LOADING = "@i18n(app.msg_loading)@"
@@ -34,15 +35,22 @@ local function digest(formData)
   }, "|")
 end
 
-local function queueOverride(value)
+local function queueOverride(value, timeoutMs, onWritten, onError)
   for i = 1, 4 do
-    bus.publish("msp.request", mixerOverride.buildWriteMessage(i, value))
+    local last = i == 4
+    bus.publish("msp.request", mixerOverride.buildWriteMessage(i, value,
+      last and onWritten or nil, last and onError or nil, timeoutMs))
   end
+end
+
+local function holdOverride(timeoutMs, onWritten, onError)
+  queueOverride(0, timeoutMs, onWritten, onError)
 end
 
 local function openEditor(opts, initialMode)
   local formData = {}
   local inOverride = false
+  local keeper = overrideKeeper.new(holdOverride)
   local lastLiveDigest = nil
   local lastChangeAt = 0
   local motorized = isMotorizedMode(initialMode)
@@ -93,6 +101,7 @@ local function openEditor(opts, initialMode)
         buttons = {
           {label = BTN_OK, action = function()
             if inOverride then
+              keeper:stop()
               queueOverride(mixerOverride.OVERRIDE_OFF)
               inOverride = false
             else
@@ -104,7 +113,7 @@ local function openEditor(opts, initialMode)
                 if focusFn then focusFn() end
                 return true
               end
-              queueOverride(0)
+              keeper:start()
               inOverride = true
               lastLiveDigest = digest(formData)
               lastChangeAt = os.clock()
@@ -123,6 +132,7 @@ local function openEditor(opts, initialMode)
       })
     end,
     onWakeup = function(rt)
+      if inOverride and not keeper:tick() then inOverride = false end
       if not inOverride or not rt.loaded or rt.activeDialog then return end
       local now = os.clock()
       local current = digest(formData)
@@ -135,6 +145,7 @@ local function openEditor(opts, initialMode)
     end,
     onDispose = function()
       if inOverride then
+        keeper:stop()
         queueOverride(mixerOverride.OVERRIDE_OFF)
         inOverride = false
       end

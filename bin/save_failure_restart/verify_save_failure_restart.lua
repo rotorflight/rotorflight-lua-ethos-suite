@@ -12,6 +12,8 @@
 -- It pins:
 --   1. a save whose source writes were acknowledged and whose EEPROM write failed shows the "may already
 --      be using the new values" text, with a Restart FC button, and pressing it publishes MSP_REBOOT;
+--   6. an error in the page after the EEPROM write was acknowledged is not reported as a failed save;
+--   7. a dialog answered by a button is let go of;
 --   2. a save whose first source write itself failed shows the plain "not saved" text, without the restart;
 --   3. a save with no source written (every source skipped) shows the plain text, without the restart;
 --   4. a save whose first source was written and whose second source write failed shows the running
@@ -83,7 +85,13 @@ package.loaded["rfsuite.lib.bus"] = {
     if msg.kind == "source" then
       if scenario.refuseKey == msg.key then msg.onError("refused") else msg.onWritten() end
     elseif msg.kind == "eeprom" then
-      if scenario.eepromRefused then msg.onError("refused") else msg.onWritten() end
+      if scenario.eepromRefused then
+        msg.onError("refused")
+      else
+        -- As tasks/msp/queue.lua _deliver(): an error in the callback is reported to onError.
+        local ok = pcall(msg.onWritten)
+        if not ok then msg.onError("callback_error") end
+      end
     elseif msg.kind == "reboot" then
       msg.onWritten()
     end
@@ -276,6 +284,30 @@ rt5e.armedUnconfirmed = false
 rt5e:restartAfterFailedSave()
 check("5e. restartAfterFailedSave() marks runtime busy and publishes MSP_REBOOT when disarmed",
   rt5e.busy == true and #published == 1 and published[1] == "reboot")
+
+-- 6. The FC acknowledged the EEPROM write, and the page's own work after it raised (out of memory,
+-- the instruction limit): the values are stored, so no "Save failed", and the page is usable again.
+scenario = {}
+dialogs, published = {}, {}
+local rt6, getWakeup6 = newRuntime({sourceFor("mixer", true)})
+rt6.onSaved = function() error("not enough memory") end
+rt6:performSave(function() end)
+for _ = 1, 5 do getWakeup6()() end
+check("6a. an error after the acknowledged EEPROM write shows no failure", lastDialog() == nil,
+  "message=" .. tostring(lastDialog() and lastDialog().message))
+check("6b. ... and the page is not left busy", rt6.busy == false and rt6.activeDialog == nil)
+
+-- 7. An answered dialog is let go of, so saves on a page that stays open do not add up.
+local rt7 = newRuntime({sourceFor("mixer", true)})
+local ran = 0
+for _ = 1, 3 do
+  local args = {buttons = {{label = "OK", action = function() ran = ran + 1; return true end}}}
+  rt7:openMessageDialog(args)
+  args.buttons[1].action()
+  args.buttons[1].action()
+end
+check("7a. each answered dialog ran its action once", ran == 3, "ran=" .. ran)
+check("7b. ... and none is kept", #rt7.messageDialogs == 0, "kept=" .. #rt7.messageDialogs)
 
 if SELF_TEST then
   if failures > 0 then
