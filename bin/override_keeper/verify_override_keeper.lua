@@ -53,7 +53,9 @@ local overrideKeeper = assert(load(source, "@override_keeper.lua", "t"))()
 -- The FC: an override with a timeout lapses, one without holds.
 local linkUp, fcUntil, sent = true, nil, 0
 local function fcHolds() return fcUntil ~= nil and now < fcUntil end
-local function send(timeoutMs, onWritten, onError)
+local lastValidUntil
+local function send(timeoutMs, onWritten, onError, validUntil)
+  lastValidUntil = validUntil
   sent = sent + 1
   local message = servoOverride.buildWriteMessage(0, servoOverride.OVERRIDE_CENTER, onWritten, onError, timeoutMs)
   if not linkUp then return end
@@ -111,6 +113,51 @@ check("5. API 12.09 gets a single write without a timeout",
 check("6. the all-servos write appends the timeout",
   #servoOverride.buildWriteAllMessage(0, nil, nil, 3000).payload == 4
   and #servoOverride.buildWriteAllMessage(0).payload == 2)
+
+-- 7. Switched on before the API version was read: it gets its timeout once the version is known.
+session = {}
+keeper = overrideKeeper.new(send)
+sent = 0
+keeper:start()
+check("7a. without a version a single write without a timeout", run(keeper, 3) and sent == 1 and fcUntil == math.huge, sent)
+session = {apiVersionMinor = 10}
+check("7b. ... which becomes a timed one when the version is known", run(keeper, 5) and fcUntil < math.huge and fcHolds())
+
+-- 8. A renewal stuck in the MSP queue is not sent once the page has taken the override for lost.
+keeper = overrideKeeper.new(send)
+keeper:start()
+local startedAt = now
+linkUp = false
+local lostAt
+while keeper:tick() do now = now + 0.05 end
+lostAt = now
+check("8a. the renewal is valid no longer than the page holds the override",
+  lastValidUntil <= lostAt + 0.001 and lastValidUntil > startedAt, lastValidUntil)
+
+package.loaded["rfsuite.lib.debug_log"] = {msp = function() end, print = function() end,
+  mspEnabled = function() return false end, enabled = function() return false end}
+_G.system = {getVersion = function() return {simulation = false} end}
+local Queue = assert(loadfile(SUITE .. "tasks/msp/queue.lua"))()
+local sends = 0
+local common = setmetatable({
+  mspSendRequest = function() sends = sends + 1; return true end,
+  mspRxBreakInfo = function() return 0, 0, 0, 0, 0 end,
+  mspRxInProgress = function() return false end,
+  mspPollReply = function() return nil end,
+}, {__index = function() return function() return 0 end end})
+local queue = Queue.new(common)
+local reason
+local message = servoOverride.buildWriteMessage(0, 0, nil, function(why) reason = why end, 3000, now + 2)
+queue:add(message)
+local limit = now + 2
+local sendsAtLimit
+for _ = 1, 100 do
+  queue:processQueue()
+  now = now + 0.05
+  if now < limit then sendsAtLimit = sends end
+end
+check("8b. the queue sends it again while it is valid", sendsAtLimit and sendsAtLimit > 1, sendsAtLimit)
+check("8c. ... and not after", sends == sendsAtLimit and reason == "expired", tostring(sends) .. " " .. tostring(reason))
 
 if SELF_TEST then
   if failures > 0 then print("OK  self-test: an override without a timeout goes red") os.exit(0) end

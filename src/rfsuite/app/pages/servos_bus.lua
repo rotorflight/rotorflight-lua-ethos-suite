@@ -96,18 +96,18 @@ local function unpackFlags(data)
   data.geometry = (flags == 2 or flags == 3) and 1 or 0
 end
 
-local function publishOverrideAll(value, timeoutMs, onWritten, onError)
-  bus.publish("msp.request", servoOverride.buildWriteAllMessage(value, onWritten, onError, timeoutMs))
+local function publishOverrideAll(value, timeoutMs, onWritten, onError, validUntil)
+  bus.publish("msp.request", servoOverride.buildWriteAllMessage(value, onWritten, onError, timeoutMs, validUntil))
 end
 
-local function publishOverride(index, value, timeoutMs, onWritten, onError)
-  bus.publish("msp.request", servoOverride.buildWriteMessage(index, value, onWritten, onError, timeoutMs))
+local function publishOverride(index, value, timeoutMs, onWritten, onError, validUntil)
+  bus.publish("msp.request", servoOverride.buildWriteMessage(index, value, onWritten, onError, timeoutMs, validUntil))
 end
 
 -- Keeps the override of every servo, switched on from the list. The editor opened from the list
 -- goes on ticking it.
-local function holdAll(timeoutMs, onWritten, onError)
-  publishOverrideAll(servoOverride.OVERRIDE_CENTER, timeoutMs, onWritten, onError)
+local function holdAll(timeoutMs, onWritten, onError, validUntil)
+  publishOverrideAll(servoOverride.OVERRIDE_CENTER, timeoutMs, onWritten, onError, validUntil)
 end
 
 local openList
@@ -116,8 +116,8 @@ local function openEditor(opts, listState, row)
   local inheritedOverride = listState.inOverride == true
   local inOverride = inheritedOverride
   local lastCenter = nil
-  local keeper = overrideKeeper.new(function(timeoutMs, onWritten, onError)
-    publishOverride(readIndex(row.uiIndex), servoOverride.OVERRIDE_CENTER, timeoutMs, onWritten, onError)
+  local keeper = overrideKeeper.new(function(timeoutMs, onWritten, onError, validUntil)
+    publishOverride(readIndex(row.uiIndex), servoOverride.OVERRIDE_CENTER, timeoutMs, onWritten, onError, validUntil)
   end)
   local lastChangeAt = 0
   local uiIndex = row.uiIndex

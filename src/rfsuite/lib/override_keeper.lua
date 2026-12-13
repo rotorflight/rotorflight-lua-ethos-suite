@@ -7,9 +7,11 @@
 -- is re-sent every second while the page keeps it. Older firmware has no timeout, and gets the
 -- one persistent write it always got.
 --
--- The caller supplies send(timeoutMs, onWritten, onError), which publishes the override with
--- timeoutMs (nil: persistent) and passes the callbacks on to the last message it sends. Switching
--- the override off stays with the caller, next to stop().
+-- The caller supplies send(timeoutMs, onWritten, onError, validUntil), which publishes the override
+-- with timeoutMs (nil: persistent) and passes the callbacks on to the last message it sends. Each
+-- message carries validUntil: without it the MSP queue could still send one, and switch the
+-- override on again, after the page took it for lost. Switching the override off stays with the
+-- caller, next to stop().
 
 if package.loaded["rfsuite.lib.override_keeper"] then
   return package.loaded["rfsuite.lib.override_keeper"]
@@ -25,7 +27,8 @@ M.REFRESH_S = 1.0
 local TIMEOUT_S = M.TIMEOUT_MS / 1000
 local TIMED_API_MINOR = 10
 
--- "session.update" is retained by the bus and replayed to a new subscriber.
+-- nil while the version is not known. "session.update" is retained by the bus and replayed to a
+-- new subscriber.
 local function apiMinor()
   local minor = nil
   local function read(session)
@@ -33,18 +36,15 @@ local function apiMinor()
   end
   bus.subscribe("session.update", read)
   bus.unsubscribe("session.update", read)
-  return minor or 0
+  return minor
 end
 
 function M.new(send)
   local self = {}
-  local active, timed, waiting = false, false, false
-  local sentAt, answeredAt = 0, 0
-
-  local function onWritten()
-    waiting = false
-    answeredAt = os.clock()
-  end
+  local active, timed, waiting, known = false, false, false, false
+  -- heldFrom is when the last acknowledged override was sent. The FC accepted it no earlier, so
+  -- its timeout never ends before the one counted here.
+  local sentAt, heldFrom = 0, 0
 
   local function onError()
     waiting = false
@@ -53,14 +53,23 @@ function M.new(send)
   local function refresh(now)
     sentAt = now
     waiting = timed
-    send(timed and M.TIMEOUT_MS or nil, onWritten, onError)
+    send(timed and M.TIMEOUT_MS or nil, function()
+      waiting = false
+      if now > heldFrom then heldFrom = now end
+    end, onError, timed and heldFrom + TIMEOUT_S or nil)
+  end
+
+  local function readVersion()
+    local minor = apiMinor()
+    known = minor ~= nil
+    timed = known and minor >= TIMED_API_MINOR
   end
 
   function self:start()
-    timed = apiMinor() >= TIMED_API_MINOR
+    readVersion()
     active = true
     local now = os.clock()
-    answeredAt = now
+    heldFrom = now
     refresh(now)
   end
 
@@ -71,9 +80,19 @@ function M.new(send)
   -- Call from wakeup. Returns false once, when the FC has not answered for the whole timeout: it
   -- has dropped the override, and re-sending it would move the servos unasked.
   function self:tick()
-    if not active or not timed then return true end
+    if not active or (known and not timed) then return true end
     local now = os.clock()
-    if now - answeredAt >= TIMEOUT_S then
+    if not known then
+      -- Started before the version was read: that override has no timeout, so give it one.
+      if now - sentAt < M.REFRESH_S then return true end
+      sentAt = now
+      readVersion()
+      if not timed then return true end
+      heldFrom = now
+      refresh(now)
+      return true
+    end
+    if now - heldFrom >= TIMEOUT_S then
       active = false
       return false
     end

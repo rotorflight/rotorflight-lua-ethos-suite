@@ -172,8 +172,8 @@ local function open(opts)
     bus.publish("msp.request", mixerConfig.buildWriteMessage(liveMixer, onTrimWritten, onTrimError))
   end
 
-  local keeper = overrideKeeper.new(function(timeoutMs, onWritten, onError)
-    bus.publish("msp.request", mixerOverride.buildWriteMessage(OVERRIDE_YAW, 0, onWritten, onError, timeoutMs))
+  local keeper = overrideKeeper.new(function(timeoutMs, onWritten, onError, validUntil)
+    bus.publish("msp.request", mixerOverride.buildWriteMessage(OVERRIDE_YAW, 0, onWritten, onError, timeoutMs, validUntil))
   end)
 
   local function setOverride(on)

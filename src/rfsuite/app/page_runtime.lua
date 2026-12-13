@@ -879,6 +879,22 @@ function PageRuntime:performSave(focusFn)
     return true
   end
 
+  -- Publishes the restart once; true when it is on its way.
+  local restartSent = false
+  local function restartIfRequested()
+    if restartSent then return true end
+    if not rebootRequested() then return false end
+    self_:log("performSave: publishing MSP_REBOOT")
+    bus.publish("msp.request", reboot.buildWriteMessage(function()
+      self_:log("performSave: MSP_REBOOT acked")
+    end, function(reason)
+      self_:log("performSave: MSP_REBOOT failed: " .. tostring(reason))
+    end))
+    restartSent = true
+    self_.pendingReboot = true
+    return true
+  end
+
   -- The committed half of the save, shared by the EEPROM and no-EEPROM paths:
   -- the write(s) succeeded, so snapshot the clean data and, if this page
   -- restarts the FC, publish MSP_REBOOT.
@@ -893,16 +909,7 @@ function PageRuntime:performSave(focusFn)
     self_:captureCleanData()
     self_:setDirty(false)
     if self_.onSaved then self_.onSaved(self_) end
-    if rebootRequested() then
-      self_.pendingReboot = true
-      self_:log("performSave: publishing MSP_REBOOT")
-      bus.publish("msp.request", reboot.buildWriteMessage(function()
-        self_:log("performSave: MSP_REBOOT acked")
-      end, function(reason)
-        self_:log("performSave: MSP_REBOOT failed: " .. tostring(reason))
-      end))
-      return
-    end
+    if restartIfRequested() then return end
     closeSave()
   end
 
@@ -911,17 +918,25 @@ function PageRuntime:performSave(focusFn)
   -- the MSP queue's reply callback: an error there (out of memory, "Max instructions count
   -- reached") reaches the message's errorHandler as "callback_error", and the pilot was told
   -- "Save failed" about values that were stored.
+  --
+  -- pendingCommit holds it until it has run: dispose() runs it when the page closes first, because
+  -- the restart is owed either way. An error in the page's own work does not cancel the restart.
   local function runCommit()
+    if not self_.pendingCommit then return end
+    self_.pendingCommit = nil
     local ok, err = pcall(commitSave)
     if ok then return end
     print("[" .. (self_.logTag or "page") .. "] saved, but the page could not finish: " .. tostring(err))
+    local restartOk, restarting = pcall(restartIfRequested)
+    if restartOk and restarting then return end
     finishSave()
   end
 
   local function onAllWritten()
-    -- No wakeup is left to run it on a page closed mid-save, which still owes the restart.
+    self_.pendingCommit = runCommit
+    -- A page closed mid-save has no wakeup left to run it.
     if self_.disposed then
-      commitSave()
+      runCommit()
       return
     end
     self_:queueUiAction(runCommit)
@@ -1010,7 +1025,7 @@ function PageRuntime:performSave(focusFn)
       end, function(reason)
         -- The queue also comes here when the callback above raised
         if stored then
-          if not self_.disposed then self_:queueUiAction(runCommit) end
+          onAllWritten()
           return
         end
         self_:log("performSave: EEPROM_WRITE failed: " .. tostring(reason))
@@ -1478,6 +1493,10 @@ function PageRuntime:dispose()
   -- progress dialog below they are the ones nothing else would ever close.
   self:closeMessageDialogs()
   self:closeDialog()
+
+  -- A save the FC has acknowledged but the page has not finished: its restart is still owed, and
+  -- onSaved and the data it reads are still here.
+  if self.pendingCommit then self.pendingCommit() end
 
   if self.onDispose then
     self.onDispose(self)

@@ -75,16 +75,16 @@ local function digest(formData)
   return table.concat(parts, "|")
 end
 
-local function queueOverride(value, timeoutMs, onWritten, onError)
+local function queueOverride(value, timeoutMs, onWritten, onError, validUntil)
   for i = 1, 4 do
     local last = i == 4
     bus.publish("msp.request", mixerOverride.buildWriteMessage(i, value,
-      last and onWritten or nil, last and onError or nil, timeoutMs))
+      last and onWritten or nil, last and onError or nil, timeoutMs, validUntil))
   end
 end
 
-local function holdOverride(timeoutMs, onWritten, onError)
-  queueOverride(mixerOverride.OVERRIDE_PASSTHROUGH, timeoutMs, onWritten, onError)
+local function holdOverride(timeoutMs, onWritten, onError, validUntil)
+  queueOverride(mixerOverride.OVERRIDE_PASSTHROUGH, timeoutMs, onWritten, onError, validUntil)
 end
 
 local function open(opts)

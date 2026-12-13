@@ -309,6 +309,32 @@ end
 check("7a. each answered dialog ran its action once", ran == 3, "ran=" .. ran)
 check("7b. ... and none is kept", #rt7.messageDialogs == 0, "kept=" .. #rt7.messageDialogs)
 
+-- 8. A page that restarts the FC after a save owes that restart whatever else happens.
+local function rebootCount()
+  local count = 0
+  for _, kind in ipairs(published) do if kind == "reboot" then count = count + 1 end end
+  return count
+end
+scenario = {}
+dialogs, published = {}, {}
+local rt8a, getWakeup8a = newRuntime({sourceFor("mixer", true)})
+rt8a.rebootAfterSave = true
+rt8a.onSaved = function() error("not enough memory") end
+rt8a:performSave(function() end)
+for _ = 1, 5 do getWakeup8a()() end
+check("8a. an error in the page's own work still restarts the FC, once", rebootCount() == 1, rebootCount())
+
+published = {}
+local rt8b = newRuntime({sourceFor("mixer", true)})
+rt8b.rebootAfterSave = true
+local savedWith
+rt8b.onSaved = function(rt) savedWith = rt.data.mixer.value end
+rt8b:performSave(function() end)
+rt8b:dispose()
+check("8b. a page closed between the acknowledgement and its next wakeup still restarts the FC",
+  rebootCount() == 1, rebootCount())
+check("8c. ... and its onSaved ran with the saved data", savedWith == 1, savedWith)
+
 if SELF_TEST then
   if failures > 0 then
     print("ok    mutant red: a written save is not marked as running (" .. failures .. " failed checks)")
