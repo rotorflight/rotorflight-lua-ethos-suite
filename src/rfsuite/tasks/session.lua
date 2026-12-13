@@ -1899,6 +1899,17 @@ local function wakeup(mspQueue, protocol, transport, simSensors)
   if modelSwitched then
     modelSwitched = false
     telemetryActive = false
+    -- A flight still open belongs to the aircraft that was left. End it as a
+    -- disarm would, while that aircraft's identity is known: the disconnect
+    -- below would otherwise hold both for the next link to resume, and that
+    -- link is another aircraft.
+    if flightTimer.inProgress(now) then
+      session.connected = true
+      session.isArmed = false
+      updateFlightTimer(now)
+    end
+    session.armedUnconfirmed = false
+    publish()
   end
 
   if protocol ~= session.mspTransport then

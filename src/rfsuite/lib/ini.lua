@@ -75,14 +75,16 @@ function ini.close_reader(reader)
 end
 
 -- Reads up to maxLines lines (all of them when nil) into reader.data. Returns
--- true, with the file closed, once the end is reached.
+-- true, with the file closed, once the end is reached. A read error closes the
+-- file too and returns nil and the error.
 function ini.read_lines(reader, maxLines)
   local file = reader.file
   local count = 0
   while not maxLines or count < maxLines do
-    local line = file:read("L")
+    local line, err = file:read("L")
     if not line then
       ini.close_reader(reader)
+      if err then return nil, err end
       reader.done = true
       return true
     end
@@ -92,11 +94,12 @@ function ini.read_lines(reader, maxLines)
   return false
 end
 
+-- On a read error: what was read up to there, and the error.
 function ini.load_ini_file(fileName)
   local reader = ini.open_reader(fileName)
   if not reader then return nil end
-  ini.read_lines(reader)
-  return reader.data
+  local _, err = ini.read_lines(reader)
+  return reader.data, err
 end
 
 function ini.save_ini_file(fileName, data)
