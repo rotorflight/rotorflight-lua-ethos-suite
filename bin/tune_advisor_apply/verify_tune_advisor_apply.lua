@@ -134,6 +134,26 @@ tuneHistory.logChanges = function(_, axis, changes)
 end
 local changeLog = {}              -- what changes.csv holds: {axis, key, from, to} rows
 tuneHistory.readChanges = function() return changeLog end
+-- The page reads both files through lib/tune_history_reader.lua, a step per
+-- wakeup; the fixtures above are handed over when the last step is taken,
+-- grouped by setting as the real reader does. readerSteps is how many steps a
+-- read takes: 1 by default, more where a test needs the read to stay open.
+local readerSteps = 1
+local realReader = assert(loadfile(ROOT .. "lib/tune_history_reader.lua"))()
+cache["lib/tune_history_reader.lua"] = {new = function(mcuId, history, changes)
+  local rows = changes and tuneHistory.readChanges(mcuId) or nil
+  local left = readerSteps
+  return {
+    flights = history and tuneHistory.read(mcuId) or nil,
+    changes = rows,
+    byKey = rows and realReader.group(rows) or nil,
+    step = function()
+      left = left - 1
+      return left <= 0
+    end,
+    close = function() end,
+  }
+end}
 
 -- The FC: each codec's simulator fixture, decoded
 local fc
@@ -524,13 +544,41 @@ do
   openPage()
   pump()
   logged = {}
+  readerSteps = 3                 -- the record takes three wakeups to read again
   local sent = applyNow(function(m) if m.command == EEPROM then return "error" end end)
+  readerSteps = 1
   check("every write went out and the commit was asked", has(sent, 202) and has(sent, 204) and has(sent, EEPROM),
     table.concat(sent, ","))
   check("the failed commit is reported", lastMessage():find("tune_advisor.err_save", 1, true) ~= nil, lastMessage())
   check("the changes are recorded with their old values", #logged == 1 and logged[1].axis == 1
     and logged[1].changes[1].from == 120 and logged[1].changes[1].to == 96, #logged .. " recorded")
-  check("Save stays available: the advice is not marked as applied", saveEnabled == true)
+  -- The record is read again over the next wakeups. The advice is cleared
+  -- while it is read, so Save stays off until the last step.
+  check("the advice waits for the record to be read again", saveEnabled == false)
+  wakeup()
+  check("Save stays off while the record is read", saveEnabled == false)
+  wakeup()
+  check("Save stays off until the last step", saveEnabled == false)
+  wakeup()
+  check("Save comes back once the record is read: the advice is not marked as applied", saveEnabled == true)
+end
+
+-- The same window after a flight is saved while the page is open
+print("Save waits while the flights are read again after a save")
+do
+  resetFc()
+  openPage()
+  pump()
+  check("Save is enabled before the save", saveEnabled == true)
+  readerSteps = 3
+  subs["tune_history.saved"](session.mcuId)
+  readerSteps = 1
+  wakeup()                        -- the header's Save follows at the wakeup
+  check("Save is off while the flights are read again", saveEnabled == false)
+  wakeup()
+  check("Save is still off before the last step", saveEnabled == false)
+  wakeup()
+  check("Save comes back once the flights are read", saveEnabled == true)
 end
 
 print("A commit refused while armed still records the changes (issue #2837)")

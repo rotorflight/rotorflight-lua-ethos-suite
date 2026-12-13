@@ -87,7 +87,10 @@ do
   HEADER = table.concat(names, ",")
 end
 
-local tuneHistory = {MAX_FLIGHTS = MAX_FLIGHTS, AXIS_COUNT = AXIS_COUNT, TUNE_KEYS = TUNE_KEYS}
+-- FIELDS, HEADER, MARK and AXIS_NAMES are for lib/tune_history_reader.lua,
+-- which parses the file this module writes.
+local tuneHistory = {MAX_FLIGHTS = MAX_FLIGHTS, AXIS_COUNT = AXIS_COUNT, TUNE_KEYS = TUNE_KEYS,
+  FIELDS = FIELDS, HEADER = HEADER, MARK = MARK, AXIS_NAMES = AXIS_NAMES}
 
 -- Apply-record handling is only used by the Tune Advisor page. Keep its
 -- implementation out of the boot-resident flight-history module; the page
@@ -254,42 +257,13 @@ end
 -- contains}, contains being the {date, seconds} of a saved flight this one's
 -- reading also holds (a mark line, see the top of this file), else nil.
 -- A missing or foreign file reads as no flights.
+-- All in one call: five flights cost about 12500 VM instructions. The page
+-- reads through lib/tune_history_reader.lua a flight per wakeup instead, and
+-- the parser lives there, out of this boot-resident module.
 function tuneHistory.read(mcuId)
-  local flights = {}
-  local text = ini.load_file_as_string(tuneHistory.path(mcuId))
-  if not text then return flights end
-  local lines = splitLines(text)
-  if lines[1] ~= HEADER then return flights end
-
-  local current, lastWasRow = nil, false
-  for i = 2, #lines do
-    local cols = {}
-    for v in (lines[i] .. ","):gmatch("([^,]*),") do cols[#cols + 1] = v end
-    local axis = nil
-    for n = 1, AXIS_COUNT do
-      if AXIS_NAMES[n] == cols[3] then axis = n end
-    end
-    local isRow = axis ~= nil and #cols == #FIELDS + 3
-    if not isRow and lastWasRow then
-      -- A mark belongs to the flight whose row is just before it
-      local markDate, markSeconds = markOf(lines[i])
-      if markDate then current.contains = {date = markDate, seconds = markSeconds} end
-    end
-    lastWasRow = isRow
-    if isRow then
-      if not current or current.date ~= cols[1] or current.axes[axis] then
-        current = {date = cols[1], seconds = tonumber(cols[2]) or 0, axes = {}}
-        flights[#flights + 1] = current
-      end
-      local a = newAxis()
-      for n, f in ipairs(FIELDS) do
-        local v = tonumber(cols[n + 3]) or 0
-        if f.band then a[f.band][f.index][f[2]] = v else a[f[2]] = v end
-      end
-      current.axes[axis] = a
-    end
-  end
-  return flights
+  local reader = requireModule("lib/tune_history_reader.lua").new(mcuId, true, false)
+  while not reader:step() do end
+  return reader.flights
 end
 
 -- Flights are combined only on the same tune and the same PID and rate profile, and only when
