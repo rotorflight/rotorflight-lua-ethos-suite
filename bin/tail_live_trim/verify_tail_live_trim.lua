@@ -88,6 +88,12 @@ stubs["lib/msp_mixer_config.lua"] = {
     return { kind = "config", trim = mixer.tail_center_trim, onWritten = onWritten, onError = onError }
   end,
 }
+-- Sends the override once; bin/override_keeper covers the timeout and the refresh.
+stubs["lib/override_keeper.lua"] = {
+  new = function(send)
+    return {start = function() send() end, stop = function() end, tick = function() return true end}
+  end,
+}
 stubs["lib/msp_mixer_override.lua"] = {
   OVERRIDE_OFF = 0,
   buildWriteMessage = function(yaw, mode) return { kind = "override", yaw = yaw, mode = mode } end,

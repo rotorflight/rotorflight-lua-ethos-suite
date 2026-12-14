@@ -11535,6 +11535,48 @@
           "reverse_text": false,
           "translation": "Odchylka"
         },
+        "srv_out_bus": {
+          "english": "Bus",
+          "max_length": 3,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Bus"
+        },
+        "srv_out_missing": {
+          "english": "Fewer PWM outputs than servos: choose Bus to go on.",
+          "max_length": 51,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Méně PWM výstupů než serv: pro pokračování zvolte Bus."
+        },
+        "srv_out_pwm": {
+          "english": "PWM",
+          "max_length": 3,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "PWM"
+        },
+        "srv_out_row": {
+          "english": "Servos on",
+          "max_length": 9,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Servata na"
+        },
+        "srv_out_text": {
+          "english": "Bus servo output (FBUS or SBUS) is on. Bus: the servos on the bus channels. PWM: the servos on the servo ports. Bus needs those channels on source Mixer, the default for channels 1 to 8; the wizard does not check it.",
+          "max_length": 216,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Výstup serv přes bus (FBUS nebo SBUS) je zapnutý. Bus: servata na kanálech sběrnice. PWM: servata na PWM výstupech. Bus vyžaduje, aby tyto kanály měly zdroj Mixer, což je výchozí pro kanály 1 až 8; průvodce to nekontroluje."
+        },
+        "srv_out_title": {
+          "english": "Servo outputs",
+          "max_length": 13,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Výstupy serv"
+        },
         "srv_reverse": {
           "english": "Reverse",
           "max_length": 7,

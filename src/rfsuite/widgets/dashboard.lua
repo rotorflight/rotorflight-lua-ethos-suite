@@ -1453,6 +1453,12 @@ end
 -- tap or by rotary plus Enter. Exit or Return, a tap outside the panel, or a
 -- swipe up (as for the info panel) closes it without a change. Nothing else in
 -- the dashboard runs under it.
+--
+-- A key press arrives as KEY_*_FIRST on press and KEY_*_BREAK on release, and
+-- the picker acts on the BREAK. It must not call system.killEvents() on the
+-- FIRST: Ethos then drops the rest of that press, so the BREAK never comes and
+-- Enter, Exit and Return do nothing (#2852). Returning true is what keeps the
+-- keys from the dashboard and the home screen.
 local function batteryPickerEvent(widget, category, value, x, y)
   local picker = widget.batteryPicker
   if category == EVT_TOUCH then
@@ -1494,7 +1500,6 @@ local function batteryPickerEvent(widget, category, value, x, y)
     elseif value == KEY_EXIT_BREAK or value == KEY_RTN_BREAK then
       closeBatteryPicker(widget)
     end
-    system.killEvents(value)
     return true
   end
 

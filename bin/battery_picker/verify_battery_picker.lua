@@ -89,6 +89,21 @@ EVT_KEY, EVT_TOUCH = 10, 11
 TOUCH_START, TOUCH_MOVE, TOUCH_END = 20, 21, 22
 KEY_PAGE_LONG, KEY_ENTER_BREAK, KEY_EXIT_BREAK, KEY_RTN_BREAK, KEY_DOWN_BREAK = 30, 31, 32, 33, 34
 ROTARY_LEFT, KEY_ROTARY_RIGHT = 40, 41
+KEY_ENTER_FIRST, KEY_EXIT_FIRST, KEY_RTN_FIRST = 50, 51, 52
+
+-- A press of Enter, Exit or Return reaches a widget as KEY_*_FIRST, then
+-- KEY_*_BREAK on release. system.killEvents() on the FIRST drops the rest of
+-- that press, so its BREAK never arrives -- the radio behaviour #2852 hit: the
+-- picker killed every key it saw, Enter's FIRST included, and Enter never
+-- chose a pack on an X18RS.
+local BREAK_OF_FIRST = {
+  [KEY_ENTER_FIRST] = KEY_ENTER_BREAK,
+  [KEY_EXIT_FIRST] = KEY_EXIT_BREAK,
+  [KEY_RTN_FIRST] = KEY_RTN_BREAK,
+}
+local FIRST_OF_BREAK = {}
+for first, brk in pairs(BREAK_OF_FIRST) do FIRST_OF_BREAK[brk] = first end
+local killedKeys = {}
 
 -- Every string the stub lcd is asked to draw in the current paint.
 local drawn = {}
@@ -115,7 +130,7 @@ lcd = setmetatable({
 os.stat = function() return nil end
 system = {
   registerWidget = function(w) _G.__widget = w end,
-  killEvents = function() end,
+  killEvents = function(value) killedKeys[value] = true end,
   openPage = function() end,
   getMemoryUsage = function() return {mainStackAvailable = 4096} end,
   getVersion = function() return {simulation = false} end,
@@ -320,7 +335,17 @@ state.batteryConfig = {profiles = {
 state.batteryProfile = 3 -- 0-based: the pack the FC reports as active is index 3
 descriptor.wakeup(state)
 
-local function key(value) descriptor.event(state, EVT_KEY, value) end
+-- Enter, Exit and Return are pressed the way the radio sends them: FIRST, then
+-- BREAK unless the FIRST was killed. Other keys are a single event.
+local function key(value)
+  local first = FIRST_OF_BREAK[value]
+  if first then
+    killedKeys[first] = nil
+    descriptor.event(state, EVT_KEY, first)
+    if killedKeys[first] then return end
+  end
+  descriptor.event(state, EVT_KEY, value)
+end
 local function touch(value, x, y) return descriptor.event(state, EVT_TOUCH, value, x, y) end
 
 -- Page long press shows the toolbar with tile 1 selected; two rotary steps

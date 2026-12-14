@@ -86,6 +86,12 @@ local session = {
   -- true while the flight pack is gone and the receiver runs on backup power (#2358).
   -- Evaluated in updateMainPower(); the audio alert and the dashboard both read it.
   mainPowerLost = false,
+  -- true while the pack voltage falls the way an unplugged pack does, before that is
+  -- confirmed as mainPowerLost (#2840). The audio task holds back the battery warnings.
+  mainPowerFalling = false,
+  -- The voltage the pack has to read above to count as back after a loss (#2855): the
+  -- per-cell line once that test applies in this connection, 1.0 V otherwise.
+  mainPowerBackAbove = mainPower.THRESHOLD_VOLTS,
   mcuId = nil,
   craftName = nil,
   clockSynced = false,
@@ -426,6 +432,8 @@ local function flush()
     apiVersionMinor = session.apiVersionMinor,
     apiVersionSupported = session.apiVersionSupported,
     mainPowerLost = session.mainPowerLost,
+    mainPowerFalling = session.mainPowerFalling,
+    mainPowerBackAbove = session.mainPowerBackAbove,
     mcuId = session.mcuId,
     craftName = session.craftName,
     batteryConfig = copyBatteryConfig(session.batteryConfig),
@@ -1091,7 +1099,9 @@ local function setConnected(value, mspQueue, protocol)
     session.tempMcu = nil
     session.becVoltage = nil
     session.mainPowerLost = false
-    mainPowerLatch.packSeen = false
+    session.mainPowerFalling = false
+    session.mainPowerBackAbove = mainPower.THRESHOLD_VOLTS
+    mainPower.resetLatch(mainPowerLatch)
     session.smartfuelMode = nil
     session.smartfuelVoltageFallPerSecond = nil
     session.smartfuelChargeDropPerSecond = nil
@@ -1146,11 +1156,27 @@ local function setConnected(value, mspQueue, protocol)
   publish()
 end
 
--- Main power lost (#2358): evaluated on every voltage change, so the latch sees each
--- reading (the latch itself is declared with the requires, above setConnected()).
-local function updateMainPower()
-  session.mainPowerLost = mainPower.evaluate(
-    tonumber(session.voltage), tonumber(session.becVoltage), mainPowerLatch)
+-- Main power lost (#2358): evaluated on every telemetry tick, after the voltage, current
+-- and BEC readings of that tick, so the latch sees each reading (the latch itself is
+-- declared with the requires, above setConnected()). Every tick and not only on a voltage
+-- change since #2840: the unplug pattern is about time as well as voltage, and a reading
+-- that stops changing is what ends a fall that is only a sag.
+local function updateMainPower(now)
+  local config = session.batteryConfig
+  local armed = session.isArmed
+  if armed ~= true and armed ~= false then armed = nil end
+  local cellCount = tonumber(config and config.cellCount)
+  local lost, falling = mainPower.evaluate(
+    tonumber(session.voltage), tonumber(session.becVoltage), mainPowerLatch,
+    cellCount, tonumber(session.current), now, armed)
+  local backAbove = mainPower.backAboveVolts(mainPowerLatch, cellCount)
+  if lost ~= session.mainPowerLost or falling ~= session.mainPowerFalling
+    or backAbove ~= session.mainPowerBackAbove then
+    session.mainPowerLost = lost
+    session.mainPowerFalling = falling
+    session.mainPowerBackAbove = backAbove
+    publish()
+  end
 end
 
 local function updateVoltage(protocol)
@@ -1158,7 +1184,6 @@ local function updateVoltage(protocol)
   local value = telemetrySensors.getValue(protocol, "voltage")
   if value ~= session.voltage then
     session.voltage = value
-    updateMainPower()
     publish()
   end
 end
@@ -1467,7 +1492,6 @@ local function updateBecVoltage(protocol)
   local value = telemetrySensors.getValue(protocol, "bec_voltage")
   if value ~= session.becVoltage then
     session.becVoltage = value
-    updateMainPower()
     publish()
   end
 end
@@ -1844,6 +1868,21 @@ local function updateFuel(protocol)
   end
 end
 
+-- Set by onModelSwitch(), cleared by the wakeup that acts on it.
+local modelSwitched = false
+
+-- Ethos switched to another model while this module stayed loaded. The next
+-- wakeup takes the link as down for one tick, so everything known about the old
+-- aircraft goes through the normal disconnect even when the new model's link is
+-- already up by then.
+local function onModelSwitch()
+  modelSwitched = true
+  -- The name belongs to the model that was left: restoring it on that
+  -- disconnect would rename the model that is active now.
+  originalModelName = nil
+  tlm = system.getSource({category = CATEGORY_SYSTEM_EVENT, member = TELEMETRY_ACTIVE})
+end
+
 local function wakeup(mspQueue, protocol, transport, simSensors)
   local now = os.clock()
   local telemetryActive = tlm and tlm:state()
@@ -1855,6 +1894,22 @@ local function wakeup(mspQueue, protocol, transport, simSensors)
   -- comment calling out exactly this flapping.
   if isSim and simSensors then
     telemetryActive = simSensors.telemetryState()
+  end
+
+  if modelSwitched then
+    modelSwitched = false
+    telemetryActive = false
+    -- A flight still open belongs to the aircraft that was left. End it as a
+    -- disarm would, while that aircraft's identity is known: the disconnect
+    -- below would otherwise hold both for the next link to resume, and that
+    -- link is another aircraft.
+    if flightTimer.inProgress(now) then
+      session.connected = true
+      session.isArmed = false
+      updateFlightTimer(now)
+    end
+    session.armedUnconfirmed = false
+    publish()
   end
 
   if protocol ~= session.mspTransport then
@@ -1919,6 +1974,7 @@ local function wakeup(mspQueue, protocol, transport, simSensors)
       updateEscStatus(sensorProtocol)
       updateMcuTemp(sensorProtocol)
       updateBecVoltage(sensorProtocol)
+      updateMainPower(now)
       updateFuel(sensorProtocol)
     end
 
@@ -1992,6 +2048,7 @@ end
 
 return {
   wakeup = wakeup,
+  onModelSwitch = onModelSwitch,
   setTelemetrySensors = setTelemetrySensors,
   setBatteryProfile = setBatteryProfile,
   isHandshakeComplete = isHandshakeComplete,

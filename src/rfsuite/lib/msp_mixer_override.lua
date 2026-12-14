@@ -27,7 +27,7 @@ function msp_mixer_override.encode(index, value, timeoutMs)
   return payload
 end
 
-function msp_mixer_override.buildWriteMessage(index, value, onWritten, onError, timeoutMs)
+function msp_mixer_override.buildWriteMessage(index, value, onWritten, onError, timeoutMs, validUntil)
   return {
     command = WRITE_COMMAND,
     payload = msp_mixer_override.encode(index, value, timeoutMs),
@@ -36,6 +36,7 @@ function msp_mixer_override.buildWriteMessage(index, value, onWritten, onError, 
       if onWritten then onWritten() end
     end,
     errorHandler = onError,
+    validUntil = validUntil,
     simulatorResponse = {},
   }
 end

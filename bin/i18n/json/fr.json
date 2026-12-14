@@ -11850,6 +11850,48 @@
           "max_length": 186,
           "reverse_text": false
         },
+                "srv_out_title": {
+          "english": "Servo outputs",
+          "translation": "Sorties servo",
+          "needs_translation": false,
+          "max_length": 13,
+          "reverse_text": false
+        },
+        "srv_out_text": {
+          "english": "Bus servo output (FBUS or SBUS) is on. Bus: the servos on the bus channels. PWM: the servos on the servo ports. Bus needs those channels on source Mixer, the default for channels 1 to 8; the wizard does not check it.",
+          "translation": "La sortie servo par bus (FBUS ou SBUS) est active. Bus : les servos sur les canaux bus. PWM : les servos sur les sorties PWM. Bus exige que ces canaux aient la source Mixer, la valeur par défaut des canaux 1 à 8 ; l'assistant ne le vérifie pas.",
+          "needs_translation": false,
+          "max_length": 216,
+          "reverse_text": false
+        },
+        "srv_out_row": {
+          "english": "Servos on",
+          "translation": "Servos sur",
+          "needs_translation": false,
+          "max_length": 9,
+          "reverse_text": false
+        },
+        "srv_out_bus": {
+          "english": "Bus",
+          "translation": "Bus",
+          "needs_translation": false,
+          "max_length": 3,
+          "reverse_text": false
+        },
+        "srv_out_pwm": {
+          "english": "PWM",
+          "translation": "PWM",
+          "needs_translation": false,
+          "max_length": 3,
+          "reverse_text": false
+        },
+        "srv_out_missing": {
+          "english": "Fewer PWM outputs than servos: choose Bus to go on.",
+          "translation": "Moins de sorties PWM que de servos : choisissez Bus pour continuer.",
+          "needs_translation": false,
+          "max_length": 51,
+          "reverse_text": false
+        },
         "srv_back_centre": {
           "english": "Back to centre",
           "translation": "Revenir au centre",
