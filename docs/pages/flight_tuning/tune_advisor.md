@@ -31,7 +31,9 @@ Each time you disarm, the background task reads all three axes from the flight c
 measurements do not carry (Cyclic polarity and ring, I-term Relax type), saves them as one flight, then clears the
 flight controller so the next flight is measured on its own. This happens whether or not
 this page is open. It starts 5 seconds after the disarm and takes about 10 seconds, with pauses between the reads
-so telemetry sensors keep updating meanwhile. If the link drops the reading three times, the radio tries again at
+so telemetry sensors keep updating meanwhile. Once the flight is saved the radio says "Tune data saved": until then
+the measurements are only in the flight controller, and unplugging the pack loses them. The callout can be turned
+off under *Settings* → *Audio* → *Events* → *State callouts*. If the link drops the reading three times, the radio tries again at
 the next disarm; the flight controller keeps the measurements until then. The same applies when the history file
 cannot be written (for example a full or locked SD card): the radio tries three times, about 5 seconds apart, then
 waits for the next disarm, and does not clear the flight controller, so the flight is not lost. After a reconnect, the radio reads the

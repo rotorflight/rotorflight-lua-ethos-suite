@@ -2098,6 +2098,12 @@
           "needs_translation": false,
           "max_length": 14
         },
+        "tune_saved": {
+          "english": "Tune data saved",
+          "translation": "Tune data saved",
+          "needs_translation": false,
+          "max_length": 15
+        },
         "alert_repeat_interval": {
           "english": "Repeat interval",
           "translation": "Repeat interval",

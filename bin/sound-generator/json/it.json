@@ -556,5 +556,11 @@
     "english": "Telemetry recovered",
     "translation": null,
     "needs_translation": true
+  },
+  {
+    "file": "events/alerts/tunesaved.wav",
+    "english": "Tune data saved",
+    "translation": "Dati di taratura salvati",
+    "needs_translation": false
   }
 ]

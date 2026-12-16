@@ -7250,6 +7250,12 @@
           "needs_translation": false,
           "translation": "Pre-timer Alert Options"
         },
+        "tune_saved": {
+          "english": "Tune data saved",
+          "max_length": 15,
+          "needs_translation": false,
+          "translation": "Tune data saved"
+        },
         "tx_battery_default": {
           "english": "Default",
           "max_length": 7,

@@ -8379,6 +8379,13 @@
           "reverse_text": false,
           "translation": "Opciones de Alerta Pre-timer"
         },
+        "tune_saved": {
+          "english": "Tune data saved",
+          "max_length": 15,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Datos de ajuste guardados"
+        },
         "tx_battery_default": {
           "english": "Default",
           "max_length": 7,

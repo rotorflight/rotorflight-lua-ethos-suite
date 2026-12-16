@@ -2442,6 +2442,13 @@
           "reverse_text": false,
           "max_length": 14
         },
+        "tune_saved": {
+          "english": "Tune data saved",
+          "translation": "调参数据已保存",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 15
+        },
         "alert_repeat_interval": {
           "english": "Repeat interval",
           "translation": "Re重复间隔",

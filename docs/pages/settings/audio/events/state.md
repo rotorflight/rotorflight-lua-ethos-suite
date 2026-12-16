@@ -25,6 +25,7 @@ Always available offline without an active flight controller connection. Read-on
 | *Battery profile* | Announces the newly selected pack. |
 | *Adjustment function* | Announces the name of the function an in-flight adjustment is changing, followed by its value. |
 | *Adjustment value* | Announces the value an in-flight adjustment has settled on. |
+| *Tune data saved* | Says "Tune data saved" once a flight's Tune Advisor measurements are saved on the radio, about 15 seconds after you disarm. On by default. |
 
 ## Notes
 
@@ -37,6 +38,11 @@ Always available offline without an active flight controller connection. Read-on
 - **Several changes at once** are spoken one after another, not on top of each other. The arming,
   PID profile, rate profile, battery profile and governor callouts each wait until the previous one
   has finished. A change that has to wait is spoken then, once, and is not dropped.
+- **Tune data saved** tells you the pack can come out. Until the radio has saved the flight, the
+  [Tune Advisor](../../../flight_tuning/tune_advisor.md) measurements are only in the flight
+  controller, and unplugging the pack loses them. Nothing is said for a flight that is not saved,
+  for example one the flight controller measured nothing on, or on firmware without the Tune Advisor. It waits for
+  any callout the disarm set off to finish first.
 - None of these depends on a threshold, so nothing on this page is greyed out by another setting
   here.
 - Changes are saved to the radio's settings store, not to the flight controller.

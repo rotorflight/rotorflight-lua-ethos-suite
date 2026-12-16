@@ -8379,6 +8379,13 @@
           "reverse_text": false,
           "translation": "Vor-Timer-Alarmierungsoptionen"
         },
+        "tune_saved": {
+          "english": "Tune data saved",
+          "max_length": 15,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Tune-Daten gespeichert"
+        },
         "tx_battery_default": {
           "english": "Default",
           "max_length": 7,
