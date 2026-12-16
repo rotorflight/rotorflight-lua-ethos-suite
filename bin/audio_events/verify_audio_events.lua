@@ -1375,6 +1375,25 @@ local function tuneSavedChecks()
       "tunesaved.wav played " .. rig.count("tunesaved.wav") .. "x")
   end
 
+  -- The link goes while the disarm callout still plays. A disconnect resets the
+  -- speaking gate, but the callout queued before it is still playing: the save,
+  -- told before or after the disconnect, waits for it all the same.
+  for _, savedAfter in ipairs({false, true}) do
+    local when = savedAfter and "saved after the disconnect" or "saved before the disconnect"
+    local rig = newRig({tune_saved = true, armflags = true})
+    rig.setClock(0); rig.step({connected = true, isArmed = true})
+    rig.setClock(1); rig.step({connected = true, isArmed = false})  -- "disarmed", 0.45 s
+    if not savedAfter then rig.publish("tune_history.saved", "mcu1") end
+    rig.setClock(1.1); rig.step({connected = false})                 -- the gate is reset here
+    if savedAfter then rig.publish("tune_history.saved", "mcu1") end
+    rig.setClock(1.2); rig.step({connected = false})
+    check(when .. ": it still waits for the disarm callout", rig.count("tunesaved.wav") == 0,
+      "tunesaved.wav played " .. rig.count("tunesaved.wav") .. "x")
+    rig.setClock(1.5); rig.step({connected = false})
+    check(when .. ": it is said once that is over", rig.count("tunesaved.wav") == 1,
+      "tunesaved.wav played " .. rig.count("tunesaved.wav") .. "x")
+  end
+
   -- The pack unplugged right after the save: still said with the link down
   do
     local rig = newRig({tune_saved = true})

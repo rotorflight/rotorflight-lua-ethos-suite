@@ -118,6 +118,10 @@ local adjChangedAt = nil
 -- window above that is what turns a burst of clicks into one announcement.
 local ADJ_SETTLE_SECONDS = 0.35
 local speakingUntil = 0
+-- The same deadline, but kept through a disconnect, which resets speakingUntil:
+-- a callout queued before the link went is still playing. announceTuneSaved()
+-- waits for it too. Reset by audio_events.reset().
+local spokenUntil = 0
 -- State changes that had to wait for the speaking gate in the current tick.
 -- Their key is left out of `previous` by rememberCurrent(), so the same change
 -- is compared again on the next tick and spoken then (issue #2503). Cleared by
@@ -273,6 +277,7 @@ end
 local function markSpoken(now, duration)
   local untilAt = now + duration
   if untilAt > speakingUntil then speakingUntil = untilAt end
+  if untilAt > spokenUntil then spokenUntil = untilAt end
 end
 
 local function updateRollingAverage(key, value, window)
@@ -765,7 +770,8 @@ local function announceTuneSaved(now)
     tuneSavedPending = false
     return
   end
-  if not canSpeak(now) then return end
+  -- After any callout still playing, also one queued before a disconnect
+  if not canSpeak(now) or now < spokenUntil then return end
   tuneSavedPending = false
   local path = firstResolvedSound(TUNE_SAVED_SOUNDS)
   if not path then return end
@@ -1234,6 +1240,7 @@ function audio_events.reset()
   mainPowerLostActive = false
   connectionLostAt = nil
   tuneSavedPending = false
+  spokenUntil = 0
   lowVoltageHoldStart = nil
   for key in pairs(rollingSamples) do rollingSamples[key] = nil end
 end
