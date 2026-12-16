@@ -131,6 +131,7 @@ _G.lcd = {
 
 local sessionHandlers = {}
 local reboots = 0
+local onRebootPublish = nil
 -- What the page last told its header's Save button
 local saveButtonEnabled = nil
 
@@ -182,6 +183,7 @@ package.loaded["rfsuite.lib.bus"] = {
     if message.isReboot then
       -- A board that restarts does not answer the command that restarts it.
       reboots = reboots + 1
+      if onRebootPublish then onRebootPublish(message) end
       return
     end
     -- Every read answers the same values, so a read after a save reads back
@@ -345,6 +347,7 @@ end
 local function reset()
   sessionHandlers = {}
   reboots = 0
+  onRebootPublish = nil
   saveButtonEnabled = nil
   fakeClock = 0
   session.connected = true
@@ -486,6 +489,78 @@ local function seenControl(class)
   return r
 end
 
+local function unsentReboot(class)
+  -- 1. Synchronous queue_full before send
+  reset()
+  onRebootPublish = function(msg)
+    local err = msg.errorHandler or msg.onError
+    if err then err("queue_full") end
+  end
+  local page = openPage(class, { rebootAfterSave = true })
+  page.load()
+  page.saveChanged()
+  local r = { waitingAfterQueueFull = page.waiting() }
+  restartSeen(page)
+  r.owedAfterQueueFullReconnect = page.canSave()
+
+  -- 2. Cleared while still queued (sent == nil) after beginRebootWait() opened
+  reset()
+  local queuedMsg
+  onRebootPublish = function(msg) queuedMsg = msg end
+  local p2 = openPage(class, { rebootAfterSave = true })
+  p2.load()
+  p2.saveChanged()
+  r.waitingBeforeClear = p2.waiting()
+  ;(queuedMsg.errorHandler or queuedMsg.onError)("cleared")
+  p2.tick()
+  r.waitingAfterUnsentClear = p2.waiting()
+  restartSeen(p2)
+  r.owedAfterUnsentClearReconnect = p2.canSave()
+
+  -- 3. Cleared after send (sent == true): reboot may have happened, keep waiting
+  reset()
+  local sentMsg
+  onRebootPublish = function(msg)
+    msg.sent = true
+    sentMsg = msg
+  end
+  local p3 = openPage(class, { rebootAfterSave = true })
+  p3.load()
+  p3.saveChanged()
+  ;(sentMsg.errorHandler or sentMsg.onError)("cleared")
+  p3.tick()
+  r.waitingAfterSentClear = p3.waiting()
+  restartSeen(p3)
+  r.owedAfterSentClearReconnect = p3.canSave()
+  return r
+end
+
+local function otherBoardDuringWait(class)
+  reset()
+  local page = openPage(class, { rebootIfChanged = true })
+  page.load()
+  page.saveChanged()
+  local r = { waitingAfterSave = page.waiting() }
+  session.connected = false
+  session.apiVersion = false
+  publishSession()
+  page.tick()
+  -- Another board answers before the timeout expires
+  session.board = "BOARD-B"
+  session.connected = true
+  session.apiVersion = true
+  publishSession()
+  page.tick()
+  page.tick()
+  r.stillWaitingOnB = page.waiting()
+  restartNotSeen(page)
+  session.board = "BOARD-A"
+  publishSession()
+  page.tick()
+  r.owedOnAAfterTimeout = page.canSave()
+  return r
+end
+
 -- ── run ────────────────────────────────────────────────────────────────────
 
 -- Returns the number of failed gate checks for the class
@@ -540,6 +615,22 @@ local function run(class)
   check("Save stays disabled on the clean page", s.canSaveClean == false)
   check("an unchanged save restarts nothing", s.rebootsUnchanged == 0, "reboots=" .. s.rebootsUnchanged)
 
+  if not quiet then out("an unsent MSP_REBOOT does not settle the owed restart") end
+  local u = unsentReboot(class)
+  gate("queue_full aborts the reboot wait", u.waitingAfterQueueFull == false)
+  gate("a reconnect after queue_full leaves the restart owed", u.owedAfterQueueFullReconnect == true)
+  check("the wait opens before an in-queue clear", u.waitingBeforeClear == true)
+  gate("an unsent cleared MSP_REBOOT ends the wait", u.waitingAfterUnsentClear == false)
+  gate("a reconnect after an unsent clear leaves the restart owed", u.owedAfterUnsentClearReconnect == true)
+  check("a sent cleared MSP_REBOOT keeps waiting", u.waitingAfterSentClear == true)
+  check("a reconnect after a sent clear settles the restart", u.owedAfterSentClearReconnect == false)
+
+  if not quiet then out("another board answering during the wait does not settle the first") end
+  local ob = otherBoardDuringWait(class)
+  check("the wait starts on save", ob.waitingAfterSave == true)
+  gate("another board reconnecting does not finish the wait", ob.stillWaitingOnB == true)
+  gate("after timeout, the first board still owes its restart", ob.owedOnAAfterTimeout == true)
+
   return gateFailures, failures - failedBefore
 end
 
@@ -564,6 +655,16 @@ if selfTest then
       label = "performSave() without the owed restart",
       from = "shouldReboot = shouldReboot or changedReboot or owedReboot",
       to = "shouldReboot = shouldReboot or changedReboot",
+    },
+    {
+      label = "performSave() ignoring unsent MSP_REBOOT failures",
+      from = "if rebootNotSent(rebootMsg, reason) then",
+      to = "if false then",
+    },
+    {
+      label = "updateRebootWait() without matching the rebooted board",
+      from = "if wait.sawDisconnect and self.connected == true and self.handshakeApiVersion == true and sameBoard then",
+      to = "if wait.sawDisconnect and self.connected == true and self.handshakeApiVersion == true then",
     },
   }
   local before = failures

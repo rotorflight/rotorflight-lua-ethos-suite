@@ -172,6 +172,15 @@ local CHECKED_WRITE_ATTEMPTS = 6
 -- queued work (on arming, or a reconnect), which must not be sent again.
 local RESEND_REASONS = {max_retries = true, timeout = true}
 
+local function rebootNotSent(msg, reason)
+  if reason == "queue_full" or reason == "invalid_request" then return true end
+  if (reason == "cleared" or reason == "expired" or reason == "queue_error")
+      and not (msg and msg.sent) then
+    return true
+  end
+  return false
+end
+
 local PageRuntime = {}
 PageRuntime.__index = PageRuntime
 
@@ -940,15 +949,20 @@ function PageRuntime:performSave(focusFn)
     if restartSent then return true end
     if not rebootRequested() then return false end
     self_:log("performSave: publishing MSP_REBOOT")
-    bus.publish("msp.request", reboot.buildWriteMessage(function()
+    local rebootMsg
+    rebootMsg = reboot.buildWriteMessage(function()
       self_:log("performSave: MSP_REBOOT acked")
     end, function(reason)
       self_:log("performSave: MSP_REBOOT failed: " .. tostring(reason))
-    end))
+      if rebootNotSent(rebootMsg, reason) then
+        self_:abortPendingReboot(focusFn)
+      end
+    end)
     restartSent = true
     self_.rebootBoard = board
     self_.pendingReboot = true
-    return true
+    bus.publish("msp.request", rebootMsg)
+    return self_.pendingReboot == true or self_.rebootWait ~= nil
   end
 
   -- The committed half of the save, shared by the EEPROM and no-EEPROM paths:
@@ -1213,7 +1227,8 @@ function PageRuntime:updateRebootWait()
     end
   end
 
-  if wait.sawDisconnect and self.connected == true and self.handshakeApiVersion == true then
+  local sameBoard = (self.rebootBoard == nil) or (self.mcuId == self.rebootBoard)
+  if wait.sawDisconnect and self.connected == true and self.handshakeApiVersion == true and sameBoard then
     self:finishRebootWait(true)
     return
   end
@@ -1231,8 +1246,9 @@ end
 -- page ends up holding values read after the restart, never before it.
 --
 -- Only a seen restart settles what the board was owed, on every page (#2863).
--- The board is the one the restart was sent to: the handshake answers its API
--- version before it reads the MCU id again, so the id is not checked here.
+-- When the restarted board's MCU id is known (self.rebootBoard), wait until
+-- the reconnecting handshake confirms that same board (bounded by the timeout),
+-- so another board answering within the window cannot settle it.
 function PageRuntime:finishRebootWait(ok)
   self.rebootWait = nil
   self.pendingReboot = false
@@ -1359,19 +1375,42 @@ function PageRuntime:showSaveError(focusFn, running)
   })
 end
 
+-- Cancels a pending or active reboot wait when MSP_REBOOT failed before being
+-- sent (e.g. queue_full, invalid_request, or cleared while still queued).
+function PageRuntime:abortPendingReboot(focusFn)
+  self.pendingReboot = false
+  self.rebootBoard = nil
+  if self.disposed then return end
+  self:queueUiAction(function()
+    if self.disposed then return end
+    if self.rebootWait then
+      self:finishRebootWait(false)
+      return
+    end
+    self:setBusy(false)
+    self:closeDialog(focusFn or (self.headerHandle and self.headerHandle.focusSave))
+    self:updateSaveEnabled()
+  end)
+end
+
 -- Publishes the restart the committed save would have sent; the wakeup then waits for the board
 -- to come back, as after a save with a reboot.
 function PageRuntime:restartAfterFailedSave()
   if self.disposed or armedOrUnconfirmed(self) then return end
   self:setBusy(true)
   self:log("restart after a failed save: publishing MSP_REBOOT")
-  self.rebootBoard = self.mcuId
-  self.pendingReboot = true
-  bus.publish("msp.request", reboot.buildWriteMessage(function()
+  local rebootMsg
+  rebootMsg = reboot.buildWriteMessage(function()
     self:log("restart after a failed save: MSP_REBOOT acked")
   end, function(reason)
     self:log("restart after a failed save: MSP_REBOOT failed: " .. tostring(reason))
-  end))
+    if rebootNotSent(rebootMsg, reason) then
+      self:abortPendingReboot()
+    end
+  end)
+  self.rebootBoard = self.mcuId
+  self.pendingReboot = true
+  bus.publish("msp.request", rebootMsg)
 end
 
 -- Shown from the wakeup tick instead of showSaveError() when the EEPROM

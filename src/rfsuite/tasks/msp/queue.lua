@@ -358,6 +358,7 @@ function Queue:processQueue()
     -- real hand-offs only, and say so out loud when there was none.
     if common.mspSendRequest(msg.command, payload, msg.isWrite) then
       debugLog.msp("TX", msg.command, payload, "try=" .. tostring(self.retryCount + 1))
+      msg.sent = true
       self.lastSent = now
       self.retryCount = self.retryCount + 1
       self.resendNow = false
