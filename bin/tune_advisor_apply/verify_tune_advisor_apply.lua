@@ -581,6 +581,25 @@ do
   check("Save comes back once the flights are read", saveEnabled == true)
 end
 
+-- The Apply's own read of the record replaces the read the save started: it
+-- must take over the flights too
+print("A flight saved during an Apply is still read when the Apply ends first")
+do
+  resetFc()
+  openPage()
+  pump()
+  applyNow(function(m)
+    if m.command ~= EEPROM then return nil end
+    readerSteps = 1000            -- this read is still open when the Apply ends
+    subs["tune_history.saved"](session.mcuId)
+    readerSteps = 1
+    return "error"                -- not confirmed: the advice stays available
+  end)
+  wakeup()
+  wakeup()
+  check("the flights are read, and the advice is back", saveEnabled == true)
+end
+
 print("A commit refused while armed still records the changes (issue #2837)")
 do
   resetFc()

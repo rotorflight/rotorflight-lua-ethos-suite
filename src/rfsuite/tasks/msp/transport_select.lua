@@ -1,8 +1,7 @@
 -- Picks the active MSP transport at background-task init, and lets
--- tasks/background.lua cheaply re-check afterwards (a model with a
--- different receiver protocol can get selected on the radio without the
--- background task itself ever reloading -- system.registerTask's `init`
--- runs once for the task's whole lifetime, not per model switch).
+-- tasks/background.lua cheaply re-check afterwards (the
+-- pilot can enable another RF module at any time, while Ethos calls the
+-- background task's `init` only at boot and on a model switch).
 --
 -- Matches rotorflight-lua-ethos's own tasks/tasks.lua: which RF module bay
 -- is actually *enabled* (internal = model.getModule(0), external =

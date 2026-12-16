@@ -70,6 +70,9 @@ local store = requireModule("lib/settings_store.lua")
 
 local function readerCase(label, text, expected)
   fixture = text
+  -- The store reads the file once; another file needs a new store.
+  env.package.loaded["rfsuite.lib.settings_store"] = nil
+  store = requireModule("lib/settings_store.lua")
   local beforeOpen, beforeClose = opens, closes
   local result = store.startupGlassesEnabled()
   check(label, result == expected)

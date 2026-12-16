@@ -1,0 +1,7 @@
+{
+  "id": "model-switch",
+  "name": "A model switch stays under the Ethos instruction limit",
+  "step": "Check the background task across model switches",
+  "script": "bin/model_switch/verify_model_switch.lua",
+  "rationale": "Ethos calls the background task's init() again on every model switch, in the same\nLua state. The task then did its first-time setup again and parsed the whole\nsettings file again at each step of the reconnect, so a pilot with a long settings\nfile got \"Max instructions count reached\" and a background task that stopped\nworking. The instruction-budget job cannot see it: it calls init() once, uncounted,\nand replaces the INI reader.\n\nThis runs the real background task on a long settings file through the real INI\nparser and switches models with the link up. Every callback has to stay well under\nthe limit, the file has to be read once and not per switch, a switch must not add\nbus subscriptions, and the session has to see a disconnect and a reconnect so that\nnothing known about the old aircraft is carried over."
+}

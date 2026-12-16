@@ -845,7 +845,8 @@ local function open(opts)
       for k in pairs(applied) do applied[k] = nil end
     end
     changeLog = nil
-    if mcuId then loader = historyReader.new(mcuId, withFlights ~= false, true) end
+    -- flights is still nil when this replaces a read that had not finished
+    if mcuId then loader = historyReader.new(mcuId, flights == nil, true) end
     render()
   end
 
