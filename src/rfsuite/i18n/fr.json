@@ -12980,12 +12980,26 @@
           "reverse_text": false,
           "translation": "Vol non enregistré. Nouvel essai au prochain désarmement."
         },
+        "other_pid_fmt": {
+          "english": "Flown on PID %d. Switch to it to save.",
+          "max_length": 38,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Vol sur PID %d. Activez-le pour enregistrer."
+        },
         "other_profile_fmt": {
           "english": "Flown on PID %d, rates %d. Switch to them to save.",
           "max_length": 50,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Flown on PID %d, rates %d. Switch to them to save."
+          "translation": "Vol sur PID %d, taux %d. Activez-les pour enregistrer."
+        },
+        "other_rate_fmt": {
+          "english": "Flown on rates %d. Switch to them to save.",
+          "max_length": 42,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Vol sur taux %d. Activez-les pour enregistrer."
         },
         "pitch": {
           "english": "Pitch",

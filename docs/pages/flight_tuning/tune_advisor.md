@@ -24,7 +24,8 @@ firmware keeps a flight through a profile switch. The flight controller then mea
 side and tells the radio which one the numbers belong to: the one with the most acro flight since you armed. The
 flight is saved under those profiles, with their Cyclic polarity, Cyclic ring and I-term Relax type. While other
 profiles are active than the newest flight's, the suggestions end with "Flown on PID 2, rates 1. Switch to them to
-save." and *Save* is greyed out. On older firmware such a flight is lost or cut short (see *Adjustment functions*):
+save." and *Save* is greyed out. When the radio knows only one of the two, only that one is named, for example
+"Flown on rates 2. Switch to them to save." On older firmware such a flight is lost or cut short (see *Adjustment functions*):
 stay on the profiles you flew until the flight is saved.
 
 Each time you disarm, the background task reads all three axes from the flight controller, and the settings the
@@ -232,7 +233,8 @@ straight away and saves it when you disarm.
   rates rather than Roll's own) and each change's starting value. So an adjustment to P, F, B or a rate made since
   the flights stops it with nothing changed, as long as the value still differs when *Save* reads it; an adjustment
   on another axis, or one set back, does not. An adjustment to an I or D gain, a master gain or an expo does not
-  stop it either. It checks the profiles before each write: a switch before the first write stops it with nothing changed, and a switch between
+  stop it either. It asks the flight controller which profiles are active and stops with nothing changed unless they
+  are the ones the newest flight was saved under, even when the telemetry does not report them. It checks the profiles before each write: a switch before the first write stops it with nothing changed, and a switch between
   two writes stops it with nothing saved (see *Applying the changes*).
 
 ## Source

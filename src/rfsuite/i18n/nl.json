@@ -12980,12 +12980,26 @@
           "reverse_text": false,
           "translation": "Vlucht niet opgeslagen. Nieuwe poging bij het volgende ontwapenen."
         },
+        "other_pid_fmt": {
+          "english": "Flown on PID %d. Switch to it to save.",
+          "max_length": 38,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Gevlogen op PID %d. Schakel om om op te slaan."
+        },
         "other_profile_fmt": {
           "english": "Flown on PID %d, rates %d. Switch to them to save.",
           "max_length": 50,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Flown on PID %d, rates %d. Switch to them to save."
+          "translation": "Gevlogen op PID %d, rates %d. Schakel om om op te slaan."
+        },
+        "other_rate_fmt": {
+          "english": "Flown on rates %d. Switch to them to save.",
+          "max_length": 42,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Gevlogen op rates %d. Schakel om om op te slaan."
         },
         "pitch": {
           "english": "Pitch",

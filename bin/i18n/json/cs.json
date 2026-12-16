@@ -9169,10 +9169,24 @@
         },
         "other_profile_fmt": {
           "english": "Flown on PID %d, rates %d. Switch to them to save.",
-          "translation": "Flown on PID %d, rates %d. Switch to them to save.",
-          "needs_translation": true,
+          "translation": "Let na PID %d, Rate %d. Přepněte pro uložení.",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 50
+        },
+        "other_pid_fmt": {
+          "english": "Flown on PID %d. Switch to it to save.",
+          "translation": "Let na PID %d. Přepněte pro uložení.",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 38
+        },
+        "other_rate_fmt": {
+          "english": "Flown on rates %d. Switch to them to save.",
+          "translation": "Let na Rate %d. Přepněte pro uložení.",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 42
         }
       },
       "setup_wizard": {

@@ -1141,6 +1141,51 @@ do
     and shown():find(OTHER, 1, true) == nil)
   flightAxisFields[1] = nil
 
+  -- No rate profile in the telemetry, and the flight names rate profile 2: Save stays
+  -- on, so Apply must hold the FC to rate profile 2, not take whichever is active
+  -- (pull request #2860)
+  flightAxisFields[1] = {pidProfile = 2, rateProfile = 2}
+  session.pidProfile, session.rateProfile = 2, nil
+  fcProfile.rate = 1
+  resetFc()
+  openPage()
+  pump()
+  local before = snapshot()
+  local sent = applyNow()
+  check("rate telemetry missing, the FC on another rate profile: nothing is written",
+    sent ~= nil and changedFields(before) == "" and not has(sent, 202) and not has(sent, EEPROM),
+    sent and table.concat(sent, ",") or "no Apply")
+  check("reported as changed settings", lastMessage():find("tune_advisor.err_changed", 1, true) ~= nil, lastMessage())
+  fcProfile.rate = 2
+  resetFc()
+  openPage()
+  pump()
+  sent = applyNow()
+  check("(control) the FC on the flown rate profile: the Apply is committed",
+    sent ~= nil and has(sent, EEPROM), sent and table.concat(sent, ",") or "no Apply")
+  fcProfile.rate = nil
+  resetFc()
+
+  -- A profile neither the flight nor the telemetry knows is not named, and does not
+  -- stop the page (a nil PID profile reached string.format)
+  local OTHER_PID, OTHER_RATE = "tune_advisor.other_pid_fmt", "tune_advisor.other_rate_fmt"
+  local savedLog = changeLog
+  changeLog = {}
+  flightAxisFields[1] = {pidProfile = 0, rateProfile = 2}
+  session.pidProfile, session.rateProfile = nil, 1
+  local ok, err = pcall(function() openPage(); pump() end)
+  check("PID profile unknown, another rate profile active: the page opens", ok, err)
+  check("and names only the rate profile to switch to", ok and saveEnabled == false
+    and shown():find(OTHER_RATE, 1, true) ~= nil and shown():find(OTHER, 1, true) == nil, ok and shown())
+  flightAxisFields[1] = {pidProfile = 2, rateProfile = 0}
+  session.pidProfile, session.rateProfile = 1, nil
+  ok, err = pcall(function() openPage(); pump() end)
+  check("rate profile unknown, another PID profile active: only the PID profile is named", ok and saveEnabled == false
+    and shown():find(OTHER_PID, 1, true) ~= nil and shown():find(OTHER, 1, true) == nil, ok and shown() or err)
+  flightAxisFields[1] = nil
+  session.rateProfile = 1
+  changeLog = savedLog
+
   session.pidProfile = 1
   flightRoll = nil
   changeLog = {}

@@ -957,6 +957,24 @@ do
   check("another PID profile: no mark", savedSeconds() == "140,200" and marks() == 0, seen())
 end
 
+-- A 120 s flight saved with its clear timed out, then another 120 s flight flown on
+-- other profiles. The same seconds are not the same flight: it is saved, not skipped
+-- and cleared unsaved (pull request #2860).
+do
+  load()
+  flown = {pid = 1, rate = 1, polar = 0, ring = 150, relax = 0}
+  flyUncleared(120, "fail")
+  check("the first 120 s flight is saved, its clear not done", savedSeconds() == "120", seen())
+  flown = {pid = 2, rate = 2, polar = 0, ring = 150, relax = 0}
+  local asked = fly(120)
+  check("a 120 s flight on other profiles is saved too", savedSeconds() == "120,120", asked .. " / " .. seen())
+  local flights = tuneHistory.read(MCU)
+  check("it is saved under the profiles it was flown on",
+    flights[2] and flights[2].axes[1].pidProfile == 2 and flights[2].axes[1].rateProfile == 2,
+    flights[2] and (tostring(flights[2].axes[1].pidProfile) .. "/" .. tostring(flights[2].axes[1].rateProfile)))
+  check("and only then cleared", asked == "roll,pitch,yaw,clear", asked)
+end
+
 do
   heldCase("arm", function() profiles.pid = false end)
   check("profiles unknown: no mark", savedSeconds() == "140,200" and marks() == 0, seen())

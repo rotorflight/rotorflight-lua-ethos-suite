@@ -100,6 +100,8 @@ local T = {
   loading = "@i18n(app.msg_loading)@",
   notRead = "@i18n(app.modules.tune_advisor.not_read)@",
   otherProfileFmt = "@i18n(app.modules.tune_advisor.other_profile_fmt)@",
+  otherPidFmt = "@i18n(app.modules.tune_advisor.other_pid_fmt)@",
+  otherRateFmt = "@i18n(app.modules.tune_advisor.other_rate_fmt)@",
   clearPrompt = "@i18n(app.modules.tune_advisor.clear_prompt)@",
   response = "@i18n(app.modules.tune_advisor.response)@",
   stops = "@i18n(app.modules.tune_advisor.stops)@",
@@ -702,8 +704,10 @@ local function open(opts)
   -- What paint shows. layout (the wrapped lines) is rebuilt on the next
   -- paint after a change, never on a paint with nothing new. changes and
   -- tune (the tune the advice is for) are what Apply writes and checks.
+  -- flownPid, flownRate: the profiles the newest flight names, nil when it does not
+  -- name them. Apply holds the FC to these.
   local view = {data = "-", response = "-", stops = "-", actions = {}, whys = {}, layout = nil,
-    axis = nil, changes = {}, tune = {}}
+    axis = nil, changes = {}, tune = {}, flownPid = nil, flownRate = nil}
 
   -- Apply state. applying is set from the press until the wakeup handler
   -- takes applyResult (true, or the error text) set by the MSP callbacks;
@@ -761,6 +765,14 @@ local function open(opts)
     return tuneHistory.pilotValue(rows, axis, key, value, pidProfile)
   end
 
+  -- The hint that the advice was flown on other profiles, naming only those the
+  -- radio knows: a profile the flight and the telemetry both lack is not named
+  local function otherProfileText(pid, rate)
+    if pid and rate then return string.format(T.otherProfileFmt, pid, rate) end
+    if pid then return string.format(T.otherPidFmt, pid) end
+    return string.format(T.otherRateFmt, rate)
+  end
+
   local function render()
     if disposed then return end
     if unsupported then showOnly(T.unsupported) return end
@@ -781,8 +793,11 @@ local function open(opts)
     clearList(view.changes)
     -- The profiles the newest flight was flown on, when the radio knew them
     local newest = flights[#flights].axes[axis]
-    local flownPid = newest and (newest.pidProfile or 0) > 0 and newest.pidProfile or link.pidProfile
-    local flownRate = newest and (newest.rateProfile or 0) > 0 and newest.rateProfile or link.rateProfile
+    local knownPid = newest and (newest.pidProfile or 0) > 0 and newest.pidProfile or nil
+    local knownRate = newest and (newest.rateProfile or 0) > 0 and newest.rateProfile or nil
+    view.flownPid, view.flownRate = knownPid, knownRate
+    local flownPid = knownPid or link.pidProfile
+    local flownRate = knownRate or link.rateProfile
     local pilotP = ownValue(axis, "P", a.P, flownPid)
     -- The pilot's own F and rates on this axis, followed back the same way (#2788)
     local own = {
@@ -817,7 +832,7 @@ local function open(opts)
         if not IS_SIM and (otherPid or otherRate) then
           -- Save writes to the active profiles: not the ones this advice is for
           clearList(view.changes)
-          view.actions[#view.actions + 1] = string.format(T.otherProfileFmt, flownPid, flownRate or 0)
+          view.actions[#view.actions + 1] = otherProfileText(flownPid, flownRate)
         else
           view.actions[#view.actions + 1] = T.applyHint
         end
@@ -1037,7 +1052,7 @@ local function open(opts)
     local data, axis = applying.data, applying.axis
     -- The FC must still hold the tune the advice was worked out for
     if link.armed then finish(T.errArmed) return end
-    if link.pidProfile ~= applying.pidProfile or link.rateProfile ~= applying.rateProfile then
+    if link.pidProfile ~= applying.linkPid or link.rateProfile ~= applying.linkRate then
       finish(T.errChanged) return
     end
     for k, value in pairs(applying.tune) do
@@ -1102,8 +1117,13 @@ local function open(opts)
     local tune, changes = {}, {}
     for k, v in pairs(view.tune) do tune[k] = v end
     for i, c in ipairs(view.changes) do changes[i] = c end
+    -- The FC must be on the profiles the newest flight names, whatever the telemetry
+    -- says or lacks: the first MSP_STATUS check holds it to them. Profiles the flight
+    -- does not name are the active ones, as before. linkPid and linkRate are the
+    -- telemetry's, which must not change while the Apply runs.
     applying = {axis = view.axis, rateAxis = view.rateAxis, tune = tune, changes = changes, data = {},
-      pidProfile = link.pidProfile, rateProfile = link.rateProfile}
+      pidProfile = view.flownPid or link.pidProfile, rateProfile = view.flownRate or link.rateProfile,
+      linkPid = link.pidProfile, linkRate = link.rateProfile}
     applyResult = nil
     applyStage, shownStage = T.stageRead, T.stageRead
     applyDialog = progressDialog.open({title = PAGE_TITLE, message = T.stageRead})

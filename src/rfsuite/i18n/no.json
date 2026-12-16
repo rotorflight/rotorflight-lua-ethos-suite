@@ -12980,12 +12980,26 @@
           "reverse_text": false,
           "translation": "Flyging ikke lagret. Nytt forsøk ved neste deaktivering."
         },
+        "other_pid_fmt": {
+          "english": "Flown on PID %d. Switch to it to save.",
+          "max_length": 38,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Fløyet på PID %d. Bytt til den for å lagre."
+        },
         "other_profile_fmt": {
           "english": "Flown on PID %d, rates %d. Switch to them to save.",
           "max_length": 50,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Flown on PID %d, rates %d. Switch to them to save."
+          "translation": "Fløyet på PID %d, rates %d. Bytt til dem for å lagre."
+        },
+        "other_rate_fmt": {
+          "english": "Flown on rates %d. Switch to them to save.",
+          "max_length": 42,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Fløyet på rates %d. Bytt til dem for å lagre."
         },
         "pitch": {
           "english": "Pitch",

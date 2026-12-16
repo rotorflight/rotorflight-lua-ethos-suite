@@ -9169,10 +9169,24 @@
         },
         "other_profile_fmt": {
           "english": "Flown on PID %d, rates %d. Switch to them to save.",
-          "translation": "Flown on PID %d, rates %d. Switch to them to save.",
-          "needs_translation": true,
+          "translation": "Voado no PID %d, taxas %d. Mude para eles para salvar.",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 50
+        },
+        "other_pid_fmt": {
+          "english": "Flown on PID %d. Switch to it to save.",
+          "translation": "Voado no PID %d. Mude para ele para salvar.",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 38
+        },
+        "other_rate_fmt": {
+          "english": "Flown on rates %d. Switch to them to save.",
+          "translation": "Voado nas taxas %d. Mude para elas para salvar.",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 42
         }
       },
       "setup_wizard": {

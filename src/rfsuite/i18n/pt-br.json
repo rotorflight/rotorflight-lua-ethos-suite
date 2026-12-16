@@ -12980,12 +12980,26 @@
           "reverse_text": false,
           "translation": "Voo não salvo. Nova tentativa ao desarmar."
         },
+        "other_pid_fmt": {
+          "english": "Flown on PID %d. Switch to it to save.",
+          "max_length": 38,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Voado no PID %d. Mude para ele para salvar."
+        },
         "other_profile_fmt": {
           "english": "Flown on PID %d, rates %d. Switch to them to save.",
           "max_length": 50,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Flown on PID %d, rates %d. Switch to them to save."
+          "translation": "Voado no PID %d, taxas %d. Mude para eles para salvar."
+        },
+        "other_rate_fmt": {
+          "english": "Flown on rates %d. Switch to them to save.",
+          "max_length": 42,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Voado nas taxas %d. Mude para elas para salvar."
         },
         "pitch": {
           "english": "Pitch",

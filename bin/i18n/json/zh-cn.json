@@ -9169,10 +9169,24 @@
         },
         "other_profile_fmt": {
           "english": "Flown on PID %d, rates %d. Switch to them to save.",
-          "translation": "Flown on PID %d, rates %d. Switch to them to save.",
-          "needs_translation": true,
+          "translation": "飞行于 PID %d、速率 %d。切换到它们以保存。",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 50
+        },
+        "other_pid_fmt": {
+          "english": "Flown on PID %d. Switch to it to save.",
+          "translation": "飞行于 PID %d。切换到它以保存。",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 38
+        },
+        "other_rate_fmt": {
+          "english": "Flown on rates %d. Switch to them to save.",
+          "translation": "飞行于速率 %d。切换到它以保存。",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 42
         }
       },
       "setup_wizard": {

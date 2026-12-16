@@ -321,6 +321,67 @@ do
   check("no temp file is left behind", sizeOf(path .. ".tmp") == -1)
 end
 
+print("8. a write, flush or close that reports a failure by its return value")
+do
+  -- Lua's io reports most failures by returning nil and a message rather than by
+  -- raising, and Ethos' write, flush and close return nothing at all on success.
+  -- behave: per method, "fail" returns nil and a message, false returns false,
+  -- "ethos" returns nothing; anything else is the real handle's own answer.
+  local function withHandles(behave, run)
+    local realOpen = io.open
+    io.open = function(name, mode)
+      local h = realOpen(name, mode)
+      if not h or not (mode == "w" or mode == "wb") then return h end
+      local proxy = {}
+      local function wrap(method)
+        return function(_, ...)
+          local r, err = h[method](h, ...)
+          local how = behave[method]
+          if how == "fail" then return nil, "No space left on device" end
+          if how == false then return false end
+          if how == "ethos" then return end
+          if r == h then return proxy end
+          return r, err
+        end
+      end
+      proxy.write, proxy.flush, proxy.close = wrap("write"), wrap("flush"), wrap("close")
+      return proxy
+    end
+    local ok, result = pcall(run)
+    io.open = realOpen
+    if not ok then error(result) end
+    return result
+  end
+
+  local path = pathFor("history.csv")
+  local function reset()
+    os.remove(path .. ".tmp")
+    seed(path, "old flight\n")
+  end
+
+  reset()
+  local ok = withHandles({write = "fail"}, function() return atomicWrite.write(path, "new flight\n") end)
+  check("a write that returns nil and a message is a failed save", ok == false, tostring(ok))
+  check("the live file keeps the flight it held", (readFile(path) or ""):match("^old flight") ~= nil)
+
+  reset()
+  ok = withHandles({flush = false}, function() return atomicWrite.write(path, "new flight\n") end)
+  check("a flush that returns false is a failed save", ok == false, tostring(ok))
+  check("the live file is left alone after it", (readFile(path) or ""):match("^old flight") ~= nil)
+
+  reset()
+  ok = withHandles({close = "fail"}, function() return atomicWrite.write(path, "new flight\n") end)
+  check("a close that returns nil and a message is a failed save", ok == false, tostring(ok))
+  check("the live file is left alone after a failed close", (readFile(path) or ""):match("^old flight") ~= nil)
+
+  reset()
+  ok = withHandles({write = "ethos", flush = "ethos", close = "ethos"},
+    function() return atomicWrite.write(path, "new flight\n") end)
+  check("calls that return nothing, as on Ethos, are a save", ok == true, tostring(ok))
+  check("the new flight is in place", (readFile(path) or ""):match("^new flight") ~= nil)
+  check("no temp file is left behind after it", sizeOf(path .. ".tmp") == -1)
+end
+
 removeTree(SCRATCH_ROOT)
 
 print()

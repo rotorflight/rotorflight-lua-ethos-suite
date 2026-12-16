@@ -81,7 +81,7 @@ local capture = {mcuId = nil, modelName = nil, replies = {}, settings = {}, flow
 -- holding on to the snapshot table
 local link = {armed = nil, connected = false, mcuId = nil, mcuIdReady = false, apiVersionSupported = nil, craftName = nil,
   fcVersion = nil, support = nil, pidProfile = nil, rateProfile = nil}
-local lastSeconds = {}            -- by mcuId: flight_seconds of the last flight saved
+local lastSaved = {}              -- by mcuId: the last flight saved (heldOf), until a clear for it is answered
 local held = {}                   -- by mcuId: the last flight saved (heldOf), until a clear for it is answered or a new link
 local state = nil                 -- last "tune_history.state" published
 
@@ -157,7 +157,7 @@ end
 local function onCleared(target)
   waitFor(0)
   clearPending = false
-  lastSeconds[target] = nil  -- that FC holds nothing now
+  lastSaved[target] = nil    -- that FC holds nothing now
   held[target] = nil         -- so its next reading contains no saved flight
   publishState()
 end
@@ -305,6 +305,23 @@ local function containsHeld(h, replies, seconds)
   return true
 end
 
+-- Whether this reading is the flight saved last from this FC, read again because
+-- its clear never got through and nothing was flown since: the same seconds, the
+-- same profiles flown and every tune value and count the same. The seconds alone
+-- are not enough: a flight of the same length on other profiles is another flight,
+-- and skipping it would clear it off the FC unsaved.
+local function sameAsSaved(h, current)
+  if not h or h.seconds ~= current.seconds or h.pid ~= current.pid or h.rate ~= current.rate then
+    return false
+  end
+  local v, w = h.v, current.v
+  if #v ~= #w then return false end
+  for i = 1, #v do
+    if v[i] ~= w[i] then return false end
+  end
+  return true
+end
+
 -- All three axes and both settings are in: save them as one flight, then clear the FC.
 local function finishCapture()
   local replies = capture.replies
@@ -334,9 +351,10 @@ local function finishCapture()
     a.pidProfile = pidProfile or 0
     a.rateProfile = rateProfile or 0
   end
-  -- 0: no acro flight. Same as last time: the clear after that flight never
-  -- got through and nothing new was flown.
-  if seconds > 0 and lastSeconds[mcuId] ~= seconds then
+  -- 0: no acro flight. The same as the flight saved last: the clear after that
+  -- flight never got through and nothing new was flown.
+  local current = seconds > 0 and heldOf(replies, nil, seconds) or nil
+  if current and not sameAsSaved(lastSaved[mcuId], current) then
     -- A flight saved before and not cleared off the FC since: this reading may hold it too
     local previous = nil
     local contains, why = containsHeld(held[mcuId], replies, seconds)
@@ -356,8 +374,9 @@ local function finishCapture()
       return
     end
     saveFailures = 0
-    lastSeconds[mcuId] = seconds
-    held[mcuId] = heldOf(replies, date, seconds)
+    current.date = date
+    lastSaved[mcuId] = current
+    held[mcuId] = current
     if marked then
       print("[tune_history] reading holds the saved flight (FC not cleared): saved as containing it")
     elseif previous == nil and why ~= "no saved flight held" then

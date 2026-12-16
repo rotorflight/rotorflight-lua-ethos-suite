@@ -12980,12 +12980,26 @@
           "reverse_text": false,
           "translation": "הטיסה לא נשמרה. ניסיון חוזר בנטרול הבא."
         },
+        "other_pid_fmt": {
+          "english": "Flown on PID %d. Switch to it to save.",
+          "max_length": 38,
+          "needs_translation": false,
+          "reverse_text": true,
+          "translation": "הוטס על PID %d. עבור אליו כדי לשמור."
+        },
         "other_profile_fmt": {
           "english": "Flown on PID %d, rates %d. Switch to them to save.",
           "max_length": 50,
-          "needs_translation": true,
-          "reverse_text": false,
-          "translation": "Flown on PID %d, rates %d. Switch to them to save."
+          "needs_translation": false,
+          "reverse_text": true,
+          "translation": "הוטס על PID %d, Rate %d. עבור אליהם כדי לשמור."
+        },
+        "other_rate_fmt": {
+          "english": "Flown on rates %d. Switch to them to save.",
+          "max_length": 42,
+          "needs_translation": false,
+          "reverse_text": true,
+          "translation": "הוטס על Rate %d. עבור אליו כדי לשמור."
         },
         "pitch": {
           "english": "Pitch",

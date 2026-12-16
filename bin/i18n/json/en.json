@@ -7929,6 +7929,18 @@
           "translation": "Flown on PID %d, rates %d. Switch to them to save.",
           "needs_translation": false,
           "max_length": 50
+        },
+        "other_pid_fmt": {
+          "english": "Flown on PID %d. Switch to it to save.",
+          "translation": "Flown on PID %d. Switch to it to save.",
+          "needs_translation": false,
+          "max_length": 38
+        },
+        "other_rate_fmt": {
+          "english": "Flown on rates %d. Switch to them to save.",
+          "translation": "Flown on rates %d. Switch to them to save.",
+          "needs_translation": false,
+          "max_length": 42
         }
       },
       "setup_wizard": {
