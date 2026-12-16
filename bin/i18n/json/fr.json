@@ -2442,6 +2442,13 @@
           "reverse_text": false,
           "max_length": 14
         },
+        "tune_saved": {
+          "english": "Tune data saved",
+          "translation": "Données de réglage sauvées",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 15
+        },
         "alert_repeat_interval": {
           "english": "Repeat interval",
           "translation": "Rintervalle de répétition",
@@ -9159,6 +9166,27 @@
           "needs_translation": false,
           "reverse_text": false,
           "max_length": 48
+        },
+        "other_profile_fmt": {
+          "english": "Flown on PID %d, rates %d. Switch to them to save.",
+          "translation": "Vol sur PID %d, taux %d. Activez-les pour enregistrer.",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 50
+        },
+        "other_pid_fmt": {
+          "english": "Flown on PID %d. Switch to it to save.",
+          "translation": "Vol sur PID %d. Activez-le pour enregistrer.",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 38
+        },
+        "other_rate_fmt": {
+          "english": "Flown on rates %d. Switch to them to save.",
+          "translation": "Vol sur taux %d. Activez-les pour enregistrer.",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 42
         }
       },
       "setup_wizard": {

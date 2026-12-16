@@ -8379,6 +8379,13 @@
           "reverse_text": false,
           "translation": "Opções Alerta Pré-timer"
         },
+        "tune_saved": {
+          "english": "Tune data saved",
+          "max_length": 15,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Dados de ajuste salvos"
+        },
         "tx_battery_default": {
           "english": "Default",
           "max_length": 7,
@@ -12972,6 +12979,27 @@
           "needs_translation": false,
           "reverse_text": false,
           "translation": "Voo não salvo. Nova tentativa ao desarmar."
+        },
+        "other_pid_fmt": {
+          "english": "Flown on PID %d. Switch to it to save.",
+          "max_length": 38,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Voado no PID %d. Mude para ele para salvar."
+        },
+        "other_profile_fmt": {
+          "english": "Flown on PID %d, rates %d. Switch to them to save.",
+          "max_length": 50,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Voado no PID %d, taxas %d. Mude para eles para salvar."
+        },
+        "other_rate_fmt": {
+          "english": "Flown on rates %d. Switch to them to save.",
+          "max_length": 42,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Voado nas taxas %d. Mude para elas para salvar."
         },
         "pitch": {
           "english": "Pitch",

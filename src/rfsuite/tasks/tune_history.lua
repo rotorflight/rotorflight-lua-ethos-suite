@@ -8,6 +8,12 @@
 -- so the next flight is measured on its own. The Tune Advisor page works from
 -- the saved flights, not from the FC.
 --
+-- The FC keeps a flight through a profile switch, so one flown on idle-up and
+-- landed on normal is read while normal is active. It is asked which profiles
+-- and settings the numbers were measured on, and the flight is saved with
+-- those. Firmware that cannot tell answers with an MSP error: then the two
+-- settings are read as above and the flight gets the active profiles.
+--
 -- Event-driven from "session.update", no scheduler job: a capture is armed
 -- by a disarm and runs once the link and aircraft identity are there, so a
 -- flight that ends during a link loss is still captured on reconnect to the
@@ -69,12 +75,13 @@ local refusedOnFc = false         -- the FC holds a flight this layout refused: 
 local nextAt = 0                  -- no request before this os.clock()
 local failures = 0                -- link errors since the last disarm
 local saveFailures = 0            -- history write failures since the last disarm
-local capture = {mcuId = nil, modelName = nil, replies = {}, settings = {}}
+-- flown: what the FC says the flight was measured on; false: its firmware cannot tell; nil: not asked yet
+local capture = {mcuId = nil, modelName = nil, replies = {}, settings = {}, flown = nil}
 -- The latest session snapshot's fields this task reads, copied rather than
 -- holding on to the snapshot table
 local link = {armed = nil, connected = false, mcuId = nil, mcuIdReady = false, apiVersionSupported = nil, craftName = nil,
   fcVersion = nil, support = nil, pidProfile = nil, rateProfile = nil}
-local lastSeconds = {}            -- by mcuId: flight_seconds of the last flight saved
+local lastSaved = {}              -- by mcuId: the last flight saved (heldOf), until a clear for it is answered
 local held = {}                   -- by mcuId: the last flight saved (heldOf), until a clear for it is answered or a new link
 local state = nil                 -- last "tune_history.state" published
 
@@ -109,10 +116,19 @@ end
 local function clearReplies()
   for i = #capture.replies, 1, -1 do capture.replies[i] = nil end
   for i = #capture.settings, 1, -1 do capture.settings[i] = nil end
+  capture.flown = nil
+end
+
+-- The profiles the flight being captured was flown on; nil when not known
+local function flownProfiles()
+  local flown = capture.flown
+  if flown then return flown.pidProfile, flown.rateProfile end
+  return link.pidProfile, link.rateProfile
 end
 
 -- The settings the statistics do not carry (issues #2639, #2640, #2642) are
--- read after the three axes and stored on every axis row of the flight; see
+-- stored on every axis row of the flight. They come with the profiles flown
+-- (requestFlown); without that answer they are read after the three axes, see
 -- lib/tune_history_settings.lua for the two reads.
 local SETTINGS_COUNT = 2
 
@@ -141,7 +157,7 @@ end
 local function onCleared(target)
   waitFor(0)
   clearPending = false
-  lastSeconds[target] = nil  -- that FC holds nothing now
+  lastSaved[target] = nil    -- that FC holds nothing now
   held[target] = nil         -- so its next reading contains no saved flight
   publishState()
 end
@@ -205,10 +221,26 @@ end
 
 local onData
 local onSetting
+local onFlown
 
 local function requestAxis(axis)
   busy = true
   bus.publish("msp.request", tuneAdvisor.buildReadMessage(axis, onData, onError))
+end
+
+local function onFlownError(reason, refused)
+  if reason == true then
+    capture.flown = false
+    waitFor(0)
+    publishState()
+    return
+  end
+  onError(reason, refused)
+end
+
+local function requestFlown()
+  busy = true
+  bus.publish("msp.request", tuneAdvisor.buildFlownMessage(onFlown, onFlownError))
 end
 
 local function requestSetting(index)
@@ -238,7 +270,8 @@ local function heldOf(replies, date, seconds)
       n = n + 1; v[n] = a.collBands[i].count
     end
   end
-  return {pid = link.pidProfile, rate = link.rateProfile, date = date, seconds = seconds, v = v}
+  local pid, rate = flownProfiles()
+  return {pid = pid, rate = rate, date = date, seconds = seconds, v = v}
 end
 
 -- Whether this reading holds the held flight as well: the FC was not cleared
@@ -248,7 +281,7 @@ end
 -- its counts is smaller. False and the first test that failed otherwise.
 local function containsHeld(h, replies, seconds)
   if not h then return false, "no saved flight held" end
-  local pid, rate = link.pidProfile, link.rateProfile
+  local pid, rate = flownProfiles()
   if pid == nil or rate == nil or pid ~= h.pid or rate ~= h.rate then return false, "profiles" end
   if seconds <= h.seconds then return false, "seconds" end
   local v, n = h.v, 0
@@ -272,6 +305,23 @@ local function containsHeld(h, replies, seconds)
   return true
 end
 
+-- Whether this reading is the flight saved last from this FC, read again because
+-- its clear never got through and nothing was flown since: the same seconds, the
+-- same profiles flown and every tune value and count the same. The seconds alone
+-- are not enough: a flight of the same length on other profiles is another flight,
+-- and skipping it would clear it off the FC unsaved.
+local function sameAsSaved(h, current)
+  if not h or h.seconds ~= current.seconds or h.pid ~= current.pid or h.rate ~= current.rate then
+    return false
+  end
+  local v, w = h.v, current.v
+  if #v ~= #w then return false end
+  for i = 1, #v do
+    if v[i] ~= w[i] then return false end
+  end
+  return true
+end
+
 -- All three axes and both settings are in: save them as one flight, then clear the FC.
 local function finishCapture()
   local replies = capture.replies
@@ -285,23 +335,26 @@ local function finishCapture()
       return
     end
   end
-  -- The settings are read at capture, not during the flight: the FC keeps no
-  -- snapshot of them, so a change made after the flight and before this capture
-  -- lands on it. Every axis row carries them
+  -- Firmware that cannot tell what was flown keeps no snapshot of the settings:
+  -- they are read at capture, so a change made after the flight and before this
+  -- capture lands on it. Every axis row carries them
   local rc, pid = capture.settings[1], capture.settings[2]
+  local pidProfile, rateProfile = flownProfiles()
   for i = 1, #replies do
     local a = replies[i].a
     a.polar = rc.cyclic_polarity
     a.ring = rc.cyclic_ring
     a.relaxType = pid.iterm_relax_type
-    -- The profiles the flight was flown on: the FC resets its statistics when they change, so
-    -- they are the ones active now. 0 when the session does not know them (#2785).
-    a.pidProfile = link.pidProfile or 0
-    a.rateProfile = link.rateProfile or 0
+    -- The profiles the flight was flown on. Without the FC's answer the active ones: firmware
+    -- that cannot tell resets its statistics when they change. 0 when the session does not know
+    -- them (#2785).
+    a.pidProfile = pidProfile or 0
+    a.rateProfile = rateProfile or 0
   end
-  -- 0: no acro flight. Same as last time: the clear after that flight never
-  -- got through and nothing new was flown.
-  if seconds > 0 and lastSeconds[mcuId] ~= seconds then
+  -- 0: no acro flight. The same as the flight saved last: the clear after that
+  -- flight never got through and nothing new was flown.
+  local current = seconds > 0 and heldOf(replies, nil, seconds) or nil
+  if current and not sameAsSaved(lastSaved[mcuId], current) then
     -- A flight saved before and not cleared off the FC since: this reading may hold it too
     local previous = nil
     local contains, why = containsHeld(held[mcuId], replies, seconds)
@@ -321,8 +374,9 @@ local function finishCapture()
       return
     end
     saveFailures = 0
-    lastSeconds[mcuId] = seconds
-    held[mcuId] = heldOf(replies, date, seconds)
+    current.date = date
+    lastSaved[mcuId] = current
+    held[mcuId] = current
     if marked then
       print("[tune_history] reading holds the saved flight (FC not cleared): saved as containing it")
     elseif previous == nil and why ~= "no saved flight held" then
@@ -369,6 +423,20 @@ onSetting = function(data)
   publishState()
 end
 
+onFlown = function(flown)
+  if not capture.replies[1] or flown.seconds ~= capture.replies[1].seconds then
+    -- The FC restarted or flew since the axes were read: start again
+    clearReplies()
+    failed()
+    publishState()
+    return
+  end
+  capture.flown = flown
+  for i = 1, SETTINGS_COUNT do capture.settings[i] = flown.settings[i] end
+  finishCapture()
+  publishState()
+end
+
 -- Sends the next request when one is due
 local function advance()
   -- Firmware without the Tune Advisor (issue #2579): nothing is sent, and a flight
@@ -403,6 +471,8 @@ local function advance()
       finishCapture()             -- a save that failed, tried again
     elseif #capture.replies < tuneAdvisor.AXIS_COUNT then
       requestAxis(#capture.replies + 1)
+    elseif capture.flown == nil then
+      requestFlown()
     else
       requestSetting(#capture.settings + 1)
     end

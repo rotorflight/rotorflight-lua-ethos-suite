@@ -8379,6 +8379,13 @@
           "reverse_text": false,
           "translation": "计时前提示选项"
         },
+        "tune_saved": {
+          "english": "Tune data saved",
+          "max_length": 15,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "调参数据已保存"
+        },
         "tx_battery_default": {
           "english": "Default",
           "max_length": 7,
@@ -12972,6 +12979,27 @@
           "needs_translation": false,
           "reverse_text": false,
           "translation": "飞行记录未保存。下次解除锁定时重试。"
+        },
+        "other_pid_fmt": {
+          "english": "Flown on PID %d. Switch to it to save.",
+          "max_length": 38,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "飞行于 PID %d。切换到它以保存。"
+        },
+        "other_profile_fmt": {
+          "english": "Flown on PID %d, rates %d. Switch to them to save.",
+          "max_length": 50,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "飞行于 PID %d、速率 %d。切换到它们以保存。"
+        },
+        "other_rate_fmt": {
+          "english": "Flown on rates %d. Switch to them to save.",
+          "max_length": 42,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "飞行于速率 %d。切换到它以保存。"
         },
         "pitch": {
           "english": "Pitch",

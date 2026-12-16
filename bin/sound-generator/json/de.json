@@ -556,5 +556,11 @@
     "english": "Telemetry recovered",
     "translation": "Telemetrie wiederhergestellt",
     "needs_translation": false
+  },
+  {
+    "file": "events/alerts/tunesaved.wav",
+    "english": "Tune data saved",
+    "translation": "Tuning-Daten gespeichert",
+    "needs_translation": false
   }
 ]

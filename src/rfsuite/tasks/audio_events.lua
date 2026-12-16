@@ -90,6 +90,16 @@ local TELEMETRY_LOST_SOUNDS = {
 local TELEMETRY_OK_SOUNDS = {
   {"events", "alerts/telemetryok.wav"},
 }
+-- A flight's Tune Advisor data written to the radio (tasks/tune_history.lua
+-- publishes "tune_history.saved"). Until then it is only in the flight
+-- controller's RAM, so this is the pilot's cue that the pack can come out.
+local TUNE_SAVED_SOUNDS = {
+  {"events", "alerts/tunesaved.wav"},
+}
+-- How long "Tune data saved" holds the speaking gate
+local TUNE_SAVED_SPEAK_SECONDS = 1.5
+-- Set by the save, cleared once spoken (or dropped with the setting off)
+local tuneSavedPending = false
 local craftNameAnnounced = false
 local lastSmartfuelAnnounced = nil
 -- Whether a numeric fuel reading has been evaluated yet, as opposed to merely
@@ -108,6 +118,10 @@ local adjChangedAt = nil
 -- window above that is what turns a burst of clicks into one announcement.
 local ADJ_SETTLE_SECONDS = 0.35
 local speakingUntil = 0
+-- The same deadline, but kept through a disconnect, which resets speakingUntil:
+-- a callout queued before the link went is still playing. announceTuneSaved()
+-- waits for it too. Reset by audio_events.reset().
+local spokenUntil = 0
 -- State changes that had to wait for the speaking gate in the current tick.
 -- Their key is left out of `previous` by rememberCurrent(), so the same change
 -- is compared again on the next tick and spoken then (issue #2503). Cleared by
@@ -263,6 +277,7 @@ end
 local function markSpoken(now, duration)
   local untilAt = now + duration
   if untilAt > speakingUntil then speakingUntil = untilAt end
+  if untilAt > spokenUntil then spokenUntil = untilAt end
 end
 
 local function updateRollingAverage(key, value, window)
@@ -350,8 +365,13 @@ local function onSettingsUpdate(snapshot)
   if events.adj_f ~= true then adjWavs = nil end
 end
 
+local function onTuneSaved()
+  tuneSavedPending = true
+end
+
 bus.subscribe("session.update", onSessionUpdate)
 bus.subscribe("settings.update", onSettingsUpdate)
+bus.subscribe("tune_history.saved", onTuneSaved)
 
 local function ensureSettings()
   if not settings then
@@ -741,6 +761,24 @@ local function announceTelemetryRecovered(now)
   haptic()
 end
 
+-- Spoken once per save, after whatever the disarm itself set off (the flight
+-- stats, a voltage callout) has finished. Not gated on the link: a pilot who
+-- unplugs the pack the moment the save lands still gets told it is safe.
+local function announceTuneSaved(now)
+  if not tuneSavedPending then return end
+  if not events.tune_saved then
+    tuneSavedPending = false
+    return
+  end
+  -- After any callout still playing, also one queued before a disconnect
+  if not canSpeak(now) or now < spokenUntil then return end
+  tuneSavedPending = false
+  local path = firstResolvedSound(TUNE_SAVED_SOUNDS)
+  if not path then return end
+  system.playFile(path)
+  markSpoken(now, TUNE_SAVED_SPEAK_SECONDS)
+end
+
 -- The flight controller has gone quiet while the RF link is up (#2664). session.lua
 -- decides that and publishes each edge; this announces it. A lost RF link is the
 -- radio's own announcement, so it is not spoken here.
@@ -1115,6 +1153,7 @@ end
 function audio_events.wakeup()
   ensureSettings()
   local now = os.clock()
+  announceTuneSaved(now)
   if session.connected ~= true then
     -- Nothing writes the state reset below while the link is down, so only the
     -- first tick of an outage has anything to reset. Later ticks only keep
@@ -1200,6 +1239,8 @@ function audio_events.reset()
   speakingUntil = 0
   mainPowerLostActive = false
   connectionLostAt = nil
+  tuneSavedPending = false
+  spokenUntil = 0
   lowVoltageHoldStart = nil
   for key in pairs(rollingSamples) do rollingSamples[key] = nil end
 end

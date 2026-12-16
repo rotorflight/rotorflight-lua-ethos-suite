@@ -2442,6 +2442,13 @@
           "reverse_text": false,
           "max_length": 14
         },
+        "tune_saved": {
+          "english": "Tune data saved",
+          "translation": "Dati di taratura salvati",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 15
+        },
         "alert_repeat_interval": {
           "english": "Repeat interval",
           "translation": "Rintervallo di ripetizione",
@@ -9159,6 +9166,27 @@
           "needs_translation": false,
           "reverse_text": false,
           "max_length": 48
+        },
+        "other_profile_fmt": {
+          "english": "Flown on PID %d, rates %d. Switch to them to save.",
+          "translation": "Volato su PID %d, escursioni %d. Attivali per salvare.",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 50
+        },
+        "other_pid_fmt": {
+          "english": "Flown on PID %d. Switch to it to save.",
+          "translation": "Volato su PID %d. Attivalo per salvare.",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 38
+        },
+        "other_rate_fmt": {
+          "english": "Flown on rates %d. Switch to them to save.",
+          "translation": "Volato su escursioni %d. Attivale per salvare.",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 42
         }
       },
       "setup_wizard": {
