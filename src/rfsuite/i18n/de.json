@@ -8379,6 +8379,13 @@
           "reverse_text": false,
           "translation": "Vor-Timer-Alarmierungsoptionen"
         },
+        "tune_saved": {
+          "english": "Tune data saved",
+          "max_length": 15,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Tune-Daten gespeichert"
+        },
         "tx_battery_default": {
           "english": "Default",
           "max_length": 7,
@@ -12972,6 +12979,27 @@
           "needs_translation": false,
           "reverse_text": false,
           "translation": "Flug nicht gespeichert. Neuer Versuch beim nächsten Disarm."
+        },
+        "other_pid_fmt": {
+          "english": "Flown on PID %d. Switch to it to save.",
+          "max_length": 38,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Geflogen auf PID %d. Zum Speichern wechseln."
+        },
+        "other_profile_fmt": {
+          "english": "Flown on PID %d, rates %d. Switch to them to save.",
+          "max_length": 50,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Geflogen auf PID %d, Raten %d. Zum Speichern wechseln."
+        },
+        "other_rate_fmt": {
+          "english": "Flown on rates %d. Switch to them to save.",
+          "max_length": 42,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Geflogen auf Raten %d. Zum Speichern wechseln."
         },
         "pitch": {
           "english": "Pitch",

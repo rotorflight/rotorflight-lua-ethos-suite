@@ -894,6 +894,8 @@ local function newTaskRig(events, source, evaluate)
     return n
   end
   function rig.lastPlayed() return played[#played] end
+  -- A bus event the task subscribes to, such as tasks/tune_history.lua's "tune_history.saved"
+  function rig.publish(topic, payload) handlers[topic](payload) end
   -- For the case where a pack carries none of the loss sounds.
   function rig.noSounds() scriptFiles = {} end
   return rig
@@ -1302,6 +1304,124 @@ out("")
 out("case 8: the telemetry link, gated by the armed state")
 telemetryLinkChecks()
 repeatChecks()
+
+-- ---------------------------------------------------------------------------
+-- "Tune data saved" after tasks/tune_history.lua writes a flight
+-- ---------------------------------------------------------------------------
+
+local TUNE_SAVED_FILE = "SCRIPTS:/rfsuite/audio/en/default/events/alerts/tunesaved.wav"
+
+local function tuneSavedChecks()
+  local function newRig(events, source)
+    local rig = newTaskRig(withStoreDefaults(events), source)
+    scriptFiles[TUNE_SAVED_FILE] = true
+    return rig
+  end
+
+  -- The store's default: on
+  do
+    local savedStore = package.loaded["rfsuite.lib.settings_store"]
+    package.loaded["rfsuite.lib.settings_store"] = nil
+    local store = assert(loadfile("lib/settings_store.lua"))()
+    package.loaded["rfsuite.lib.settings_store"] = savedStore
+    check("tune_saved is on by default", store.audioEvents({events = {}}).tune_saved == true)
+    check("tune_saved = false is kept", store.audioEvents({events = {tune_saved = false}}).tune_saved == false)
+  end
+
+  -- Saved while connected: spoken once on the next wakeup, never again
+  do
+    local rig = newRig({tune_saved = true})
+    rig.setClock(0); rig.step({connected = true, isArmed = false})
+    rig.publish("tune_history.saved", "mcu1")
+    rig.setClock(1); rig.step({connected = true, isArmed = false})
+    check("a saved flight says tunesaved.wav", rig.count("tunesaved.wav") == 1,
+      "tunesaved.wav played " .. rig.count("tunesaved.wav") .. "x")
+    rig.setClock(5); rig.step({connected = true, isArmed = false})
+    check("it is said once per save", rig.count("tunesaved.wav") == 1,
+      "tunesaved.wav played " .. rig.count("tunesaved.wav") .. "x")
+    rig.publish("tune_history.saved", "mcu1")
+    rig.setClock(9); rig.step({connected = true, isArmed = false})
+    check("the next save is said again", rig.count("tunesaved.wav") == 2,
+      "tunesaved.wav played " .. rig.count("tunesaved.wav") .. "x")
+  end
+
+  -- Setting off: nothing, and nothing left over when it is turned back on
+  do
+    local events = withStoreDefaults({tune_saved = false})
+    local rig = newTaskRig(events)
+    scriptFiles[TUNE_SAVED_FILE] = true
+    rig.setClock(0); rig.step({connected = true})
+    rig.publish("tune_history.saved", "mcu1")
+    rig.setClock(1); rig.step({connected = true})
+    check("with the setting off a save says nothing", rig.count("tunesaved.wav") == 0,
+      "tunesaved.wav played " .. rig.count("tunesaved.wav") .. "x")
+    events.tune_saved = true
+    rig.setClock(2); rig.step({connected = true})
+    check("a save made while it was off is not said later", rig.count("tunesaved.wav") == 0,
+      "tunesaved.wav played " .. rig.count("tunesaved.wav") .. "x")
+  end
+
+  -- Waits for the disarm callout to finish, then speaks
+  do
+    local rig = newRig({tune_saved = true, armflags = true})
+    rig.setClock(0); rig.step({connected = true, isArmed = true})
+    rig.setClock(1); rig.step({connected = true, isArmed = false})  -- "disarmed"
+    rig.publish("tune_history.saved", "mcu1")
+    rig.setClock(1.1); rig.step({connected = true, isArmed = false})
+    check("it does not talk over the disarm callout", rig.count("tunesaved.wav") == 0,
+      "tunesaved.wav played " .. rig.count("tunesaved.wav") .. "x")
+    rig.setClock(2); rig.step({connected = true, isArmed = false})
+    check("it is said once the disarm callout is over", rig.count("tunesaved.wav") == 1,
+      "tunesaved.wav played " .. rig.count("tunesaved.wav") .. "x")
+  end
+
+  -- The link goes while the disarm callout still plays. A disconnect resets the
+  -- speaking gate, but the callout queued before it is still playing: the save,
+  -- told before or after the disconnect, waits for it all the same.
+  for _, savedAfter in ipairs({false, true}) do
+    local when = savedAfter and "saved after the disconnect" or "saved before the disconnect"
+    local rig = newRig({tune_saved = true, armflags = true})
+    rig.setClock(0); rig.step({connected = true, isArmed = true})
+    rig.setClock(1); rig.step({connected = true, isArmed = false})  -- "disarmed", 0.45 s
+    if not savedAfter then rig.publish("tune_history.saved", "mcu1") end
+    rig.setClock(1.1); rig.step({connected = false})                 -- the gate is reset here
+    if savedAfter then rig.publish("tune_history.saved", "mcu1") end
+    rig.setClock(1.2); rig.step({connected = false})
+    check(when .. ": it still waits for the disarm callout", rig.count("tunesaved.wav") == 0,
+      "tunesaved.wav played " .. rig.count("tunesaved.wav") .. "x")
+    rig.setClock(1.5); rig.step({connected = false})
+    check(when .. ": it is said once that is over", rig.count("tunesaved.wav") == 1,
+      "tunesaved.wav played " .. rig.count("tunesaved.wav") .. "x")
+  end
+
+  -- The pack unplugged right after the save: still said with the link down
+  do
+    local rig = newRig({tune_saved = true})
+    rig.setClock(0); rig.step({connected = true})
+    rig.publish("tune_history.saved", "mcu1")
+    rig.setClock(1); rig.step({connected = false})
+    check("a save is said even when the link has just gone", rig.count("tunesaved.wav") == 1,
+      "tunesaved.wav played " .. rig.count("tunesaved.wav") .. "x")
+  end
+
+  -- Can-fail: without the setting test, the setting off still speaks
+  do
+    local source = readFile(AUDIO_PATH)
+    local stripped = source:gsub("if not events%.tune_saved then", "if false then", 1)
+    check("the setting test could be located in announceTuneSaved()", stripped ~= source)
+    local rig = newTaskRig(withStoreDefaults({tune_saved = false}), stripped)
+    scriptFiles[TUNE_SAVED_FILE] = true
+    rig.setClock(0); rig.step({connected = true})
+    rig.publish("tune_history.saved", "mcu1")
+    rig.setClock(1); rig.step({connected = true})
+    check("without the setting test a save is said with it off (this check can go red)",
+      rig.count("tunesaved.wav") == 1, "tunesaved.wav played " .. rig.count("tunesaved.wav") .. "x")
+  end
+end
+
+out("")
+out("case 9: \"Tune data saved\" after a flight is written")
+tuneSavedChecks()
 
 -- Put the globals the rigs replaced back, so nothing after this case -- the
 -- summary today, anything added later -- runs against a stub.

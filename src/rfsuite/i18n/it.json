@@ -8379,6 +8379,13 @@
           "reverse_text": false,
           "translation": "Opzioni Avviso Pre-timer"
         },
+        "tune_saved": {
+          "english": "Tune data saved",
+          "max_length": 15,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Dati di taratura salvati"
+        },
         "tx_battery_default": {
           "english": "Default",
           "max_length": 7,
@@ -12972,6 +12979,27 @@
           "needs_translation": false,
           "reverse_text": false,
           "translation": "Volo non salvato. Nuovo tentativo al prossimo disarmo."
+        },
+        "other_pid_fmt": {
+          "english": "Flown on PID %d. Switch to it to save.",
+          "max_length": 38,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Volato su PID %d. Attivalo per salvare."
+        },
+        "other_profile_fmt": {
+          "english": "Flown on PID %d, rates %d. Switch to them to save.",
+          "max_length": 50,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Volato su PID %d, escursioni %d. Attivali per salvare."
+        },
+        "other_rate_fmt": {
+          "english": "Flown on rates %d. Switch to them to save.",
+          "max_length": 42,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Volato su escursioni %d. Attivale per salvare."
         },
         "pitch": {
           "english": "Pitch",

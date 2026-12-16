@@ -4,6 +4,12 @@
 -- commands with no MSP API version change: an FC without them answers with
 -- an error, which the page reports as "needs newer firmware".
 --
+-- Axis 3 asks what the statistics were measured on instead (buildFlownMessage):
+-- 9 bytes, U8 version, U8 flags (axis bits 3), U16 seconds, U8 PID profile,
+-- U8 rate profile (from 1), U8 cyclic polarity, U8 cyclic ring, U8 I-term
+-- relax type. The FC keeps a flight through a profile switch, so these need
+-- not be the active ones. Firmware before that answers with an MSP error.
+--
 -- One axis per request: the request payload is U8 axis (0 roll, 1 pitch,
 -- 2 yaw). The reply is 51 bytes, the most one CRSF frame carries (the
 -- firmware sends a reply that exactly fills a frame as two), and 12
@@ -71,6 +77,7 @@ local RATES_TYPE_ACTUAL = 4
 -- and its one-byte values as value x scale
 local PAYLOAD_VERSION = 3
 local REPLY_LENGTH = 51
+local FLOWN_LENGTH = 9
 local GAIN_SCALE = 64        -- ffGain, band gains, meanOvershoot: U8, 0..3.98
 local CORR_SCALE = 100       -- ffCorr: S8, -1.27..1.27
 local FRACTION_SCALE = 100   -- fullRatio, meanRebound, meanCounter: U8, 0..2.55
@@ -193,6 +200,39 @@ function msp_tune_advisor.decode(buf)
   return data
 end
 
+-- {seconds, pidProfile, rateProfile (from 1), settings = {polarity and ring, relax type}}, the
+-- settings shaped like the two replies of lib/tune_history_settings.lua; nil when the reply is
+-- not that one (a late axis reply, another layout)
+function msp_tune_advisor.decodeFlown(buf)
+  if type(buf) ~= "table" or #buf ~= FLOWN_LENGTH or buf[1] ~= PAYLOAD_VERSION or buf[2] % 4 ~= AXIS_COUNT then
+    return nil
+  end
+  return {
+    seconds = buf[3] + buf[4] * 256,
+    pidProfile = buf[5],
+    rateProfile = buf[6],
+    settings = {{cyclic_polarity = buf[7], cyclic_ring = buf[8]}, {iterm_relax_type = buf[9]}},
+  }
+end
+
+-- The settings are those of the rc_tuning and pid_profile fixtures
+local SIM_FLOWN = {PAYLOAD_VERSION, AXIS_COUNT + RATES_TYPE_ACTUAL * 8, 147, 0, 1, 1, 0, 150, 0}
+
+-- onError(true): the firmware cannot tell
+function msp_tune_advisor.buildFlownMessage(onData, onError)
+  return {
+    command = READ_COMMAND,
+    payload = {AXIS_COUNT},
+    processReply = function(_, buf)
+      local data = msp_tune_advisor.decodeFlown(buf)
+      if data then onData(data) else onError("not the profiles flown") end
+    end,
+    errorHandler = onError,
+    maxRetries = 2,
+    simulatorResponse = SIM_FLOWN,
+  }
+end
+
 local simulatorResponses = {}
 
 -- axis: 1 roll, 2 pitch, 3 yaw
@@ -204,6 +244,8 @@ function msp_tune_advisor.buildReadMessage(axis, onData, onError)
     processReply = function(_, buf)
       local data, reason, refused = msp_tune_advisor.decode(buf)
       if not data then
+        -- A late answer to buildFlownMessage is not another layout: asked again
+        if msp_tune_advisor.decodeFlown(buf) then refused = nil end
         -- `errorHandler` below answers an MSP error reply with `reason` alone, so a caller
         -- that tests the third value sees nil there and can still tell the two apart.
         if onError then onError(reason, refused) end

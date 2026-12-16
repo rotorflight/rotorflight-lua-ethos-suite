@@ -7250,6 +7250,12 @@
           "needs_translation": false,
           "translation": "Pre-timer Alert Options"
         },
+        "tune_saved": {
+          "english": "Tune data saved",
+          "max_length": 15,
+          "needs_translation": false,
+          "translation": "Tune data saved"
+        },
         "tx_battery_default": {
           "english": "Default",
           "max_length": 7,
@@ -11333,6 +11339,24 @@
           "max_length": 48,
           "needs_translation": false,
           "translation": "Last flight not saved. Retry at the next disarm."
+        },
+        "other_pid_fmt": {
+          "english": "Flown on PID %d. Switch to it to save.",
+          "max_length": 38,
+          "needs_translation": false,
+          "translation": "Flown on PID %d. Switch to it to save."
+        },
+        "other_profile_fmt": {
+          "english": "Flown on PID %d, rates %d. Switch to them to save.",
+          "max_length": 50,
+          "needs_translation": false,
+          "translation": "Flown on PID %d, rates %d. Switch to them to save."
+        },
+        "other_rate_fmt": {
+          "english": "Flown on rates %d. Switch to them to save.",
+          "max_length": 42,
+          "needs_translation": false,
+          "translation": "Flown on rates %d. Switch to them to save."
         },
         "pitch": {
           "english": "Pitch",

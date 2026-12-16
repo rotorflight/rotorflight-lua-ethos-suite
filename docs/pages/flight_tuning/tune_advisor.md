@@ -19,11 +19,22 @@ now. A flight on another PID or rate profile is left out too, even with the same
 are only combined when the radio knew both profiles. A useful set is about ten seconds of rolls, flips and pirouettes with the stick centred after each one,
 which one flight may or may not give.
 
+You can fly on one PID or rate profile and land on another, for example fly on idle-up and land on normal, when the
+firmware keeps a flight through a profile switch. The flight controller then measures two profile pairs side by
+side and tells the radio which one the numbers belong to: the one with the most acro flight since you armed. The
+flight is saved under those profiles, with their Cyclic polarity, Cyclic ring and I-term Relax type. While other
+profiles are active than the newest flight's, the suggestions end with "Flown on PID 2, rates 1. Switch to them to
+save." and *Save* is greyed out. When the radio knows only one of the two, only that one is named, for example
+"Flown on rates 2. Switch to them to save." On older firmware such a flight is lost or cut short (see *Adjustment functions*):
+stay on the profiles you flew until the flight is saved.
+
 Each time you disarm, the background task reads all three axes from the flight controller, and the settings the
 measurements do not carry (Cyclic polarity and ring, I-term Relax type), saves them as one flight, then clears the
 flight controller so the next flight is measured on its own. This happens whether or not
 this page is open. It starts 5 seconds after the disarm and takes about 10 seconds, with pauses between the reads
-so telemetry sensors keep updating meanwhile. If the link drops the reading three times, the radio tries again at
+so telemetry sensors keep updating meanwhile. Once the flight is saved the radio says "Tune data saved": until then
+the measurements are only in the flight controller, and unplugging the pack loses them. The callout can be turned
+off under *Settings* → *Audio* → *Events* → *State callouts*. If the link drops the reading three times, the radio tries again at
 the next disarm; the flight controller keeps the measurements until then. The same applies when the history file
 cannot be written (for example a full or locked SD card): the radio tries three times, about 5 seconds apart, then
 waits for the next disarm, and does not clear the flight controller, so the flight is not lost. After a reconnect, the radio reads the
@@ -84,7 +95,7 @@ version is known, nothing is sent.
 | Stops | How much the heli bounces back after you centre the stick, as a share of the turn rate. Needs 10 stops. "Shaking 49 deg/s" instead means the heli oscillates with the stick centred (see the rules below). |
 | Suggested changes | Up to three changes, each named by the page and setting to change and in the units that page shows, for example *PIDs > Roll > F: 100 -> 80* and *Rates > Roll > Rate: 720 -> 900*. When there is something *Save* can write, a last line says so. After they are written, this shows "Changes saved to the flight controller" until the next flight is saved. |
 | Why | The reason for each change, and a fact worth knowing when there is room (for example how much faster the heli turns at high collective). |
-| Save button | Writes the suggested changes for the shown axis to the flight controller. Enabled only while connected, disarmed, with a known PID profile and with a change it can write. See *Applying the changes* below. |
+| Save button | Writes the suggested changes for the shown axis to the flight controller. Enabled only while connected, disarmed, with a known PID profile, with the newest flight's PID and rate profile active, and with a change it can write. See *Applying the changes* below. |
 | Tool button | Erases this model's saved flights, and the flight controller's current measurements, after asking to confirm. |
 
 The suggestions follow these rules:
@@ -186,11 +197,14 @@ record.
 ## Adjustment functions
 
 In-flight adjustments (*Setup* → *Controls* → *Adjustments*) can change settings the advisor compares (P, F, B and
-the rates per axis) and can switch the PID and rate profile. *Save* never switches a profile: it writes to the PID
-and rate profile that are active when you press it, and stops if they change while it reads and writes. It does not
-compare them with the profiles the flights were flown on, only the values. The firmware applies an adjustment
+the rates per axis) and can switch the PID and rate profile. *Save* never switches a profile: it is available
+only while the PID and rate profile of the newest flight are active (when the radio knows them), and stops if they
+change while it reads and writes. The firmware applies an adjustment
 straight away and saves it when you disarm.
 
+- **A profile switch during a flight keeps the flight** on firmware that tells the radio which profiles were flown
+  (see the top of this page). It keeps two profile pairs; a third one replaces the pair with the least data. What the
+  next points say about a profile switch is for firmware without that.
 - **Adjusting during a flight starts the measurements again.** On firmware that has rotorflight-firmware pull
   request #607, a PID or rate profile switch during a flight, or a change to a P, I, D, F, B or O gain, Iterm Relax
   Cutoff, the PID mode, the rates type, a rate or an expo, makes the flight controller drop what it has measured and start again
@@ -213,12 +227,14 @@ straight away and saves it when you disarm.
   knob moves, and at every power-up while its range is enabled, the value goes back to what the knob says. A value
   written by *Save* then lasts only until that happens. Before applying advice to a setting, set its *Mapped*
   adjustment's *Type* to *Off*, or leave the knob where it gives the new value.
-- The advice refreshes when the active PID profile changes, so its P cap follows the new profile. Before its first
+- The page refreshes when the active PID or rate profile changes, so *Save* comes back once you switch to the
+  profiles flown. Your own P, F and rates are looked up on the PID profile flown. Before its first
   write, *Save* checks the profiles, the compared settings of the shown axis (for Roll with polar cyclic, the Cyclic
   rates rather than Roll's own) and each change's starting value. So an adjustment to P, F, B or a rate made since
   the flights stops it with nothing changed, as long as the value still differs when *Save* reads it; an adjustment
   on another axis, or one set back, does not. An adjustment to an I or D gain, a master gain or an expo does not
-  stop it either. It checks the profiles before each write: a switch before the first write stops it with nothing changed, and a switch between
+  stop it either. It asks the flight controller which profiles are active and stops with nothing changed unless they
+  are the ones the newest flight was saved under, even when the telemetry does not report them. It checks the profiles before each write: a switch before the first write stops it with nothing changed, and a switch between
   two writes stops it with nothing saved (see *Applying the changes*).
 
 ## Source

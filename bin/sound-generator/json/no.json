@@ -556,5 +556,11 @@
     "english": "Telemetry recovered",
     "translation": null,
     "needs_translation": true
+  },
+  {
+    "file": "events/alerts/tunesaved.wav",
+    "english": "Tune data saved",
+    "translation": "Innstillingsdata lagret",
+    "needs_translation": false
   }
 ]

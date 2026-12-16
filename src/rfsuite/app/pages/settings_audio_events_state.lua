@@ -2,7 +2,8 @@
 --
 -- Everything the suite announces when a state changes rather than when a
 -- value crosses a threshold: arming flags, governor state, the three profile
--- switches, and the two adjustment callouts. Seven independent booleans with
+-- switches, the two adjustment callouts, and the Tune Advisor flight being
+-- saved after a disarm. Eight independent booleans with
 -- no dependent fields, which is why this page needs no enable rules at all.
 --
 -- The adjustment callouts were their own expansion panel ("Adjustment
@@ -28,6 +29,7 @@ local function open(opts)
     fields.batteryProfile = ctx.addBool("@i18n(app.modules.settings.battery_profile_event)@", "battery_profile")
     fields.adjFunction = ctx.addBool("@i18n(app.modules.settings.adj_function)@", "adj_f")
     fields.adjValue = ctx.addBool("@i18n(app.modules.settings.adj_value)@", "adj_v")
+    fields.tuneSaved = ctx.addBool("@i18n(app.modules.settings.tune_saved)@", "tune_saved")
   end)
 end
 

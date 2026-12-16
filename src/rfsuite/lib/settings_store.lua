@@ -74,6 +74,11 @@ local DEFAULTS = {
     -- a bench power-down silent, so what is left is a link loss with the rotors
     -- turning -- the one event here a pilot must not have to notice himself.
     telemetry_lost = true,
+    -- Announce that a flight's Tune Advisor data is saved on the radio
+    -- (tasks/tune_history.lua, some 15 s after a disarm). On by default: until
+    -- then the data is only in the flight controller's RAM, and unplugging the
+    -- pack loses it, so this is the pilot's cue that the pack can come out.
+    tune_saved = true,
     pid_profile = true,
     rate_profile = true,
     battery_profile = true,
@@ -188,6 +193,7 @@ local function normalizeEvents(values)
   events.voltage_hold = clampNumber(events.voltage_hold, DEFAULTS.events.voltage_hold, 0, 10)
   events.voltage_callout = clampNumber(events.voltage_callout, DEFAULTS.events.voltage_callout, 0, 2)
   events.telemetry_lost = coerceBool(events.telemetry_lost, DEFAULTS.events.telemetry_lost)
+  events.tune_saved = coerceBool(events.tune_saved, DEFAULTS.events.tune_saved)
   events.pid_profile = coerceBool(events.pid_profile, DEFAULTS.events.pid_profile)
   events.rate_profile = coerceBool(events.rate_profile, DEFAULTS.events.rate_profile)
   events.battery_profile = coerceBool(events.battery_profile, DEFAULTS.events.battery_profile)
