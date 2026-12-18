@@ -23,6 +23,27 @@ Once the flight controller has confirmed the EEPROM commit, the save counts as d
 hits an error of its own, for example because the radio's script memory is full, no *Save failed* dialog
 is shown.
 
+## A restart that was not seen
+
+Some settings take effect only when the flight controller starts (for example the receiver, loop rate,
+board alignment, governor, dynamic notch, swash type and tail mode). A page that stores one of them
+restarts the flight controller after the save and waits for it to come back.
+
+When that restart does not happen, the settings are stored but not in effect yet. That is the case when
+it is skipped because the model is armed or the radio has not confirmed it is disarmed, or when it is not
+seen: the flight controller did not drop the link and answer again within 20 seconds, or the page was
+closed during the wait. The restart then stays owed, for that flight controller and that page:
+
+- **Save** stays available on the page, even with nothing changed, and the next save restarts the flight
+  controller.
+- A restart of that flight controller that is seen ends it, after a save on any page or after **Restart
+  FC** in the *Save failed* dialog.
+- Another flight controller connected in between does not take it over, and another page does not owe it.
+
+The radio keeps this in memory only; it is lost when the radio restarts. Switching the flight controller off and on by hand is
+not seen, so the next save of the page restarts it once more; that is the safe side of not knowing. A save
+made before the flight controller has given its MCU id keeps nothing.
+
 ## A profile switch during a save
 
 The flight controller stores a PID or rate profile setting in whichever profile is active when the write
