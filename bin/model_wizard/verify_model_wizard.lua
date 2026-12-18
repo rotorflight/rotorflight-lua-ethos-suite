@@ -164,6 +164,20 @@ local function reopenAndSmallRadio()
     check("four switches: " .. key, value >= 1 and value <= 4 and not used[value])
     used[value] = true
   end
+  -- Arm moves to the last free switch, so blackbox cannot have it.
+  r.set("rescue", r.get("arm"))
+  local arm, rescue = r.get("arm"), r.get("rescue")
+  check("arm moved to the free switch", arm ~= rescue and arm >= 1)
+  r.set("blackbox", arm)
+  check("a choice that leaves arm without a switch is refused",
+    r.get("arm") == arm and r.get("blackbox") == 0 and r.get("rescue") == rescue)
+  r.next()
+  check("arm is on its switch", switchOf(r, 5) == arm - 1)
+
+  r = radio(2)
+  r.open(); r.pick()
+  check("two switches: idle up and the profile share one",
+    r.get("arm") ~= r.get("idle_up") and r.get("profile") == r.get("idle_up") and r.get("profile") >= 1)
 end
 
 local cases = {defaults, chosenSwitchReachesModel, sharing, optional, reopenAndSmallRadio}
@@ -192,6 +206,7 @@ if arg and arg[1] == "--self-test" then
   broken("Back and Next create them twice", "app/model_wizard.lua", "if created then return end", "")
   broken("switches stay locked for a new model", "app/model_wizard.lua", "rebuild = rebuild or created", "")
   broken("arm may share a switch", "app/model_wizard.lua", "and not mayShare(key, row.key)", "and false")
+  broken("arm left without a switch", "app/model_wizard.lua", "if number == 0 and not row.optional then", "if false then")
   broken("two sticks swapped", "app/model_wizard.lua", "ANALOG_STICK_THROTTLE", "ANALOG_STICK_ELEVATOR")
 end
 

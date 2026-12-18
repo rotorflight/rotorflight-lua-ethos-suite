@@ -77,6 +77,8 @@ end
 for _, row in ipairs(ROWS) do
   if not selected[row.key] then selected[row.key] = row.optional and 0 or freeSwitch() end
 end
+-- With only two, they are arm and idle up: the profile shares the second one.
+if selected.profile == 0 then selected.profile = selected.idle end
 
 -- Idle up and the profile may be one switch: each position is then a headspeed of its
 -- own. Any other two on one switch would do both at once, such as arm and rescue.
@@ -85,14 +87,22 @@ local function mayShare(a, b)
 end
 
 -- Puts a function on a switch. One that was on it and may not share it moves to a
--- free switch, or to none if it is optional.
+-- free switch, or to none if it is optional. Arm, idle up and the profile always keep
+-- a switch: when none is free for one of them, the choice is refused.
 local function assign(key, value)
+  local before = {}
+  for k, number in pairs(selected) do before[k] = number end
   selected[key] = value
   if value == 0 then return end
   for _, row in ipairs(ROWS) do
     if row.key ~= key and selected[row.key] == value and not mayShare(key, row.key) then
-      selected[row.key] = row.optional and 0 or freeSwitch()
+      local number = row.optional and 0 or freeSwitch()
       rebuild = true
+      if number == 0 and not row.optional then
+        selected = before
+        return
+      end
+      selected[row.key] = number
     end
   end
 end
