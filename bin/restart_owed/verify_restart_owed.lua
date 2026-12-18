@@ -25,13 +25,18 @@
 --     * a board that has not given its MCU id keeps nothing;
 --     * control: a restart that was seen owes nothing, so the next unchanged
 --       page keeps Save disabled.
+--   The queue half loads the real tasks/msp/queue.lua and common.lua with a
+--   transport that can refuse a frame: msg.sent must mean a frame was handed
+--   to the transport, not merely that mspSendRequest() armed mspTxBuf. A reboot
+--   dropped between those two points leaves the restart owed on reconnect; one
+--   handed off and never acknowledged still settles on a seen restart.
 --
 -- Which checks are gates, and how --self-test proves it:
 --   "Save is available on the clean page" goes red when canSave() does not ask
 --   for the owed restart, and the "an unchanged save restarts" checks go red when
---   performSave() does not add it to its decision. --self-test loads two copies of
---   page_runtime.lua with one of those lines spliced back to its pre-fix form and
---   requires those checks to fail.
+--   performSave() does not add it to its decision. --self-test loads copies with
+--   one of those lines spliced back to its pre-fix form and requires the gates to
+--   go red; the queue splice reintroduces msg.sent at buffer-arm time.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -42,6 +47,7 @@ end
 local ROOT = scriptDir() .. "/../.."
 local SUITE = (ROOT .. "/src/rfsuite"):gsub("\\", "/")
 local RUNTIME_PATH = SUITE .. "/app/page_runtime.lua"
+local QUEUE_PATH = SUITE .. "/tasks/msp/queue.lua"
 
 local checks, failures = 0, 0
 local out = print
@@ -245,8 +251,8 @@ package.loaded["rfsuite.app.progress_dialog"] = {
 
 -- ── loading page_runtime ───────────────────────────────────────────────────
 
-local function readRuntimeSource()
-  local f = assert(io.open(RUNTIME_PATH, "r"))
+local function readSource(path)
+  local f = assert(io.open(path, "r"))
   local source = f:read("*a")
   f:close()
   return source
@@ -634,8 +640,79 @@ local function run(class)
   return gateFailures, failures - failedBefore
 end
 
-local source = readRuntimeSource()
+-- The queue half: the real framing engine and queue, a transport that can
+-- refuse a frame. msg.sent is the seam between the queue and rebootNotSent().
+local function queueHandoff(queueSource, class, name)
+  local failedBefore = failures
+  local function gate(label, ok, detail) check(label, ok, detail) end
+
+  local function rig(refuse)
+    local common = assert(loadfile("tasks/msp/common.lua"))()
+    local handed = 0
+    common.setTransport({
+      maxTxBufferSize = 6,
+      maxRxBufferSize = 6,
+      mspSend = function()
+        if refuse then return false end
+        handed = handed + 1
+        return true
+      end,
+      mspPoll = function() return nil end,
+    })
+    local Queue = assert(load(queueSource, "@" .. name))()
+    local queue = Queue.new(common)
+    local errors = {}
+    local msg = {
+      command = 0xB0,
+      payload = {},
+      errorHandler = function(reason) errors[#errors + 1] = reason end,
+    }
+    assert(queue:add(msg))
+    queue:wakeup()
+    return queue, msg, errors, handed
+  end
+
+  local aQueue, aMsg, aErrors, aHanded = rig(true)
+  gate("a refused frame is not handed to the transport", aHanded == 0)
+  gate("a refused frame does not mark MSP_REBOOT sent", aMsg.sent == nil)
+  aQueue:clear()
+  gate("the teardown reports the reboot as cleared", aErrors[1] == "cleared", tostring(aErrors[1]))
+
+  local bQueue, bMsg, bErrors, bHanded = rig(false)
+  gate("an accepted frame is handed to the transport", bHanded == 1)
+  gate("a handed-off frame marks MSP_REBOOT sent", bMsg.sent == true)
+  bQueue:clear()
+  gate("a handoff followed by teardown still reports cleared", bErrors[1] == "cleared", tostring(bErrors[1]))
+
+  local function owedAfterClear(sent)
+    reset()
+    local published
+    onRebootPublish = function(m) published = m end
+    local page = openPage(class, { rebootAfterSave = true })
+    page.load()
+    page.saveChanged()
+    published.sent = sent or nil
+    ;(published.errorHandler or published.onError)("cleared")
+    page.tick()
+    local waiting = page.waiting()
+    restartSeen(page)
+    return waiting, page.canSave()
+  end
+
+  local waitingUnsent, owedUnsent = owedAfterClear(aMsg.sent)
+  gate("an unsent reboot cleared by teardown does not keep waiting", waitingUnsent == false)
+  gate("a reconnect after that clear leaves the restart owed", owedUnsent == true)
+  local waitingSent, owedSent = owedAfterClear(bMsg.sent)
+  check("a handed-off reboot cleared by teardown keeps waiting", waitingSent == true)
+  check("a reconnect after that handoff settles the restart", owedSent == false)
+
+  return failures - failedBefore
+end
+
+local source = readSource(RUNTIME_PATH)
+local queueSource = readSource(QUEUE_PATH)
 run(loadRuntime(source, "page_runtime.lua"))
+queueHandoff(queueSource, loadRuntime(source, "page_runtime.lua"), "queue.lua")
 
 local selfTest = false
 for _, a in ipairs(arg or {}) do
@@ -674,6 +751,26 @@ if selfTest then
     quiet = true
     local savedChecks, savedFailures = checks, failures
     local gateFailures = run(loadRuntime(spliced, "page_runtime_spliced.lua"))
+    checks, failures, quiet = savedChecks, savedFailures, false
+    check("the gates go red with " .. splice.label, gateFailures > 0,
+      "every gate stayed green on the spliced copy")
+  end
+
+  local queueSplices = {
+    {
+      label = "msg.sent set when mspSendRequest arms the buffer",
+      from = '      debugLog.msp("TX", msg.command, payload, "try=" .. tostring(self.retryCount + 1))',
+      to = '      debugLog.msp("TX", msg.command, payload, "try=" .. tostring(self.retryCount + 1))\n'
+        .. '      msg.sent = true',
+    },
+  }
+  for _, splice in ipairs(queueSplices) do
+    local spliced, n = queueSource:gsub(splice.from:gsub("%p", "%%%0"), (splice.to:gsub("%%", "%%%%")), 1)
+    assert(n == 1, "splice did not apply: " .. splice.label)
+    quiet = true
+    local savedChecks, savedFailures = checks, failures
+    local gateFailures = queueHandoff(spliced,
+      loadRuntime(source, "page_runtime_queue_spliced.lua"), "queue_spliced.lua")
     checks, failures, quiet = savedChecks, savedFailures, false
     check("the gates go red with " .. splice.label, gateFailures > 0,
       "every gate stayed green on the spliced copy")

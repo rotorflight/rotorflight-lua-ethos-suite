@@ -172,6 +172,10 @@ local CHECKED_WRITE_ATTEMPTS = 6
 -- queued work (on arming, or a reconnect), which must not be sent again.
 local RESEND_REASONS = {max_retries = true, timeout = true}
 
+-- msg.sent is set by the queue only once a frame was handed to the transport,
+-- not when mspSendRequest() merely armed the TX buffer: a reboot dropped before
+-- that handoff must stay owed, while one handed off and never acknowledged
+-- still counts as sent (#2863).
 local function rebootNotSent(msg, reason)
   if reason == "queue_full" or reason == "invalid_request" then return true end
   if (reason == "cleared" or reason == "expired" or reason == "queue_error")

@@ -73,6 +73,11 @@ local mspFramingFallbacks = 0
 -- MSP reply frames received, ever -- accepted or discarded. Only its change
 -- matters: see mspRxFrameCount().
 local mspRxFrames = 0
+-- MSP request frames actually handed to the transport, ever. Arming mspTxBuf
+-- (mspSendRequest) is not a send: the transport can refuse the frame, and a
+-- teardown can drop the buffer before it goes out. The queue marks a message
+-- sent from this counter, so a reboot dropped before handoff stays owed (#2863).
+local mspTxFrames = 0
 -- Replies dropped part-way because a continuation frame broke the sequence,
 -- ever, plus the details of the latest one: see mspRxBreakInfo().
 local mspRxBreaks = 0
@@ -140,6 +145,7 @@ local function mspProcessTxQ()
     return true
   end
   mspTxRefusals = 0
+  mspTxFrames = mspTxFrames + 1
 
   if mspTxIdx > #mspTxBuf then
     mspClearTxBuf()
@@ -406,6 +412,9 @@ return {
   -- that is still sending from a silent link: see queue.lua's
   -- processQueue() for why a discarded frame counts too.
   mspRxFrameCount = function() return mspRxFrames end,
+  -- Request frames handed to the transport, ever. The queue snapshots this to
+  -- learn that a message really went out; it is not the same as arming mspTxBuf.
+  mspTxFrameCount = function() return mspTxFrames end,
   -- Diagnostics only: how many replies were dropped part-way on a sequence
   -- break, and for the latest one the sequence number expected, the one
   -- that arrived, and how many of how many payload bytes were assembled.
