@@ -6,6 +6,8 @@
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 local rfsuite = requireModule("widgets/dashboard/context.lua")
 
-local init = {name = "AERC", preflight = "preflight.lua", inflight = "inflight.lua", postflight = "postflight.lua", configure = "configure.lua", standalone = false}
+-- armed_badge: the battery percentage sits at the top centre, under the default
+-- position of the dashboard's "Armed" label (widgets/dashboard.lua).
+local init = {name = "AERC", preflight = "preflight.lua", inflight = "inflight.lua", postflight = "postflight.lua", configure = "configure.lua", standalone = false, armed_badge = "left"}
 
 return init

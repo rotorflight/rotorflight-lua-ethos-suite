@@ -39,18 +39,37 @@ local function resolvePath(name)
   return SUITE .. "/" .. name
 end
 
+-- themePatch[suffix] rewrites the table a theme file returns, so the check can give
+-- a shipped theme another armed_badge value without a second theme on disk.
+local themePatch = {}
+
 local realLoadfile = loadfile
 loadfile = function(path, mode, env)
   if type(path) == "string" then
     path = resolvePath(path)
   end
+  local chunk, err
   if env ~= nil then
-    return realLoadfile(path, mode, env)
+    chunk, err = realLoadfile(path, mode, env)
   elseif mode ~= nil then
-    return realLoadfile(path, mode)
+    chunk, err = realLoadfile(path, mode)
   else
-    return realLoadfile(path)
+    chunk, err = realLoadfile(path)
   end
+  if chunk and type(path) == "string" then
+    for suffix, patch in pairs(themePatch) do
+      if path:sub(-#suffix) == suffix then
+        local inner = chunk
+        chunk = function(...)
+          local result = inner(...)
+          if type(result) == "table" then patch(result) end
+          return result
+        end
+        break
+      end
+    end
+  end
+  return chunk, err
 end
 
 -- rfsuite.lib.require is loadfile() against Ethos' path prefixes on a radio.
@@ -239,14 +258,20 @@ end
 -- The label hangs from the centre of the bar: its text sits where a label of its own
 -- width, plus the 12 px of badge padding, centred in the 480 px window would put it,
 -- and just below the 4 px bar.
-local function labelCentred()
+-- With armed_badge = "left" the badge starts at x = 0, with "right" it ends at the
+-- right edge; the text sits 6 px into the badge either way.
+local function labelAt(align)
   local tw = #LABEL * 7   -- the stub's getTextSize
-  local expected = math.floor((480 - tw - 12) / 2) + 6
+  local badgeW = tw + 12
+  local bx = math.floor((480 - badgeW) / 2)
+  if align == "left" then bx = 0 elseif align == "right" then bx = 480 - badgeW end
   for _, t in ipairs(texts) do
-    if t.text == LABEL then return t.x == expected and t.y == 7 end
+    if t.text == LABEL then return t.x == bx + 6 and t.y == 7, string.format("label at x=%d, expected %d", t.x, bx + 6) end
   end
-  return false
+  return false, "no label drawn"
 end
+
+local function labelCentred() return labelAt("center") end
 
 local function hasLabel()
   for _, t in ipairs(texts) do
@@ -351,6 +376,71 @@ check("settings: save stores armed_warning on",
 paintFrame()
 r = redRects()
 check("setting on again, armed: the red bar is drawn", r.bar)
+
+-- 6. The label's position follows the painted theme. AERC keeps its battery
+--    percentage at the top centre and asks for the left (armed_badge in its init.lua);
+--    a theme that asks for nothing keeps the centre. The theme is switched the way
+--    Settings > Dashboard publishes it.
+local function selectTheme(key)
+  local snapshot = settingsStore.clone(saved)
+  snapshot.dashboard = snapshot.dashboard or {}
+  snapshot.dashboard.use_same_theme = true
+  snapshot.dashboard.theme_preflight = key
+  snapshot.dashboard.theme_inflight = key
+  snapshot.dashboard.theme_postflight = key
+  bus.publish("settings.update", snapshot)
+  descriptor.wakeup(state)
+end
+
+-- One paint after a theme switch: wakeups until the new theme has drawn.
+local function paintTheme()
+  for _ = 1, 10 do
+    if paintFrame() then
+      if hasLabel() then return true end
+    else
+      return false
+    end
+    descriptor.wakeup(state)
+  end
+  return hasLabel()
+end
+
+selectTheme("system/aerc")
+paintTheme()
+r = redRects()
+check("AERC, armed: the red bar is drawn", r.bar)
+check("AERC, armed: the label hangs from the left end of the bar", labelAt("left"))
+check("AERC, armed: no other red rectangle is drawn", not r.other)
+
+selectTheme("system/default")
+paintTheme()
+check("back on Default, armed: the label hangs from the centre again", labelCentred())
+
+-- 7. The value rules, on AERC with its files rewritten by the check: "right" puts
+--    the label at the right end, a value from the state file wins over init.lua,
+--    and an unknown value keeps the centre instead of guessing.
+themePatch["themes/aerc/init.lua"] = function(t) t.armed_badge = "right" end
+selectTheme("system/aerc")
+paintTheme()
+check("armed_badge = \"right\": the label hangs from the right end", labelAt("right"))
+
+for _, file in ipairs({"preflight.lua", "inflight.lua", "postflight.lua"}) do
+  themePatch["themes/aerc/" .. file] = function(t) t.armed_badge = "left" end
+end
+selectTheme("system/default")
+paintTheme()
+selectTheme("system/aerc")
+paintTheme()
+check("state file armed_badge = \"left\" overrides init.lua \"right\"", labelAt("left"))
+
+for key in pairs(themePatch) do themePatch[key] = nil end
+themePatch["themes/aerc/init.lua"] = function(t) t.armed_badge = "top" end
+selectTheme("system/default")
+paintTheme()
+selectTheme("system/aerc")
+paintTheme()
+check("unknown armed_badge value: the label stays in the centre", labelCentred())
+themePatch["themes/aerc/init.lua"] = nil
 
 print(string.format("\n%d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)

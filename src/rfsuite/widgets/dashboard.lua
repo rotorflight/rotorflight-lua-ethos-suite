@@ -602,9 +602,22 @@ local OVERLAY_DIM = lcd.RGB(0, 0, 0, 0.6)
 -- every page and theme. Drawn only for a confirmed armed state (widget.isArmed == true),
 -- the same test as the write guards, and only while Settings > General > "Armed
 -- warning" is on (default on). It is an overlay: it does not move any theme layout.
+--
+-- The label hangs from the centre unless the theme says otherwise. A theme that keeps
+-- a value at the top centre (AERC: the battery percentage) sets `armed_badge = "left"`
+-- or `"right"` in its init.lua, or in one state file to override init.lua for that
+-- state. Any other value means the centre.
 local ARMED_RED = lcd.RGB(214, 40, 40)
 local ARMED_WHITE = lcd.RGB(255, 255, 255)
 local ARMED_BAR = 4
+local ARMED_BADGE_ALIGNS = {left = true, right = true, center = true}
+
+local function armedBadgeAlign(def, sdef)
+  local value = sdef and sdef.armed_badge
+  if value == nil then value = def and def.armed_badge end
+  if ARMED_BADGE_ALIGNS[value] then return value end
+  return "center"
+end
 
 local function drawArmedWarning(widget, w, h)
   if widget.isArmed ~= true then return end
@@ -615,9 +628,17 @@ local function drawArmedWarning(widget, w, h)
   local label = "@i18n(widgets.dashboard.info_armed)@"
   lcd.font(FONT_S)
   local tw, th = lcd.getTextSize(label)
-  -- Hangs from the centre of the bar.
+  -- Hangs from the bar where the painted theme asked for it (paintDashboardFrame()).
   local badgeW, badgeH = tw + 12, th + 6
-  local bx = math.floor((w - badgeW) / 2)
+  local align = widget.armedBadgeAlign
+  local bx
+  if align == "left" then
+    bx = 0
+  elseif align == "right" then
+    bx = w - badgeW
+  else
+    bx = math.floor((w - badgeW) / 2)
+  end
   lcd.color(ARMED_RED)
   lcd.drawFilledRectangle(bx, ARMED_BAR, badgeW, badgeH)
   lcd.color(ARMED_WHITE)
@@ -1832,7 +1853,11 @@ end
 -- all of it, not only engine.paint().
 local function paintDashboardFrame(widget, theme, state, w, h)
   setDashboardPreferences(widget, theme)
-  return dashboardEngine.paint(widget, loadThemeDef(theme), loadStateDef(theme, state), state, w, h)
+  local def = loadThemeDef(theme)
+  local sdef = loadStateDef(theme, state)
+  -- The armed label is drawn after the theme, so it follows the theme painted here.
+  widget.armedBadgeAlign = armedBadgeAlign(def, sdef)
+  return dashboardEngine.paint(widget, def, sdef, state, w, h)
 end
 
 local function paintDashboard(widget, w, h)
