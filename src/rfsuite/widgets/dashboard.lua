@@ -617,9 +617,13 @@ local ARMED_BAR = 4
 local ARMED_BADGE_ALIGNS = {left = true, right = true, center = true}
 
 -- The same test as engine.lua buildRects(): full screen, a header_layout with a
--- height, and header boxes.
+-- height, and at least one header box after header_boxes is resolved (a function
+-- or a table, as in engine.lua resolveMaybe()).
 local function themeHeaderDrawn(sdef, w, h)
-  if type(sdef) ~= "table" or not sdef.header_boxes then return false end
+  if type(sdef) ~= "table" then return false end
+  local headerBoxes = sdef.header_boxes
+  if type(headerBoxes) == "function" then headerBoxes = headerBoxes() end
+  if type(headerBoxes) ~= "table" or #headerBoxes == 0 then return false end
   local headerLayout = sdef.header_layout
   if type(headerLayout) == "function" then headerLayout = headerLayout() end
   if type(headerLayout) ~= "table" or type(headerLayout.height) ~= "number" or headerLayout.height <= 0 then

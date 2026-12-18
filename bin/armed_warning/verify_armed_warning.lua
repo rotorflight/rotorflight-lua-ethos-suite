@@ -459,6 +459,26 @@ paintTheme()
 check("unknown armed_badge value: the label stays in the centre", labelCentred())
 themePatch["themes/aerc/init.lua"] = nil
 
+-- 7b. A header that resolves to no boxes draws nothing: engine.lua buildRects() only
+--     reserves the header when it has boxes after resolving header_boxes. The label
+--     then keeps the theme's side, here "left" from aerc-n's init.lua, at full screen.
+--     header_boxes is a function, as a theme may give it; a truthy value alone must
+--     not count as a drawn header. aerc-n's state files are patched before their
+--     first load, because the dashboard caches each state definition.
+for _, file in ipairs({"preflight.lua", "inflight.lua", "postflight.lua"}) do
+  themePatch["themes/aerc-n/" .. file] = function(t)
+    t.header_layout = {height = 40, cols = 1, rows = 1}
+    t.header_boxes = function() return {} end
+  end
+end
+winW, winH = 800, 480
+selectTheme("system/aerc-n")
+paintTheme()
+check("full screen, header_boxes resolve to none: the label keeps the theme's side (left)", labelAt("left"))
+for _, file in ipairs({"preflight.lua", "inflight.lua", "postflight.lua"}) do
+  themePatch["themes/aerc-n/" .. file] = nil
+end
+
 -- 8. The shipped themes that keep something at the top centre, below the Ethos title
 --    bar, in both armed layouts: armed on the ground draws preflight, flying draws
 --    inflight. The sides were chosen from Ethos simulator screenshots (X20S): the
