@@ -105,8 +105,9 @@ local function mkStatusByte(isStart)
 end
 
 -- A transport answers false when it did not queue the frame (Ethos's
--- pushFrame() does so when its outgoing queue has no room). The frame is then
--- kept, sequence number and all, and offered again on the next call: a request
+-- pushFrame() does so when its outgoing queue has no room), and nil when it has
+-- no sensor at all. The frame is then kept, sequence number and all, and
+-- offered again on the next call: a request
 -- frame that is simply dropped costs a whole retry window, since the FC never
 -- sees the request. Capped, so a transport that refuses everything (module
 -- off) still lets the queue's retry accounting run out instead of pumping the
@@ -139,13 +140,17 @@ local function mspProcessTxQ()
   end
   for j = i, limit do payload[j] = payload[j] or 0 end
 
-  if transport.mspSend(payload, mspLastReqIsWrite) == false and mspTxRefusals < TX_REFUSAL_CAP then
+  -- Only an explicit true is a handoff. false (queue full) and nil (no sensor,
+  -- nothing queued) are both refusals, and a frame dropped past the cap is
+  -- never counted: msg.sent must not claim a frame the transport did not get.
+  local accepted = transport.mspSend(payload, mspLastReqIsWrite) == true
+  if not accepted and mspTxRefusals < TX_REFUSAL_CAP then
     mspTxRefusals = mspTxRefusals + 1
     mspSeq, mspTxIdx = seq, idx
     return true
   end
   mspTxRefusals = 0
-  mspTxFrames = mspTxFrames + 1
+  if accepted then mspTxFrames = mspTxFrames + 1 end
 
   if mspTxIdx > #mspTxBuf then
     mspClearTxBuf()
