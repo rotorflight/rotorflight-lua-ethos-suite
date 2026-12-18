@@ -31,6 +31,9 @@ local ROOT = scriptDir() .. "/../.."
 local SUITE = ROOT .. "/src/rfsuite"
 
 local function resolvePath(name)
+  -- Some themes (DanielRC) load their shared file by its radio path.
+  local radio = name:match("^SCRIPTS:/rfsuite/(.*)$")
+  if radio then return SUITE .. "/" .. radio end
   local f = io.open(name, "r")
   if f then
     f:close()
@@ -455,6 +458,46 @@ selectTheme("system/aerc")
 paintTheme()
 check("unknown armed_badge value: the label stays in the centre", labelCentred())
 themePatch["themes/aerc/init.lua"] = nil
+
+-- 8. The shipped themes that keep something at the top centre, below the Ethos title
+--    bar, in both armed layouts: armed on the ground draws preflight, flying draws
+--    inflight. The sides were chosen from Ethos simulator screenshots (X20S): the
+--    side that is clear in both layouts. Bastion is clear at the centre in preflight
+--    and sets the right in its inflight.lua only. SRB-RC keeps the centre: its BEC
+--    title ends left of the label.
+local function setPhase(flightState)
+  bus.publish("session.update", {
+    connected = true,
+    isArmed = true,
+    flightState = flightState,
+    batteryConfig = state.batteryConfig,
+    batteryProfile = state.batteryProfile,
+  })
+  descriptor.wakeup(state)
+end
+
+local SHIPPED = {
+  {"aerc", "left", "left"},
+  {"aerc-n", "left", "left"},
+  {"bastion", "center", "right"},
+  {"danielrc", "right", "right"},
+  {"kse4", "right", "right"},
+  {"kse5", "left", "left"},
+  {"srb-rc", "center", "center"},
+  {"default", "center", "center"},
+}
+winW, winH = 784, 294
+for _, row in ipairs(SHIPPED) do
+  local theme, armedSide, flyingSide = row[1], row[2], row[3]
+  selectTheme("system/" .. theme)
+  setPhase("armed")
+  paintTheme()
+  check(theme .. ", armed on the ground: the label hangs " .. armedSide, labelAt(armedSide))
+  setPhase("inflight")
+  paintTheme()
+  check(theme .. ", flying: the label hangs " .. flyingSide, labelAt(flyingSide))
+end
+setPhase("armed")
 
 print(string.format("\n%d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)

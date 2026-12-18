@@ -620,5 +620,9 @@ return {
     header_boxes = header_boxes,
     header_layout = header_layout,
     screenBorderStyle = screenBorderStyle,
+    -- The flight time sits at the top centre and the phase title at the left, so the
+    -- dashboard's "Armed" label (widgets/dashboard.lua) hangs from the right in flight.
+    -- Preflight keeps the centre: there it is clear and the right holds the data status.
+    armed_badge = "right",
     scheduler = {spread_scheduling = true, spread_scheduling_paint = false, spread_ratio = 0.85}
 }
