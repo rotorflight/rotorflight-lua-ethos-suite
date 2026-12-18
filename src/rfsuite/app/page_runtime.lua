@@ -387,6 +387,11 @@ function PageRuntime.new(config)
   -- anchors lastProfile without triggering a spurious reload before the page
   -- has loaded once.
   self.loadedProfile = nil
+  -- The flight controller the data behind this page was read from (see
+  -- confirmedMcuId()), and the one answering now. #2869: a page left open over
+  -- a lost link must not save its values to another board.
+  self.loadedMcuId = nil
+  self.lastMcuId = nil
   -- Set by onSessionUpdate/the event handler, consumed by the wakeup
   -- handler wired in buildChrome() -- see that method's comment for why
   -- neither flag's actual dialog can open synchronously from where it's set.
@@ -613,14 +618,38 @@ function PageRuntime:updateToolEnabled()
     and (not self.toolAvailable or self.toolAvailable(self) == true))
 end
 
+-- The flight controller a session snapshot names, but only once its handshake
+-- has confirmed it on this connection (#2869). session.mcuId can still hold the
+-- previous board while a new one is connected: a flight in progress keeps the
+-- identity across a reconnect, and the handshake re-reads the UID afterwards.
+local function confirmedMcuId(update)
+  local handshake = update.handshake
+  if type(handshake) == "table" and handshake.mcuId == true then
+    return update.mcuId
+  end
+  return nil
+end
+
+-- #2869: the data behind a page belongs to the flight controller it was read
+-- from. True when the board answering now is not that one, or when no board
+-- answers now (link down, handshake under way): Save waits for the board to
+-- identify itself, and a link that comes back to the same board matches again,
+-- so its edits are kept. localSettings pages save to the radio, not to a board.
+local function flightControllerMismatch(runtime)
+  if runtime.localSettings then return false end
+  return runtime.loadedMcuId ~= runtime.lastMcuId
+end
+
 -- Bounded page save predicate: saving is only permitted when data has been
 -- fully and successfully loaded from the FC, unsaved modifications exist,
--- no background read/save/dialog is active, and the page is not armed-gated.
+-- no background read/save/dialog is active, the page is not armed-gated, and
+-- the board answering is the one the data was read from.
 function PageRuntime:canSave()
   if self.disposed then return false end
   if self.isMspPage and not self.localSettings and armedOrUnconfirmed(self) then
     return false
   end
+  if flightControllerMismatch(self) then return false end
   return self.loaded == true
     and self.dirty == true
     and not self.busy
@@ -709,6 +738,9 @@ function PageRuntime:loadData(focusFn)
   -- the page is NOT showing -- and the anchor is the whole mechanism: once it
   -- equals lastProfile, onSessionUpdate() below sees nothing to reload.
   local profileAtReadStart = self.lastProfile
+  -- The same for the board (#2869): the reply belongs to the board that answered
+  -- when the read was issued.
+  local mcuAtReadStart = self.lastMcuId
 
   local self_ = self
 
@@ -738,6 +770,7 @@ function PageRuntime:loadData(focusFn)
         -- The profile this data actually came from -- see
         -- profileAtReadStart's own comment and loadedProfile's declaration.
         self_.loadedProfile = profileAtReadStart
+        self_.loadedMcuId = mcuAtReadStart
         for _, field in pairs(self_.fields) do
           field:enable(true)
         end
@@ -763,6 +796,13 @@ function PageRuntime:loadData(focusFn)
         if self_.lastProfile ~= profileAtReadStart then
           self_:log("profile moved during the read: " .. tostring(profileAtReadStart)
             .. " -> " .. tostring(self_.lastProfile) .. " -- reloading")
+          self_.pendingReload = true
+        end
+        -- The same for the board (#2869): another one answered during the read.
+        -- canSave() already refuses the stale values until the re-read.
+        if self_.lastMcuId ~= nil and self_.lastMcuId ~= mcuAtReadStart and not self_.localSettings then
+          self_:log("flight controller changed during the read: " .. tostring(mcuAtReadStart)
+            .. " -> " .. tostring(self_.lastMcuId) .. " -- reloading")
           self_.pendingReload = true
         end
       end)
@@ -1406,6 +1446,7 @@ function PageRuntime:onSessionUpdate(update)
   self.connected = update.connected
   local handshake = update.handshake
   self.handshakeApiVersion = (type(handshake) == "table") and (handshake.apiVersion == true) or false
+  self.lastMcuId = confirmedMcuId(update)
   self:updateSaveEnabled()
 
   local previous = self.lastProfile
@@ -1424,6 +1465,15 @@ function PageRuntime:onSessionUpdate(update)
       and self.loaded and not self.activeDialog then
     self:log("reload pending: profile " .. tostring(self.loadedProfile)
       .. " -> " .. tostring(self.lastProfile))
+    self.pendingReload = true
+  end
+
+  -- #2869: another board answers now. Reload from it, as for a profile change.
+  -- Not gated on activeDialog: the wakeup waits for the dialog to close. A
+  -- board that is not known now (nil) reloads nothing; canSave() holds Save.
+  if self.loaded and self.lastMcuId ~= nil and flightControllerMismatch(self) then
+    self:log("reload pending: flight controller " .. tostring(self.loadedMcuId)
+      .. " -> " .. tostring(self.lastMcuId))
     self.pendingReload = true
   end
 end
@@ -1554,6 +1604,8 @@ function PageRuntime:dispose()
   self.busy = false
   self.lastProfile = nil
   self.loadedProfile = nil
+  self.lastMcuId = nil
+  self.loadedMcuId = nil
   self.initialData = nil
   self.pendingReload = false
   self.pendingSaveConfirm = false
