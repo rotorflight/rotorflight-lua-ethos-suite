@@ -822,6 +822,47 @@ do
     "errors=" .. #msg.errors .. " first=" .. tostring(msg.errors[1]))
 end
 
+-- A frame dropped at the refusal cap was never handed to the transport, so it
+-- must not mark the message sent: a reboot dropped there stays unsent for
+-- rebootNotSent(). Ten refusals are kept; the eleventh is dropped.
+do
+  local rig = newRig()
+  local offered = 0
+  rig.transport.mspSend = function() offered = offered + 1; return false end
+  local msg = newMessage(0x1E, { maxRetries = 1 })
+  rig.queue:add(msg)
+  for _ = 1, 20 do rig.tick() end -- well past the refusal cap
+  check("a frame dropped at the refusal cap is not counted as sent",
+    offered >= 11 and msg.sent ~= true,
+    "offered=" .. offered .. " sent=" .. tostring(msg.sent))
+end
+
+-- A transport answers nil when it has no sensor and queued nothing (crsf and
+-- sport mspSend). That is a refusal, not a handoff: the frame is offered again
+-- and only an accepted frame marks the message sent.
+do
+  local rig = newRig()
+  local nilsLeft = 2
+  local sendFrame = rig.transport.mspSend
+  rig.transport.mspSend = function(payload, isWrite)
+    if nilsLeft > 0 then nilsLeft = nilsLeft - 1; return nil end
+    return sendFrame(payload, isWrite)
+  end
+  local write = newMessage(BIG_WRITE_CMD, { isWrite = true, payloadBytes = 7 }) -- 3 frames
+  rig.queue:add(write)
+  for _ = 1, 2 + 3 do rig.tick() end -- two nil answers, then the three frames
+  check("a frame answered nil is offered again and not counted as sent",
+    #rig.transport.sent == 3 and write.sent == true,
+    "sent=" .. #rig.transport.sent .. " msg.sent=" .. tostring(write.sent))
+  local nilOnly = newRig()
+  nilOnly.transport.mspSend = function() return nil end
+  local stuck = newMessage(0x1E, { maxRetries = 0 })
+  nilOnly.queue:add(stuck)
+  for _ = 1, 20 do nilOnly.tick() end
+  check("a transport answering nil forever does not mark the message sent",
+    stuck.sent ~= true, "msg.sent=" .. tostring(stuck.sent))
+end
+
 -- The refusal count belongs to the message. One abandoned after seven
 -- refusals must not leave the next with three: its frame would then be
 -- dropped on the fourth refusal instead of kept.
