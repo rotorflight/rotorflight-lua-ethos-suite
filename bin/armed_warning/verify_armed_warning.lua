@@ -98,6 +98,9 @@ KEY_PAGE_LONG, KEY_ENTER_BREAK, KEY_EXIT_BREAK, KEY_RTN_BREAK, KEY_DOWN_BREAK = 
 ROTARY_LEFT, KEY_ROTARY_RIGHT = 40, 41
 
 local rects, texts, color = {}, {}, nil
+-- The window the dashboard paints into: 480x320 is the X18 full screen, 784x294 the
+-- X20 widget on a layout with the Ethos title bar, 800x480 the X20 full screen.
+local winW, winH = 480, 320
 lcd = setmetatable({
   RGB = function(r, g, b) return {r = r or 0, g = g or 0, b = b or 0} end,
   color = function(c) color = c end,
@@ -109,7 +112,7 @@ lcd = setmetatable({
   end,
   font = function() end,
   getTextSize = function(text) return #tostring(text) * 7, 14 end,
-  getWindowSize = function() return 480, 320 end,
+  getWindowSize = function() return winW, winH end,
   hasFocus = function() return true end,
   isVisible = function() return true end,
   invalidate = function() end,
@@ -243,7 +246,7 @@ local function redRects()
   local found = {bar = false, label = false, other = false}
   for _, r in ipairs(rects) do
     if isRed(r.color) then
-      if r.y == 0 and r.w == 480 and r.h == 4 then
+      if r.y == 0 and r.w == winW and r.h == 4 then
         found.bar = true
       elseif r.y == 4 then
         found.label = true
@@ -263,8 +266,8 @@ end
 local function labelAt(align)
   local tw = #LABEL * 7   -- the stub's getTextSize
   local badgeW = tw + 12
-  local bx = math.floor((480 - badgeW) / 2)
-  if align == "left" then bx = 0 elseif align == "right" then bx = 480 - badgeW end
+  local bx = math.floor((winW - badgeW) / 2)
+  if align == "left" then bx = 0 elseif align == "right" then bx = winW - badgeW end
   for _, t in ipairs(texts) do
     if t.text == LABEL then return t.x == bx + 6 and t.y == 7, string.format("label at x=%d, expected %d", t.x, bx + 6) end
   end
@@ -405,12 +408,23 @@ local function paintTheme()
   return hasLabel()
 end
 
+-- The X20 widget below the Ethos title bar: no theme header, the boxes start at the top.
+winW, winH = 784, 294
 selectTheme("system/aerc")
 paintTheme()
 r = redRects()
 check("AERC, armed: the red bar is drawn", r.bar)
 check("AERC, armed: the label hangs from the left end of the bar", labelAt("left"))
 check("AERC, armed: no other red rectangle is drawn", not r.other)
+
+-- Full screen the theme draws its header row at the top, and the header's centre is
+-- the logo: the label stays in the centre there, AERC's setting notwithstanding.
+winW, winH = 800, 480
+paintTheme()
+check("AERC full screen with its header: the label hangs from the centre", labelCentred())
+winW, winH = 784, 294
+paintTheme()
+check("AERC back below the title bar: the label hangs from the left again", labelAt("left"))
 
 selectTheme("system/default")
 paintTheme()

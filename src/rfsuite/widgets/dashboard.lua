@@ -607,16 +607,43 @@ local OVERLAY_DIM = lcd.RGB(0, 0, 0, 0.6)
 -- a value at the top centre (AERC: the battery percentage) sets `armed_badge = "left"`
 -- or `"right"` in its init.lua, or in one state file to override init.lua for that
 -- state. Any other value means the centre.
+--
+-- The setting describes the top of the theme's own boxes. Full screen, a theme with a
+-- header row draws that row at the top instead (engine.lua buildRects()), and the
+-- header's centre is the logo, so the label stays in the centre there.
 local ARMED_RED = lcd.RGB(214, 40, 40)
 local ARMED_WHITE = lcd.RGB(255, 255, 255)
 local ARMED_BAR = 4
 local ARMED_BADGE_ALIGNS = {left = true, right = true, center = true}
 
-local function armedBadgeAlign(def, sdef)
-  local value = sdef and sdef.armed_badge
-  if value == nil then value = def and def.armed_badge end
-  if ARMED_BADGE_ALIGNS[value] then return value end
-  return "center"
+-- The same test as engine.lua buildRects(): full screen, a header_layout with a
+-- height, and header boxes.
+local function themeHeaderDrawn(sdef, w, h)
+  if type(sdef) ~= "table" or not sdef.header_boxes then return false end
+  local headerLayout = sdef.header_layout
+  if type(headerLayout) == "function" then headerLayout = headerLayout() end
+  if type(headerLayout) ~= "table" or type(headerLayout.height) ~= "number" or headerLayout.height <= 0 then
+    return false
+  end
+  local utils = dashboardContext and dashboardContext.widgets and dashboardContext.widgets.dashboard
+    and dashboardContext.widgets.dashboard.utils
+  return utils ~= nil and utils.isFullScreen(w, h) == true
+end
+
+-- Cached per painted state definition and window size: paint() runs every frame
+-- against Ethos's instruction limit, and the answer only changes with either.
+local function armedBadgeAlign(widget, def, sdef, w, h)
+  if widget.armedBadgeDef == sdef and widget.armedBadgeW == w and widget.armedBadgeH == h then
+    return widget.armedBadgeAlign
+  end
+  local value = "center"
+  if not themeHeaderDrawn(sdef, w, h) then
+    local wanted = sdef and sdef.armed_badge
+    if wanted == nil then wanted = def and def.armed_badge end
+    if ARMED_BADGE_ALIGNS[wanted] then value = wanted end
+  end
+  widget.armedBadgeDef, widget.armedBadgeW, widget.armedBadgeH = sdef, w, h
+  return value
 end
 
 local function drawArmedWarning(widget, w, h)
@@ -1856,7 +1883,7 @@ local function paintDashboardFrame(widget, theme, state, w, h)
   local def = loadThemeDef(theme)
   local sdef = loadStateDef(theme, state)
   -- The armed label is drawn after the theme, so it follows the theme painted here.
-  widget.armedBadgeAlign = armedBadgeAlign(def, sdef)
+  widget.armedBadgeAlign = armedBadgeAlign(widget, def, sdef, w, h)
   return dashboardEngine.paint(widget, def, sdef, state, w, h)
 end
 
