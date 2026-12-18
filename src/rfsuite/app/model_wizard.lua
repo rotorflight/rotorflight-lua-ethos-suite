@@ -1,0 +1,218 @@
+-- The "Rotorflight" type of the radio's Create model wizard: its pages and its mixes.
+-- Registered by lib/model_wizard_register.lua. The idea and the helicopter icon come
+-- from the Ethos-RF-Model-Wizard by Harrykd33 (GPLv3),
+-- https://github.com/Harrykd33/Ethos-RF-Model-Wizard
+--
+-- The channels are those of the EdgeTX suite's model template
+-- (src/templates/5.Rotorflight), in the ELRS order whatever the radio link. The pilot
+-- only picks switches. What every helicopter needs is in CH1 to CH8, because an ELRS
+-- link can be set to send only eight; the later channels are made only when they are used.
+--
+-- What Ethos allows here (checked on 26.2.0-RC1 and 26.2.1):
+--   * Only "free" mixes can be created, and they take the output channels in the
+--     order they are created: from CH1, or from CH5 while System > Sticks > First
+--     four channels fixed is on. Lua can neither read that setting nor choose the
+--     channel, so an alert asks for it and can open the Sticks page. That ends the
+--     wizard, which is why it is asked before anything else.
+--   * A free mix does not add the stick's trim, so the trims never move roll, pitch,
+--     collective or yaw, and their buttons are free for CH12.
+--   * Every page's run() is called as soon as the model type is picked, before the
+--     pilot has chosen a switch. So the mixes are created when the second page opens.
+--     Not from a field: 26.2.0-RC1 drops those.
+--   * A mix cannot be changed or removed. Once they are created, the switches are
+--     locked. Picking the type again starts a new model, and unlocks them.
+--   * model.createTimer() and model.getTimer() act on the model in use, not on the
+--     new one. The RF module, the Lua background task and the screens have no API.
+--     The second page lists what is left to do by hand.
+
+local wizard = {}
+
+-- The functions on a switch, CH5 to CH10. A default is the switch's number, 1 = SA.
+local ROWS = {
+  {key = "arm", mix = "ARM", label = "@i18n(app.modules.model_wizard.arm)@", default = 6},
+  {key = "idle", mix = "THROTTLE", label = "@i18n(app.modules.model_wizard.idle_up)@", default = 5},
+  {key = "profile", mix = "PROFILE", label = "@i18n(app.modules.model_wizard.profile)@", default = 3},
+  {key = "rescue", mix = "RESCUE", label = "@i18n(app.modules.model_wizard.rescue)@", default = 8, optional = true},
+  {key = "blackbox", mix = "BLACKBOX", label = "@i18n(app.modules.model_wizard.blackbox)@", default = 0, optional = true},
+  {key = "backup", mix = "BACKUP", label = "@i18n(app.modules.model_wizard.backup)@", default = 0, optional = true},
+}
+local MAX_SWITCHES = 32
+-- System > Sticks, for system.openPage().
+local STICKS_PAGE = 6
+
+-- CH12: what each trim button sends while it is held, by CATEGORY_TRIM_POSITION
+-- member (T4, T3, T2, T1, T5, T6, the lower button first).
+local TRIM_VALUES = {-60, 60, -45, 45, -90, 90, -75, 75, -30, 30, -15, 15}
+-- The analogs after the four sticks start with the first knob.
+local KNOB_MEMBER = 4
+
+local switchNames = {}
+for member = 0, MAX_SWITCHES - 1 do
+  local source = system.getSource({category = CATEGORY_SWITCH, member = member})
+  local name = source and source:name() or ""
+  if name == "" or name == "---" then break end
+  switchNames[member + 1] = name
+end
+
+local selected = {} -- key -> switch number, 0 = none
+local rebuild = false
+local asked = false
+local created = false
+
+local function freeSwitch()
+  for number = 1, #switchNames do
+    local used = false
+    for _, row in ipairs(ROWS) do used = used or selected[row.key] == number end
+    if not used then return number end
+  end
+  return 0
+end
+
+local tuning = 0 -- 1 = the knob on CH11 and the trim buttons on CH12
+
+for _, row in ipairs(ROWS) do
+  if row.default <= #switchNames then selected[row.key] = row.default end
+end
+-- A radio with fewer switches.
+for _, row in ipairs(ROWS) do
+  if not selected[row.key] then selected[row.key] = row.optional and 0 or freeSwitch() end
+end
+
+-- Idle up and the profile may be one switch: each position is then a headspeed of its
+-- own. Any other two on one switch would do both at once, such as arm and rescue.
+local function mayShare(a, b)
+  return (a == "idle" and b == "profile") or (a == "profile" and b == "idle")
+end
+
+-- Puts a function on a switch. One that was on it and may not share it moves to a
+-- free switch, or to none if it is optional.
+local function assign(key, value)
+  selected[key] = value
+  if value == 0 then return end
+  for _, row in ipairs(ROWS) do
+    if row.key ~= key and selected[row.key] == value and not mayShare(key, row.key) then
+      selected[row.key] = row.optional and 0 or freeSwitch()
+      rebuild = true
+    end
+  end
+end
+
+-- Wrapped text, one form row for each line. A line's own label only has half the width.
+local function addText(text)
+  local width = lcd.getWindowSize() - 24
+  local _, height = lcd.getTextSize("Ag")
+  local line = ""
+  local function flush()
+    form.addStaticText(form.addLine("", nil, false), {x = 4, y = 2, w = width, h = height + 8}, line)
+  end
+  for word in text:gmatch("%S+") do
+    local longer = line == "" and word or line .. " " .. word
+    if line ~= "" and lcd.getTextSize(longer) > width then
+      flush()
+      longer = word
+    end
+    line = longer
+  end
+  flush()
+end
+
+function wizard.buildSwitches()
+  rebuild = false
+  if created then addText("@i18n(app.modules.model_wizard.locked)@") end
+  for _, row in ipairs(ROWS) do
+    local choices = {}
+    if row.optional then choices[1] = {"@i18n(app.modules.model_wizard.none)@", 0} end
+    for number, name in ipairs(switchNames) do choices[#choices + 1] = {name, number} end
+    local field = form.addChoiceField(form.addLine(row.label), nil, choices,
+      function() return selected[row.key] end,
+      function(value) assign(row.key, value) end)
+    if created then field:enable(false) end
+  end
+  local field = form.addChoiceField(form.addLine("@i18n(app.modules.model_wizard.tuning)@"), nil,
+    {{"@i18n(app.modules.model_wizard.none)@", 0}, {"CH11, CH12", 1}},
+    function() return tuning end,
+    function(value) tuning = value end)
+  if created then field:enable(false) end
+end
+
+local function askSticks()
+  form.openDialog({
+    title = "@i18n(app.modules.model_wizard.sticks_title)@",
+    message = "@i18n(app.modules.model_wizard.sticks_message)@",
+    -- The last button is the leftmost, and has the focus.
+    buttons = {
+      {label = "@i18n(app.modules.model_wizard.sticks_off)@", action = function() return true end},
+      {label = "@i18n(app.modules.model_wizard.sticks_open)@", action = function()
+        system.openPage({system = STICKS_PAGE})
+        return true
+      end},
+    },
+    options = TEXT_LEFT,
+  })
+end
+
+-- A field's own callback cannot clear the form it belongs to.
+function wizard.wakeup()
+  if not asked then
+    asked = true
+    askSticks()
+  end
+  if not rebuild then return end
+  form.clear()
+  wizard.buildSwitches()
+end
+
+function wizard.buildNextSteps()
+  addText("@i18n(app.modules.model_wizard.next_steps)@")
+  addText("@i18n(app.modules.model_wizard.next_module)@")
+  addText("@i18n(app.modules.model_wizard.next_task)@")
+  addText("@i18n(app.modules.model_wizard.next_setup)@")
+  addText("@i18n(app.modules.model_wizard.next_sticks)@")
+end
+
+local function inputMix(name, category, member)
+  model.createMix("free", {name = name, input = {category = category, member = member}})
+end
+
+-- The type was picked: the new model has no mixes. Ethos has already built the first
+-- page, locked if it was picked before.
+function wizard.typePicked()
+  rebuild = rebuild or created
+  created = false
+end
+
+function wizard.createMixes()
+  if created then return end
+  created = true
+  inputMix("ROLL", CATEGORY_ANALOG, ANALOG_STICK_AILERON)
+  inputMix("PITCH", CATEGORY_ANALOG, ANALOG_STICK_ELEVATOR)
+  inputMix("COLLECTIVE", CATEGORY_ANALOG, ANALOG_STICK_THROTTLE)
+  inputMix("YAW", CATEGORY_ANALOG, ANALOG_STICK_RUDDER)
+  local last = tuning == 1 and #ROWS or 0
+  for i, row in ipairs(ROWS) do
+    if selected[row.key] > 0 and i > last then last = i end
+  end
+  for i = 1, last do
+    local row = ROWS[i]
+    local number = selected[row.key]
+    if number > 0 then
+      -- The whole switch: up -100 (off), middle 0, down +100.
+      inputMix(row.mix, CATEGORY_SWITCH, number - 1)
+    else
+      -- Off, and the channels after it keep their place.
+      model.createMix("free", {name = row.mix, actions = {{action = "offset", active = -100, inactive = -100}}})
+    end
+  end
+  if tuning ~= 1 then return end
+  inputMix("KNOB", CATEGORY_ANALOG, KNOB_MEMBER)
+  local actions = {}
+  for i, value in ipairs(TRIM_VALUES) do
+    actions[i] = {
+      action = "offset", active = value, inactive = 0,
+      condition = {category = CATEGORY_TRIM_POSITION, member = i - 1},
+    }
+  end
+  model.createMix("free", {name = "TRIMS", actions = actions})
+end
+
+return wizard

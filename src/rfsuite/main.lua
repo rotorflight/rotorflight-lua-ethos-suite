@@ -11,6 +11,9 @@
     widgets/ - dashboard/ActiveLook (system.registerWidget/registerGlassesWidget)
     tasks/   - the background task  (system.registerTask)
 
+  One optional extra registers after them: lib/model_wizard_register.lua, the
+  Rotorflight type in the radio's Create model wizard (system.registerWizard).
+
   Each owns its own private state via closures. The only thing they are
   allowed to share is lib/bus.lua, a minimal publish/subscribe channel --
   never direct table access.
@@ -146,6 +149,15 @@ local function init()
   t0 = os.clock()
   dashboard_widget.init({systemToolHandle = systemToolHandle})
   mark("dashboard_widget.init", t0)
+
+  -- The Rotorflight type in the radio's Create model wizard (Ethos 26.2). It is an
+  -- extra: a failure here is reported and must not stop the suite from starting.
+  if type(system.registerWizard) == "function" then
+    t0 = os.clock()
+    local ok, err = pcall(function() requireModule("lib/model_wizard_register.lua").register() end)
+    if not ok then print("[boot] model wizard skipped: " .. tostring(err)) end
+    mark("model_wizard load+register", t0)
+  end
 
   if system.registerGlassesWidget then
     t0 = os.clock()
