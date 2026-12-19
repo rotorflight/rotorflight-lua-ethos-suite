@@ -281,6 +281,8 @@ end
 --                               true/false for pages whose reboot need is data-dependent.
 --                               A withheld restart, or one that is not seen, stays owed: the
 --                               page's next save restarts even with no change (see owedRestarts).
+--                               That save on a clean page sends the restart alone, with no page
+--                               write and no EEPROM write (see performSave()).
 --                               When a reboot DOES happen the page no longer closes its dialog and
 --                               reports the save done: it holds a "Restarting..." dialog until the
 --                               link drops and the FC answers a fresh handshake, then re-reads
@@ -1179,6 +1181,15 @@ function PageRuntime:performSave(focusFn)
     checkProfile(function()
       bus.publish("msp.request", message)
     end)
+  end
+
+  -- A clean page's Save only retries the restart it owes (#2874). canSave() enables
+  -- Save on a clean page for that alone, and writing the page again would commit to
+  -- EEPROM whatever other pages have changed in RAM since. So no page values are
+  -- written and MSP_EEPROM_WRITE is not sent; the restart goes out on its own.
+  if self.dirty ~= true then
+    if not restartIfRequested() then closeSave() end
+    return
   end
 
   writeSource(1)
