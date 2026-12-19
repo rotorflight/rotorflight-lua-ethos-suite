@@ -562,5 +562,35 @@
     "english": "Tune data saved",
     "translation": "Tuning-Daten gespeichert",
     "needs_translation": false
+  },
+  {
+    "file": "status/alerts/esc_load.wav",
+    "english": "ESC Load",
+    "translation": "ESC-Last",
+    "needs_translation": false
+  },
+  {
+    "file": "status/alerts/notfull.wav",
+    "english": "Pack not full",
+    "translation": "Akku nicht voll",
+    "needs_translation": false
+  },
+  {
+    "file": "events/alerts/rescue_on.wav",
+    "english": "Rescue on",
+    "translation": "Rettung ein",
+    "needs_translation": false
+  },
+  {
+    "file": "events/alerts/rescue_off.wav",
+    "english": "Rescue off",
+    "translation": "Rettung aus",
+    "needs_translation": false
+  },
+  {
+    "file": "events/gov/bypass.wav",
+    "english": "Governor - Bypass",
+    "translation": "Drehzahlregler - Bypass",
+    "needs_translation": false
   }
 ]

@@ -1,16 +1,15 @@
--- Behaviour check for the ESC temperature threshold page (#2662): on a radio set to
--- Fahrenheit the threshold is shown and typed in Fahrenheit, with a °F suffix, while
--- the value is stored in Celsius, which is what the audio task compares against.
+-- Behaviour check for the ESC temperature levels on Setup -> Power -> Alerts (#2880, #2662):
+-- on a radio set to Fahrenheit the Warning and Critical levels are shown and typed in Fahrenheit,
+-- with a °F suffix and the range converted, while what is saved is Celsius to one decimal. So a
+-- value typed in °F reads back as typed after a save and a reopen.
 --
 -- Run it:
 --     lua5.4 bin/audio_esc_unit/verify_audio_esc_unit.lua
 --     lua5.4 bin/audio_esc_unit/verify_audio_esc_unit.lua --self-test
 --
--- Drives the real app/pages/settings_audio_events_esc.lua and its shared helper
--- app/pages/settings_audio_events_common.lua. Only the form widgets, the header and
--- the settings store are stubbed; the stub store records what the page writes.
---
--- Against the unpatched page the Fahrenheit checks fail: it shows 60 to 300 "deg".
+-- Drives the real app/pages/power_alerts.lua. The form widgets, the header, the bus, the
+-- settings store and the model preferences are stubbed; the model preferences stub keeps what
+-- the page saves, so a reopen reads it back as the real module would store it.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -20,7 +19,9 @@ end
 
 local ROOT = scriptDir() .. "/../.."
 local SRC = ROOT .. "/src/rfsuite"
-local PAGE_PATH = SRC .. "/app/pages/settings_audio_events_esc.lua"
+local PAGE_PATH = SRC .. "/app/pages/power_alerts.lua"
+
+TEXT_LEFT = 0
 
 local checks, failures = 0, 0
 local function check(label, ok, detail)
@@ -36,10 +37,6 @@ local function readFile(path)
   return data
 end
 
--- ---------------------------------------------------------------------------
--- Stubs. The settings store is one table per scenario, and the page works on it.
--- ---------------------------------------------------------------------------
-local store
 local function deepcopy(t)
   if type(t) ~= "table" then return t end
   local out = {}
@@ -47,89 +44,144 @@ local function deepcopy(t)
   return out
 end
 
+-- ---------------------------------------------------------------------------
+-- Stubs. The per-scenario state: the radio's unit, the model's saved levels, the
+-- fields the page built, the bus handlers, and the last dialog the page opened.
+-- ---------------------------------------------------------------------------
+local store = {general = {temperature_unit = 0}}
+local levels = {warn = 90, critical = 110}
+local lastSaved = nil
+local fields = {}
+local handlers = {}
+local dialog = nil
+local headerOpts = nil
+
 local stubs = {
-  ["lib/bus.lua"] = {publish = function() end, subscribe = function() end},
+  ["lib/bus.lua"] = {
+    publish = function() end,
+    subscribe = function(topic, fn) handlers[topic] = fn end,
+    unsubscribe = function(topic) handlers[topic] = nil end,
+  },
   ["app/close_key.lua"] = {shouldHandleClose = function() return false end},
-  ["app/header.lua"] = {build = function() return {setSaveEnabled = function() end, focusSave = function() end} end},
-  ["app/settings_save.lua"] = {},
+  ["app/header.lua"] = {build = function(_, opts)
+    headerOpts = opts
+    return {
+      setSaveEnabled = function() end, setReloadEnabled = function() end,
+      focusSave = function() end, focusReload = function() end,
+    }
+  end},
+  ["app/settings_save.lua"] = {reportFailure = function() error("the save was refused") end},
   ["app/leave_confirm.lua"] = {args = function(a) return a end},
   ["lib/settings_store.lua"] = {
     load = function() return store end,
-    save = function() return true end,
-    clone = function(t) return deepcopy(t) end,
-    same = function() return false end,
     temperatureUnit = function(settings) return settings.general.temperature_unit end,
+  },
+  ["lib/model_preferences.lua"] = {
+    load = function() return {}, "stub.ini" end,
+    powerAlerts = function()
+      return {flighttime = 300, becAlert = false, rxAlert = false, becalertvalue = 6.5,
+        rxalertvalue = 7.5, escTempWarn = levels.warn, escTempCritical = levels.critical}
+    end,
+    setPowerAlerts = function(prefs, alerts)
+      lastSaved = deepcopy(alerts)
+      levels.warn = alerts.escTempWarn
+      levels.critical = alerts.escTempCritical
+      return prefs
+    end,
+    save = function() return true end,
   },
 }
 
-local cache = {}
 package.loaded["rfsuite.lib.require"] = function(name)
   if stubs[name] then return stubs[name] end
-  if cache[name] == nil then
-    cache[name] = assert(loadfile(SRC .. "/" .. name))()
-  end
-  return cache[name]
+  return assert(loadfile(SRC .. "/" .. name))()
 end
 
--- The form: each number field is recorded, with its range, reads and writes.
-local numberFields
 form = {
   clear = function() end,
+  invalidate = function() end,
   addLine = function(label) return {label = label} end,
-  addNumberField = function(_, _, minimum, maximum, getter, setter)
-    local field = {min = minimum, max = maximum, get = getter, set = setter}
+  addNumberField = function(line, _, minimum, maximum, getter, setter)
+    local field = {label = line.label, min = minimum, max = maximum, get = getter, set = setter}
     function field:suffix(text) self.suffixText = text end
     function field:decimals(n) self.decimalsValue = n end
     function field:enable(on) self.enabled = on end
-    numberFields[#numberFields + 1] = field
+    fields[#fields + 1] = field
     return field
   end,
   addBooleanField = function(_, _, getter, setter)
     return {get = getter, set = setter, enable = function() end}
   end,
-  openDialog = function() end,
+  openDialog = function(args) dialog = args end,
 }
 
--- Opens the page on a store with the given unit and threshold, and returns the threshold
--- field, which the page creates first among its number fields.
-local function openPage(unit, storedThreshold, source)
-  store = {
-    general = {temperature_unit = unit},
-    events = {escalertvalue = storedThreshold, temp_esc = true, temp_esc_repeats = 0, temp_esc_haptic = true},
-  }
-  numberFields = {}
-  local page = source and (assert(load(source, "@" .. PAGE_PATH))()) or dofile(PAGE_PATH)
+-- Opens the page for a radio unit (0 Celsius, 1 Fahrenheit) and a model with the given levels,
+-- the way the page does once the flight controller has answered.
+local function openPage(unit, warn, critical, source)
+  store = {general = {temperature_unit = unit}}
+  levels = {warn = warn, critical = critical}
+  lastSaved = nil
+  fields = {}
+  handlers = {}
+  local page = source and assert(load(source, "@" .. PAGE_PATH))() or dofile(PAGE_PATH)
   page.open({})
-  return numberFields[1]
+  handlers["session.update"]({mcuId = "model-1"})
+  return fields
+end
+
+local function fieldAt(list, key)
+  for _, field in ipairs(list) do
+    if field.label and field.label:find(key, 1, true) then return field end
+  end
+  return nil
+end
+
+-- Save as the pilot does: the header's Save, then OK in the dialog.
+local function saveNow()
+  dialog = nil
+  headerOpts.onSave()
+  if dialog and dialog.buttons then dialog.buttons[1].action() end
 end
 
 -- ---------------------------------------------------------------------------
--- Fahrenheit: shown and typed in °F, stored in °C.
+-- Fahrenheit: shown and typed in °F, saved in °C to one decimal.
 -- ---------------------------------------------------------------------------
 print("Fahrenheit radio")
 do
-  local field = openPage(1, 90)
-  check("the threshold is shown with a °F suffix", field and field.suffixText == "°F",
-    "suffix=" .. tostring(field and field.suffixText))
-  check("the range is 140 to 572 °F (60 to 300 °C)", field and field.min == 140 and field.max == 572,
-    "range=" .. tostring(field and field.min) .. ".." .. tostring(field and field.max))
-  check("the stored 90 °C is shown as 194 °F", field and field.get() == 194,
-    "shown=" .. tostring(field and field.get()))
+  local list = openPage(1, 90, 110)
+  local warn = fieldAt(list, "esc_temp_warning")
+  check("the warning level is shown with a °F suffix", warn and warn.suffixText == "°F",
+    "suffix=" .. tostring(warn and warn.suffixText))
+  check("the range is 140 to 572 °F (60 to 300 °C)", warn and warn.min == 140 and warn.max == 572,
+    "range=" .. tostring(warn and warn.min) .. ".." .. tostring(warn and warn.max))
+  check("the stored 90 °C is shown as 194 °F", warn and warn.get() == 194, "shown=" .. tostring(warn and warn.get()))
+  local critical = fieldAt(list, "esc_temp_critical")
+  check("the stored 110 °C is shown as 230 °F", critical and critical.get() == 230,
+    "shown=" .. tostring(critical and critical.get()))
 
-  field.set(212)
-  check("typing 212 °F stores 100 °C", math.abs(store.events.escalertvalue - 100) < 1e-9,
-    "stored=" .. tostring(store.events.escalertvalue))
-  check("and reads back as 212 °F", field.get() == 212, "shown=" .. tostring(field.get()))
+  warn.set(212)
+  saveNow()
+  check("typing 212 °F saves 100 °C", lastSaved and math.abs(lastSaved.escTempWarn - 100) < 1e-9,
+    "saved=" .. tostring(lastSaved and lastSaved.escTempWarn))
 
-  field.set(195)
-  check("a value typed in °F reads back as typed (195 °F)", field.get() == 195,
-    "shown=" .. tostring(field.get()))
-  check("and is stored unrounded (about 90.56 °C)", math.abs(store.events.escalertvalue - (195 - 32) / 1.8) < 1e-9,
-    "stored=" .. tostring(store.events.escalertvalue))
+  list = openPage(1, levels.warn, levels.critical)
+  check("and reads back as 212 °F after a reopen", fieldAt(list, "esc_temp_warning").get() == 212,
+    "shown=" .. tostring(fieldAt(list, "esc_temp_warning").get()))
 
-  field.set(nil)
-  check("a cleared field stores the default 90 °C", store.events.escalertvalue == 90,
-    "stored=" .. tostring(store.events.escalertvalue))
+  fieldAt(list, "esc_temp_warning").set(195)
+  saveNow()
+  check("typing 195 °F saves 90.6 °C, one decimal, not a rounded 91",
+    lastSaved and math.abs(lastSaved.escTempWarn - 90.6) < 1e-9,
+    "saved=" .. tostring(lastSaved and lastSaved.escTempWarn))
+  list = openPage(1, levels.warn, levels.critical)
+  check("and 195 °F reads back as 195 °F", fieldAt(list, "esc_temp_warning").get() == 195,
+    "shown=" .. tostring(fieldAt(list, "esc_temp_warning").get()))
+
+  fieldAt(list, "esc_temp_critical").set(230)
+  saveNow()
+  list = openPage(1, levels.warn, levels.critical)
+  check("the critical level round-trips at 230 °F", fieldAt(list, "esc_temp_critical").get() == 230,
+    "shown=" .. tostring(fieldAt(list, "esc_temp_critical").get()))
 end
 
 -- ---------------------------------------------------------------------------
@@ -137,14 +189,21 @@ end
 -- ---------------------------------------------------------------------------
 print("Celsius radio")
 do
-  local field = openPage(0, 90)
-  check("the threshold is shown with a °C suffix", field and field.suffixText == "°C",
-    "suffix=" .. tostring(field and field.suffixText))
-  check("the range is 60 to 300 °C", field and field.min == 60 and field.max == 300,
-    "range=" .. tostring(field and field.min) .. ".." .. tostring(field and field.max))
-  check("the stored 90 °C is shown as 90", field and field.get() == 90, "shown=" .. tostring(field and field.get()))
-  field.set(75)
-  check("typing 75 stores 75 °C", store.events.escalertvalue == 75, "stored=" .. tostring(store.events.escalertvalue))
+  local list = openPage(0, 90, 110)
+  local warn = fieldAt(list, "esc_temp_warning")
+  check("the warning level is shown with a °C suffix", warn and warn.suffixText == "°C",
+    "suffix=" .. tostring(warn and warn.suffixText))
+  check("the range is 60 to 300 °C", warn and warn.min == 60 and warn.max == 300,
+    "range=" .. tostring(warn and warn.min) .. ".." .. tostring(warn and warn.max))
+  check("the stored 90 °C is shown as 90", warn and warn.get() == 90, "shown=" .. tostring(warn and warn.get()))
+  warn.set(75)
+  saveNow()
+  local saved = lastSaved
+  check("typing 75 saves 75 °C", saved and saved.escTempWarn == 75,
+    "saved=" .. tostring(saved and saved.escTempWarn))
+  list = openPage(0, levels.warn, levels.critical)
+  check("and reads back 75 °C after a reopen", fieldAt(list, "esc_temp_warning").get() == 75,
+    "shown=" .. tostring(fieldAt(list, "esc_temp_warning").get()))
 end
 
 -- ---------------------------------------------------------------------------
@@ -159,13 +218,16 @@ if selfTest then
   print()
   print("--self-test: the Fahrenheit checks must go red without the conversion")
   local source = readFile(PAGE_PATH)
-  local mutated, replacements = source:gsub("toShown = fahrenheit and celsiusToFahrenheit or nil,", "toShown = nil,", 1)
+  local mutated, replacements = source:gsub(
+    "if fahrenheit then return math%.floor%(celsiusToFahrenheit%(celsius%) %+ 0%.5%) end",
+    "if fahrenheit then return celsius end", 1)
   check("self-test: the conversion was found in the page exactly once", replacements == 1,
     "replacements=" .. replacements)
   if replacements == 1 then
-    local field = openPage(1, 90, mutated)
-    check("self-test: without the conversion the page does not show 194 °F (the Fahrenheit check goes red)",
-      field and field.get() ~= 194, "shown=" .. tostring(field and field.get()))
+    local list = openPage(1, 90, 110, mutated)
+    local warn = fieldAt(list, "esc_temp_warning")
+    check("self-test: without the conversion the page does not show 194 °F",
+      warn and warn.get() ~= 194, "shown=" .. tostring(warn and warn.get()))
   end
 end
 
