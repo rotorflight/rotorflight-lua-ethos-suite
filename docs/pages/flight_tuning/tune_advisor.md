@@ -50,10 +50,11 @@ exactly.
 
 Sometimes the clear does not happen before the next flight: you arm again within a few seconds of the save, or
 the clear fails three times on a poor link. The flight controller then keeps the saved flight. From
-rotorflight-firmware #630 on it names the profiles each flight was flown on, and it adds the next flight to the saved
+rotorflight-firmware #630 on it names the profiles of the flight it reports, and it adds the next flight to the saved
 one only when that flight is on the same profiles and tune, so the next reading holds both. On other profiles it
 measures the new flight beside the saved one and reports only the pair of profiles with the most acro flight since the
-last arming. The radio notices the held flight when, since that save, no clear was answered and the link did not drop,
+last arming (if neither pair has flown since arming, the pair with more valid samples since the clear). Older firmware
+adds the next flight only on the same profiles and tune, and otherwise starts again when you arm. The radio notices the held flight when, since that save, no clear was answered and the link did not drop,
 and the new reading is on the same PID and rate profile and the same tune, with more seconds and no count smaller. It
 saves the reading with a line naming the flight it holds, and the page leaves that older flight out instead of counting
 it twice. Nothing saved is removed. The radio cannot tell in four cases:
@@ -74,18 +75,20 @@ it twice. Nothing saved is removed. The radio cannot tell in four cases:
   from the flight controller.
 - A clear the flight controller did but whose answer was lost.
 - Firmware before rotorflight-firmware #630, which does not name the profiles flown. Its axis replies carry the gains
-  and rates of the profiles active at reading time. When a saved flight was not cleared and you switch the PID profile
-  on the ground before the next reading, the radio sees other profiles and another tune, and saves the same flight
-  again under the profile switched to. Both entries stay saved, but the advice counts the flight once: the older
-  entry is on another profile pair, so the advice leaves it out.
+  and rates of the profiles active at reading time. If you switch the PID profile on the ground after the disarm and
+  before the reading is saved, the flight is saved under the profile you switched to, with that profile's gains. The
+  entry is then on the wrong profile and tune, and the advice and *Save* for that profile can use data flown on the
+  other one. Press *Clear* to erase the saved flights, or stay on the profile you flew until the radio says "Tune data
+  saved".
 
-From rotorflight-firmware #630 on, a flight can also be lost in another way. A flight on another pair of profiles that is
-not saved yet, for example because its reading failed three times, can be lost too: the flight controller reports only
-the pair with the most acro flight since the last arming, and the clear that follows drops both pairs. The radio cannot
-detect this.
+A flight on another pair of profiles that is not saved yet, for example because its reading failed three times, can
+be lost too. From rotorflight-firmware #630 on, the flight controller reports only the pair with the most acro flight
+since the last arming, and the clear that follows drops both pairs. The radio cannot detect this. On older firmware the
+flight is lost sooner: arming on another profile resets all the flight controller's statistics, so the flight is gone
+as soon as you arm there.
 
 In the second and third case one real flight can be left out of the advice. In the first case the same flight may
-count twice.
+count twice. In the fourth case the flight is saved under the wrong profile and tune, and the advice can use it there.
 
 ## Where to find it
 
