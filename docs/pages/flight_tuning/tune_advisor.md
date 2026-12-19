@@ -29,9 +29,10 @@ save." and *Save* is greyed out. When the radio knows only one of the two, only 
 stay on the profiles you flew until the flight is saved.
 
 Each time you disarm, the background task reads all three axes from the flight controller, and the settings the
-measurements do not carry (Cyclic polarity and ring, I-term Relax type), saves them as one flight, then clears the
+measurements do not carry (Cyclic polarity and ring, I-term Relax type, and the I, D and O gains, expo, PID mode and
+master gains that the flight controller starts its measurements again on), saves them as one flight, then clears the
 flight controller so the next flight is measured on its own. This happens whether or not
-this page is open. It starts 5 seconds after the disarm and takes about 10 seconds, with pauses between the reads
+this page is open. It starts 5 seconds after the disarm and takes about 15 seconds, with pauses between the reads
 so telemetry sensors keep updating meanwhile. Once the flight is saved the radio says "Tune data saved": until then
 the measurements are only in the flight controller, and unplugging the pack loses them. The callout can be turned
 off under *Settings* → *Audio* → *Events* → *State callouts*. If the link drops the reading three times, the radio tries again at
@@ -51,26 +52,30 @@ exactly.
 Sometimes the clear does not happen before the next flight: you arm again within a few seconds of the save, or
 the clear fails three times on a poor link. The flight controller then keeps the saved flight and adds the next
 one to it, so the next reading holds both. The radio notices this when, since that save, no clear was answered and
-the link did not drop, and the new reading is on the same PID and rate profile and the same tune, with more seconds
-and no count smaller. It saves the reading with a line naming the flight it holds, and the page leaves that older
-flight out instead of counting it twice. Nothing saved is removed. The radio cannot tell in three cases:
+the link did not drop, and the new reading is on the same PID and rate profile, the same tune and the same gains (the
+I, D and O gains, the expo, the PID mode and the master gains), with more seconds and no count smaller. It saves the
+reading with a line naming the flight it holds, and the page leaves that older flight out instead of counting it
+twice. Nothing saved is removed. The radio cannot tell in four cases:
 
 - After a link loss or a radio restart. A fresh pack restarts the flight controller, and the radio cannot tell
   that apart from the same flight continuing. The reading is then saved beside the earlier flight unmarked, and
   both count.
-- A change the reading does not carry. The tune the radio compares is what the flight controller reports: P, F, B,
-  the I-term relax cut-off and type, the rates type and the rates, and the Cyclic polarity and ring. A change that
-  makes the flight controller start its measurements again but is not among these (an I, D or O gain, the PID mode,
-  an expo or, from rotorflight-firmware #608 on, a master gain) erases the earlier flight from it too. It needs no
-  change back: made between flights it restarts the measurements when you arm, and made during a flight it does so
-  on firmware with #607. On firmware with #607 a value the reading does carry, or the profile, changed during the
-  flight and set back does the same. A longer next reading on the same profiles and tune, with no count smaller on
-  any axis, can then be taken as holding the earlier flight, and the page leaves the earlier flight out of the
-  advice; it stays saved. If the reading has exactly the earlier flight's seconds, it is taken as nothing new flown
-  and is not saved, and the clear that follows can then erase it from the flight controller.
-- A clear the flight controller did but whose answer was lost.
+- A value changed during a flight and set back before the reading. The flight controller starts its measurements
+  again when the value changes, but the reading shows the same values as before. This covers the tune, the profile
+  and the gains: the I, D and O gains, the expo, the PID mode and, from rotorflight-firmware #608 on, a master gain
+  (on firmware with #607 the change restarts the measurements during the flight). A change still there at the
+  reading is seen instead: that reading is saved unmarked, and both flights count. Only a change set back before
+  the reading is not seen. The earlier flight is then taken as held, and the page leaves it out of the advice; it
+  stays saved. A longer next reading on the same profiles, tune and gains, with no count smaller on any axis, can be
+  taken as holding the earlier flight. If the reading has exactly the earlier flight's seconds, and the same profiles,
+  tune, gains and counts, it is taken as nothing new flown and is not saved, and the clear that follows can then
+  erase it from the flight controller.
+- A flight landed on another PID or rate profile than the active one. The gains, the expo, the PID mode and the
+  master gains are read on the active profile only, so the radio cannot tell whether they changed on the profile
+  flown. Such a reading is not marked, and both flights count. The same holds when the profile changes while the
+  settings are read, even if it is back by the end.
 
-In the last two cases one real flight can be left out of the advice.
+In the second and fourth cases one real flight can be left out of the advice.
 
 ## Where to find it
 
@@ -220,9 +225,9 @@ straight away and saves it when you disarm.
 - **Adjusting between flights is fine for what the advisor compares.** A *Stepped* adjustment (a switch) is saved at
   disarm, so the next flight is on a new tune. After a change to P, F, B or a rate the advisor starts again from it
   on that axis, as it does after *Save*. An I or D gain, a master gain and an expo are not among what it compares:
-  after a change to one of them, the flights from before can stay combined with the next ones, and one the flight
-  controller still holds can instead be left out (see the cases at the top of this page). Press *Clear* after such a change if
-  the advice should rest on the new tune only.
+  after a change to one of them, the flights from before can stay combined with the next ones. Press *Clear* after such a change if
+  the advice should rest on the new tune only. A value changed during a flight and set back can also leave out a
+  flight the flight controller no longer holds (see the cases at the top of this page).
 - **A *Mapped* adjustment (a knob or slider) overrides Apply.** It sets the value from the knob's position: once the
   knob moves, and at every power-up while its range is enabled, the value goes back to what the knob says. A value
   written by *Save* then lasts only until that happens. Before applying advice to a setting, set its *Mapped*
