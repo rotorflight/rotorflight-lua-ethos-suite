@@ -64,3 +64,23 @@ a switch it has already reported.
 Without a PID or rate profile telemetry sensor, the page does not know which profile it read. Save then
 takes the profile the flight controller names before the first write, so a switch made after the page
 was read and before Save is not caught. Every later write must still find that profile.
+
+## A change of flight controller
+
+A page keeps the values it read from one flight controller. If the link drops and another board answers,
+the page does not save those values to it:
+
+- While the link is down, or while the new board has not yet confirmed its identity, Save is disabled.
+  The edits stay on the page.
+- When the same board answers again, the page keeps its edits and Save is enabled again.
+- When another board answers, the page reads it again, as it does after a profile change. The edits made
+  for the old board are dropped without a prompt, and the page then shows the new board's values.
+- A page whose data was read before any board had confirmed its identity: once a board confirms, a page
+  without edits reads it again. A page with edits keeps them, and Save stays disabled until Reload is pressed;
+  Reload asks first.
+- An ESC editor built from data read for one board stays with that board. Another board does not reload it,
+  Save is disabled for it, and Reload is off, because the editor's controls were built for that board's data.
+  Leave the page and open it again to use the other board.
+
+The check runs from the identity the session reports, not before each write. A board swapped in the moment
+before the radio notices the lost link can still receive a Save.

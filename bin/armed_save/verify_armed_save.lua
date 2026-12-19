@@ -181,7 +181,7 @@ end
 
 local function publishSession(armed)
   for _, handler in ipairs(sessionHandlers) do
-    handler({ pidProfile = 1, isArmed = armed, mcuId = "0123456789" })
+    handler({ pidProfile = 1, isArmed = armed, mcuId = "0123456789", handshake = { mcuId = true, apiVersion = true } })
   end
 end
 
@@ -291,6 +291,7 @@ local function newPage(PageRuntimeClass, config)
     localSettings = config.localSettings,
   }
   local runtime = PageRuntimeClass.new(full)
+  runtime.mcuId = "0123456789"  -- a confirmed board: the page saves to it (#2869)
   runtime:buildChrome()
   runtime:registerField("default", newWidget("field"))
 

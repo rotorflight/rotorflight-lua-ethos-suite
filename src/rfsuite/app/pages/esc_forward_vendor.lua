@@ -93,8 +93,19 @@ function esc_forward_vendor.open(opts, config)
   local wrapperDisposed = false
   local pendingData = nil
   local pendingError = nil
+  -- The board the read was issued for (#2869), see the read at the end of open().
+  local readMcuId = nil
+  -- The session subscription that waits for that board's UID; see open().
+  local trackSession = nil
   local dialog = nil
   local goBack
+
+  local function stopWaitingForBoard()
+    if trackSession then
+      bus.unsubscribe("session.update", trackSession)
+      trackSession = nil
+    end
+  end
 
   local function releaseFblControl()
     if not (config and config.release4WayOnExit == true) then return end
@@ -125,6 +136,7 @@ function esc_forward_vendor.open(opts, config)
     if wrapperDisposed then return end
     wrapperDisposed = true
     disposed = true
+    stopWaitingForBoard()
     releaseFblControl()
     closeDialog(true)
     pendingData = nil
@@ -159,6 +171,7 @@ function esc_forward_vendor.open(opts, config)
     if wrapperDisposed then return end
     wrapperDisposed = true
     disposed = true
+    stopWaitingForBoard()
     releaseFblControl()
     closeDialog(true)
     pendingData = nil
@@ -229,6 +242,7 @@ function esc_forward_vendor.open(opts, config)
       rebootAfterSave = config.rebootAfterSave or false,
       unloadPackageKeys = config.unloadPackageKeys,
       initialData = data,
+      initialMcuId = readMcuId,
       onLoaded = function()
         if config.onLoaded then config.onLoaded(runtime) end
       end,
@@ -302,21 +316,42 @@ function esc_forward_vendor.open(opts, config)
     end)
   end
 
-  bus.publish("msp.request", mspModule.buildReadMessage(function(data)
-    if disposed then return end
-    if not isCompatibleEsc(data) then
-      pendingError = {
-        kind = "signature",
-        expected = mspModule.EXPECTED_SIGNATURE,
-        actual = data and data.esc_signature,
-      }
-      return
-    end
-    pendingData = data
-  end, function(reason)
-    if disposed then return end
-    pendingError = reason or true
-  end))
+  -- The editor is bound to the board that answers its read (#2869), so the read goes out
+  -- only once a board has confirmed its UID. bus.subscribe() replays the last
+  -- session.update at once: a board confirmed already starts the read straight away.
+  -- Otherwise the read waits for the first confirmed session update, and the editor
+  -- then keeps that board's id.
+  local readSent = false
+
+  local function sendRead()
+    readSent = true
+    stopWaitingForBoard()
+    bus.publish("msp.request", mspModule.buildReadMessage(function(data)
+      if disposed then return end
+      if not isCompatibleEsc(data) then
+        pendingError = {
+          kind = "signature",
+          expected = mspModule.EXPECTED_SIGNATURE,
+          actual = data and data.esc_signature,
+        }
+        return
+      end
+      pendingData = data
+    end, function(reason)
+      if disposed then return end
+      pendingError = reason or true
+    end))
+  end
+
+  trackSession = function(update)
+    if readSent or disposed then return end
+    local confirmed = type(update) == "table" and type(update.handshake) == "table"
+      and update.handshake.mcuId == true
+    if not confirmed or update.mcuId == nil then return end
+    readMcuId = update.mcuId
+    sendRead()
+  end
+  bus.subscribe("session.update", trackSession)
 end
 
 package.loaded["rfsuite.app.pages.esc_forward_vendor"] = esc_forward_vendor

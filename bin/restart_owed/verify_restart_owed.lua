@@ -302,6 +302,12 @@ local function openPage(class, config)
   function page.tick()
     if opts.setWakeupHandler then opts.setWakeupHandler() end
   end
+  -- A board change reloads the page (#2869): the reload's success is applied by the
+  -- next wakeup, so the page is settled after two ticks.
+  function page.settle()
+    page.tick()
+    page.tick()
+  end
   function page.load()
     publishSession()
     runtime:loadInitial()
@@ -445,7 +451,7 @@ local function otherBoardAndPage(class)
   -- Back on the first board: still owed there
   session.board = "BOARD-A"
   publishSession()
-  page.tick()
+  page.settle()
   r.owedBackOnA = page.canSave()
 
   -- Another page on the first board
@@ -562,7 +568,7 @@ local function otherBoardDuringWait(class)
   restartNotSeen(page)
   session.board = "BOARD-A"
   publishSession()
-  page.tick()
+  page.settle()
   r.owedOnAAfterTimeout = page.canSave()
   return r
 end

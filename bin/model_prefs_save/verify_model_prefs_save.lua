@@ -209,8 +209,10 @@ local ALERT_LABEL = "@i18n(app.modules.power.alert_type)@"
 local function runAlerts(saveResult)
   resetScenario(saveResult)
   local page = requireModule("app/pages/power_alerts.lua")
+  -- A confirmed board is connected (#2869): the page saves only to an identified board.
+  assert(loadfile("lib/bus.lua"))().publish("session.update", {connected = true, mcuId = "A1", handshake = {mcuId = true, apiVersion = true}})
   page.open({onBack = noop})
-  bus.publish("session.update", {mcuId = "A1"})      -- select a model
+  bus.publish("session.update", {mcuId = "A1", handshake = {mcuId = true, apiVersion = true}})      -- select a model
   fieldSetters[ALERT_LABEL](1)                        -- a real edit: now dirty
   pressSaveAndConfirm()
 end
@@ -245,7 +247,7 @@ local function runStats(saveResult)
   resetScenario(saveResult)
   local page = requireModule("app/pages/stats.lua")
   page.open({onBack = noop})
-  bus.publish("session.update", {mcuId = "A1"})
+  bus.publish("session.update", {mcuId = "A1", handshake = {mcuId = true, apiVersion = true}})
   fieldSetters[FLIGHTCOUNT_LABEL](5)
   pressSaveAndConfirm()
 end
@@ -287,7 +289,7 @@ print("power_smartfuel: refused model-type save")
 resetScenario(false)
 local smartfuel = requireModule("app/pages/power_smartfuel.lua")
 smartfuel.open({})
-bus.publish("session.update", {mcuId = "A1"})   -- select a model: model type loads
+bus.publish("session.update", {mcuId = "A1", handshake = {mcuId = true, apiVersion = true}})   -- select a model: model type loads
 fieldSetters[MODEL_TYPE_LABEL](2)               -- pilot changes the model type
 local returned = capturedConfig.beforeSave(permissive())
 check("a refused model-type save aborts the save", returned == false, "returned=" .. tostring(returned))
@@ -301,7 +303,7 @@ check("the next save tries the model type again, because it was not stored",
 print("power_smartfuel: accepted model-type save")
 resetScenario(true)
 smartfuel.open({})
-bus.publish("session.update", {mcuId = "A1"})
+bus.publish("session.update", {mcuId = "A1", handshake = {mcuId = true, apiVersion = true}})
 fieldSetters[MODEL_TYPE_LABEL](2)
 local accepted = capturedConfig.beforeSave(permissive())
 check("an accepted model-type save does not abort", accepted ~= false, "returned=" .. tostring(accepted))
@@ -328,6 +330,7 @@ do
     beforeSave = function() calls = calls + 1; return false end,
   })
   rt.loaded = true
+  rt.mcuId, rt.loadedMcuId = "A1", "A1" -- a confirmed board the data was read from (#2869)
   rt:markDirty()
   -- Against unpatched master the save goes on past beforeSave and into the
   -- placeholder dialog code, which errors; pcall reports that as a failed check.
@@ -352,6 +355,7 @@ do
     beforeSave = function() calls = calls + 1 end,
   })
   rt.loaded = true
+  rt.mcuId, rt.loadedMcuId = "A1", "A1" -- a confirmed board the data was read from (#2869)
   rt:markDirty()
   -- Past beforeSave the save goes on to its writes, which the placeholder module
   -- cannot answer; only the state reached before that is under test.

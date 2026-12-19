@@ -267,7 +267,7 @@ end
 _G.form = {
   addButton = function() return widgetStub("button") end,
   addTextButton = function() return widgetStub("textbutton") end,
-  addStaticText = function(_, _, text) obs.staticTexts[#obs.staticTexts + 1] = text end,
+  addStaticText = function(_, _, text) obs.staticTexts[#obs.staticTexts + 1] = text; return {value = function() end, enable = function() end} end,
   addNumberField = function(line, _, min, max, get, setWithDirty)
     local field = fieldFor(line)
     field.kind, field.min, field.max = "number", min, max
@@ -302,9 +302,10 @@ _G.form = {
 }
 
 package.loaded["rfsuite.lib.bus"] = {
-  subscribe = function() end,
+  subscribe = function(topic, handler) if topic == "session.update" and LAST_SESSION_UPDATE then handler(LAST_SESSION_UPDATE) end end,
   unsubscribe = function() end,
   publish = function(topic, message)
+    if topic == "session.update" then LAST_SESSION_UPDATE = message return end
     if topic ~= "msp.request" or type(message) ~= "table" then return end
     if message.isWrite then
       obs.writes[#obs.writes + 1] = message
@@ -554,6 +555,8 @@ local function openPage(strings)
   replyFails = false
 
   local opts = freshOpts()
+  -- A confirmed board is connected (#2869): the page saves only to an identified board.
+  package.loaded["rfsuite.lib.bus"].publish("session.update", {connected = true, mcuId = "TEST-MCU", handshake = {mcuId = true, apiVersion = true}})
   page.open(opts)
   opts.__installed.setWakeupHandler()
 

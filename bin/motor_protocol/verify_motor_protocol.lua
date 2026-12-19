@@ -317,12 +317,14 @@ local sessionSnapshot = nil
 
 package.loaded["rfsuite.lib.bus"] = {
   subscribe = function(topic, handler)
+    if topic == "session.update" and LAST_SESSION_UPDATE and type(handler) == "function" then handler(LAST_SESSION_UPDATE) end
     if topic == "session.update" and sessionSnapshot and type(handler) == "function" then
       handler(sessionSnapshot)
     end
   end,
   unsubscribe = function() end,
   publish = function(topic, message)
+    if topic == "session.update" then LAST_SESSION_UPDATE = message return end
     if topic ~= "msp.request" or type(message) ~= "table" then return end
     if message.isWrite then
       obs.writes[#obs.writes + 1] = message
@@ -524,9 +526,11 @@ local function openThrottle(protocol, apiMinor)
   replyFails = false
   -- Set BEFORE open(), so the stub bus replays it on page_runtime's subscribe exactly
   -- where the real bus would.
-  sessionSnapshot = {isArmed = false, apiVersionMinor = apiMinor}
+  sessionSnapshot = {isArmed = false, apiVersionMinor = apiMinor, mcuId = "TEST-MCU", handshake = {mcuId = true, apiVersion = true}}
 
   local opts = freshOpts()
+  -- A confirmed board is connected (#2869): the page saves only to an identified board.
+  package.loaded["rfsuite.lib.bus"].publish("session.update", {connected = true, mcuId = "TEST-MCU", handshake = {mcuId = true, apiVersion = true}})
   throttle.open(opts)
   opts.__installed.setWakeupHandler()
   opts.__runtime = obs.runtime
