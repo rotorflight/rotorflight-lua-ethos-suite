@@ -468,13 +468,25 @@ themePatch["themes/aerc/init.lua"] = nil
 for _, file in ipairs({"preflight.lua", "inflight.lua", "postflight.lua"}) do
   themePatch["themes/aerc-n/" .. file] = function(t)
     t.header_layout = {height = 40, cols = 1, rows = 1}
-    t.header_boxes = function() return {} end
+    local shipped = t.header_boxes
+    local calls = 0
+    -- The first resolve, the engine's when it prepares the layout, finds no header.
+    -- Later resolves find the shipped header. The label must follow the engine's
+    -- decision, not a second resolve by the widget.
+    t.header_boxes = function()
+      calls = calls + 1
+      if calls == 1 then return {} end
+      if type(shipped) == "function" then return shipped() end
+      return shipped
+    end
   end
 end
 winW, winH = 800, 480
 selectTheme("system/aerc-n")
 paintTheme()
-check("full screen, header_boxes resolve to none: the label keeps the theme's side (left)", labelAt("left"))
+local engineMod = requireModule("widgets/dashboard/engine.lua")
+check("full screen, the engine reserves no header: the label keeps the theme's side (left)",
+  engineMod.headerDrawn ~= nil and engineMod.headerDrawn() == false and labelAt("left"))
 for _, file in ipairs({"preflight.lua", "inflight.lua", "postflight.lua"}) do
   themePatch["themes/aerc-n/" .. file] = nil
 end

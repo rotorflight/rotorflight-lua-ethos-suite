@@ -616,38 +616,15 @@ local ARMED_WHITE = lcd.RGB(255, 255, 255)
 local ARMED_BAR = 4
 local ARMED_BADGE_ALIGNS = {left = true, right = true, center = true}
 
--- The same test as engine.lua buildRects(): full screen, a header_layout with a
--- height, and at least one header box after header_boxes is resolved (a function
--- or a table, as in engine.lua resolveMaybe()).
-local function themeHeaderDrawn(sdef, w, h)
-  if type(sdef) ~= "table" then return false end
-  local headerBoxes = sdef.header_boxes
-  if type(headerBoxes) == "function" then headerBoxes = headerBoxes() end
-  if type(headerBoxes) ~= "table" or #headerBoxes == 0 then return false end
-  local headerLayout = sdef.header_layout
-  if type(headerLayout) == "function" then headerLayout = headerLayout() end
-  if type(headerLayout) ~= "table" or type(headerLayout.height) ~= "number" or headerLayout.height <= 0 then
-    return false
-  end
-  local utils = dashboardContext and dashboardContext.widgets and dashboardContext.widgets.dashboard
-    and dashboardContext.widgets.dashboard.utils
-  return utils ~= nil and utils.isFullScreen(w, h) == true
-end
-
--- Cached per painted state definition and window size: paint() runs every frame
--- against Ethos's instruction limit, and the answer only changes with either.
-local function armedBadgeAlign(widget, def, sdef, w, h)
-  if widget.armedBadgeDef == sdef and widget.armedBadgeW == w and widget.armedBadgeH == h then
-    return widget.armedBadgeAlign
-  end
-  local value = "center"
-  if not themeHeaderDrawn(sdef, w, h) then
-    local wanted = sdef and sdef.armed_badge
-    if wanted == nil then wanted = def and def.armed_badge end
-    if ARMED_BADGE_ALIGNS[wanted] then value = wanted end
-  end
-  widget.armedBadgeDef, widget.armedBadgeW, widget.armedBadgeH = sdef, w, h
-  return value
+-- Where the label hangs for the layout just painted. Whether a header row is drawn is
+-- decided once by the engine, from the prepared layout (engine.lua headerDrawn(), set
+-- by buildRects()), so the label and the header cannot disagree.
+local function armedBadgeAlign(def, sdef)
+  if dashboardEngine.headerDrawn() then return "center" end
+  local wanted = sdef and sdef.armed_badge
+  if wanted == nil then wanted = def and def.armed_badge end
+  if ARMED_BADGE_ALIGNS[wanted] then return wanted end
+  return "center"
 end
 
 local function drawArmedWarning(widget, w, h)
@@ -1886,9 +1863,11 @@ local function paintDashboardFrame(widget, theme, state, w, h)
   setDashboardPreferences(widget, theme)
   local def = loadThemeDef(theme)
   local sdef = loadStateDef(theme, state)
-  -- The armed label is drawn after the theme, so it follows the theme painted here.
-  widget.armedBadgeAlign = armedBadgeAlign(widget, def, sdef, w, h)
-  return dashboardEngine.paint(widget, def, sdef, state, w, h)
+  local result = dashboardEngine.paint(widget, def, sdef, state, w, h)
+  -- The armed label is drawn after the theme. engine.paint() has just prepared this
+  -- layout, so headerDrawn() answers for the frame painted here.
+  widget.armedBadgeAlign = armedBadgeAlign(def, sdef)
+  return result
 end
 
 local function paintDashboard(widget, w, h)
