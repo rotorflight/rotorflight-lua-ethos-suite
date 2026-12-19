@@ -31,6 +31,9 @@ local ROOT = scriptDir() .. "/../.."
 local SUITE = ROOT .. "/src/rfsuite"
 
 local function resolvePath(name)
+  -- Some themes (DanielRC) load their shared file by its radio path.
+  local radio = name:match("^SCRIPTS:/rfsuite/(.*)$")
+  if radio then return SUITE .. "/" .. radio end
   local f = io.open(name, "r")
   if f then
     f:close()
@@ -39,18 +42,51 @@ local function resolvePath(name)
   return SUITE .. "/" .. name
 end
 
+-- themePatch[suffix] rewrites the table a theme file returns, so the check can give
+-- a shipped theme another armed_badge value without a second theme on disk.
+local themePatch = {}
+
+-- Two user themes in the pilot's folder, served from memory. leftok loads its preflight
+-- from the shipped Default layout. leftbroken asks for armed_badge = "left" in its init.lua,
+-- but its preflight.lua returns no table, so the dashboard draws that state as Default.
+local USER_DIR = "SCRIPTS:/rfsuite.user/dashboard"
+local userFiles = {
+  [USER_DIR .. "/leftok/init.lua"] = 'return {name = "Left, working", armed_badge = "left", preflight = "preflight.lua", inflight = "preflight.lua", postflight = "preflight.lua"}',
+  [USER_DIR .. "/leftok/preflight.lua"] = 'return assert(loadfile("widgets/dashboard/themes/default/preflight.lua"))()',
+  [USER_DIR .. "/leftbroken/init.lua"] = 'return {name = "Left, broken preflight", armed_badge = "left", preflight = "preflight.lua", inflight = "preflight.lua", postflight = "preflight.lua"}',
+  [USER_DIR .. "/leftbroken/preflight.lua"] = "return 1",
+}
+
 local realLoadfile = loadfile
 loadfile = function(path, mode, env)
+  if type(path) == "string" and userFiles[path] then
+    return load(userFiles[path], "=" .. path)
+  end
   if type(path) == "string" then
     path = resolvePath(path)
   end
+  local chunk, err
   if env ~= nil then
-    return realLoadfile(path, mode, env)
+    chunk, err = realLoadfile(path, mode, env)
   elseif mode ~= nil then
-    return realLoadfile(path, mode)
+    chunk, err = realLoadfile(path, mode)
   else
-    return realLoadfile(path)
+    chunk, err = realLoadfile(path)
   end
+  if chunk and type(path) == "string" then
+    for suffix, patch in pairs(themePatch) do
+      if path:sub(-#suffix) == suffix then
+        local inner = chunk
+        chunk = function(...)
+          local result = inner(...)
+          if type(result) == "table" then patch(result) end
+          return result
+        end
+        break
+      end
+    end
+  end
+  return chunk, err
 end
 
 -- rfsuite.lib.require is loadfile() against Ethos' path prefixes on a radio.
@@ -79,6 +115,9 @@ KEY_PAGE_LONG, KEY_ENTER_BREAK, KEY_EXIT_BREAK, KEY_RTN_BREAK, KEY_DOWN_BREAK = 
 ROTARY_LEFT, KEY_ROTARY_RIGHT = 40, 41
 
 local rects, texts, color = {}, {}, nil
+-- The window the dashboard paints into: 480x320 is the X18 full screen, 784x294 the
+-- X20 widget on a layout with the Ethos title bar, 800x480 the X20 full screen.
+local winW, winH = 480, 320
 lcd = setmetatable({
   RGB = function(r, g, b) return {r = r or 0, g = g or 0, b = b or 0} end,
   color = function(c) color = c end,
@@ -90,7 +129,7 @@ lcd = setmetatable({
   end,
   font = function() end,
   getTextSize = function(text) return #tostring(text) * 7, 14 end,
-  getWindowSize = function() return 480, 320 end,
+  getWindowSize = function() return winW, winH end,
   hasFocus = function() return true end,
   isVisible = function() return true end,
   invalidate = function() end,
@@ -224,7 +263,7 @@ local function redRects()
   local found = {bar = false, label = false, other = false}
   for _, r in ipairs(rects) do
     if isRed(r.color) then
-      if r.y == 0 and r.w == 480 and r.h == 4 then
+      if r.y == 0 and r.w == winW and r.h == 4 then
         found.bar = true
       elseif r.y == 4 then
         found.label = true
@@ -239,14 +278,20 @@ end
 -- The label hangs from the centre of the bar: its text sits where a label of its own
 -- width, plus the 12 px of badge padding, centred in the 480 px window would put it,
 -- and just below the 4 px bar.
-local function labelCentred()
+-- With armed_badge = "left" the badge starts at x = 0, with "right" it ends at the
+-- right edge; the text sits 6 px into the badge either way.
+local function labelAt(align)
   local tw = #LABEL * 7   -- the stub's getTextSize
-  local expected = math.floor((480 - tw - 12) / 2) + 6
+  local badgeW = tw + 12
+  local bx = math.floor((winW - badgeW) / 2)
+  if align == "left" then bx = 0 elseif align == "right" then bx = winW - badgeW end
   for _, t in ipairs(texts) do
-    if t.text == LABEL then return t.x == expected and t.y == 7 end
+    if t.text == LABEL then return t.x == bx + 6 and t.y == 7, string.format("label at x=%d, expected %d", t.x, bx + 6) end
   end
-  return false
+  return false, "no label drawn"
 end
+
+local function labelCentred() return labelAt("center") end
 
 local function hasLabel()
   for _, t in ipairs(texts) do
@@ -351,6 +396,186 @@ check("settings: save stores armed_warning on",
 paintFrame()
 r = redRects()
 check("setting on again, armed: the red bar is drawn", r.bar)
+
+-- 6. The label's position follows the painted theme. AERC keeps its battery
+--    percentage at the top centre and asks for the left (armed_badge in its init.lua);
+--    a theme that asks for nothing keeps the centre. The theme is switched the way
+--    Settings > Dashboard publishes it.
+local function selectTheme(key)
+  local snapshot = settingsStore.clone(saved)
+  snapshot.dashboard = snapshot.dashboard or {}
+  snapshot.dashboard.use_same_theme = true
+  snapshot.dashboard.theme_preflight = key
+  snapshot.dashboard.theme_inflight = key
+  snapshot.dashboard.theme_postflight = key
+  bus.publish("settings.update", snapshot)
+  descriptor.wakeup(state)
+end
+
+-- One paint after a theme switch: wakeups until the new theme has drawn.
+local function paintTheme()
+  for _ = 1, 10 do
+    if paintFrame() then
+      if hasLabel() then return true end
+    else
+      return false
+    end
+    descriptor.wakeup(state)
+  end
+  return hasLabel()
+end
+
+-- The X20 widget below the Ethos title bar: no theme header, the boxes start at the top.
+winW, winH = 784, 294
+selectTheme("system/aerc")
+paintTheme()
+r = redRects()
+check("AERC, armed: the red bar is drawn", r.bar)
+check("AERC, armed: the label hangs from the left end of the bar", labelAt("left"))
+check("AERC, armed: no other red rectangle is drawn", not r.other)
+
+-- Full screen the theme draws its header row at the top, and the header's centre is
+-- the logo: the label stays in the centre there, AERC's setting notwithstanding.
+winW, winH = 800, 480
+paintTheme()
+check("AERC full screen with its header: the label hangs from the centre", labelCentred())
+winW, winH = 784, 294
+paintTheme()
+check("AERC back below the title bar: the label hangs from the left again", labelAt("left"))
+
+selectTheme("system/default")
+paintTheme()
+check("back on Default, armed: the label hangs from the centre again", labelCentred())
+
+-- 7. The value rules, on AERC with its files rewritten by the check: "right" puts
+--    the label at the right end, a value from the state file wins over init.lua,
+--    and an unknown value keeps the centre instead of guessing.
+themePatch["themes/aerc/init.lua"] = function(t) t.armed_badge = "right" end
+selectTheme("system/aerc")
+paintTheme()
+check("armed_badge = \"right\": the label hangs from the right end", labelAt("right"))
+
+for _, file in ipairs({"preflight.lua", "inflight.lua", "postflight.lua"}) do
+  themePatch["themes/aerc/" .. file] = function(t) t.armed_badge = "left" end
+end
+selectTheme("system/default")
+paintTheme()
+selectTheme("system/aerc")
+paintTheme()
+check("state file armed_badge = \"left\" overrides init.lua \"right\"", labelAt("left"))
+
+for key in pairs(themePatch) do themePatch[key] = nil end
+themePatch["themes/aerc/init.lua"] = function(t) t.armed_badge = "top" end
+selectTheme("system/default")
+paintTheme()
+selectTheme("system/aerc")
+paintTheme()
+check("unknown armed_badge value: the label stays in the centre", labelCentred())
+themePatch["themes/aerc/init.lua"] = nil
+
+-- 7b. A header that resolves to no boxes draws nothing: engine.lua buildRects() only
+--     reserves the header when it has boxes after resolving header_boxes. The label
+--     then keeps the theme's side, here "left" from aerc-n's init.lua, at full screen.
+--     header_boxes is a function, as a theme may give it; a truthy value alone must
+--     not count as a drawn header. aerc-n's state files are patched before their
+--     first load, because the dashboard caches each state definition.
+for _, file in ipairs({"preflight.lua", "inflight.lua", "postflight.lua"}) do
+  themePatch["themes/aerc-n/" .. file] = function(t)
+    t.header_layout = {height = 40, cols = 1, rows = 1}
+    local shipped = t.header_boxes
+    local calls = 0
+    -- The first resolve, the engine's when it prepares the layout, finds no header.
+    -- Later resolves find the shipped header. The label must follow the engine's
+    -- decision, not a second resolve by the widget.
+    t.header_boxes = function()
+      calls = calls + 1
+      if calls == 1 then return {} end
+      if type(shipped) == "function" then return shipped() end
+      return shipped
+    end
+  end
+end
+winW, winH = 800, 480
+selectTheme("system/aerc-n")
+paintTheme()
+local engineMod = requireModule("widgets/dashboard/engine.lua")
+check("full screen, the engine reserves no header: the label keeps the theme's side (left)",
+  engineMod.headerDrawn ~= nil and engineMod.headerDrawn() == false and labelAt("left"))
+for _, file in ipairs({"preflight.lua", "inflight.lua", "postflight.lua"}) do
+  themePatch["themes/aerc-n/" .. file] = nil
+end
+
+-- 8. The shipped themes that keep something at the top centre, below the Ethos title
+--    bar, in both armed layouts: armed on the ground draws preflight, flying draws
+--    inflight. The sides were chosen from Ethos simulator screenshots (X20S): the
+--    side that is clear in both layouts. Bastion is clear at the centre in preflight
+--    and sets the right in its inflight.lua only. SRB-RC keeps the centre: its BEC
+--    title ends left of the label.
+local function setPhase(flightState)
+  bus.publish("session.update", {
+    connected = true,
+    isArmed = true,
+    flightState = flightState,
+    batteryConfig = state.batteryConfig,
+    batteryProfile = state.batteryProfile,
+  })
+  descriptor.wakeup(state)
+end
+
+local SHIPPED = {
+  {"aerc", "left", "left"},
+  {"aerc-n", "left", "left"},
+  {"bastion", "center", "right"},
+  {"danielrc", "right", "right"},
+  {"kse4", "right", "right"},
+  {"kse5", "left", "left"},
+  {"srb-rc", "center", "center"},
+  {"default", "center", "center"},
+}
+winW, winH = 784, 294
+for _, row in ipairs(SHIPPED) do
+  local theme, armedSide, flyingSide = row[1], row[2], row[3]
+  selectTheme("system/" .. theme)
+  setPhase("armed")
+  paintTheme()
+  check(theme .. ", armed on the ground: the label hangs " .. armedSide, labelAt(armedSide))
+  setPhase("inflight")
+  paintTheme()
+  check(theme .. ", flying: the label hangs " .. flyingSide, labelAt(flyingSide))
+end
+setPhase("armed")
+
+-- 7c. The side follows the theme that owns the state drawn. leftbroken asks for "left" in
+--     its init.lua, but its preflight does not load, so Default's preflight is drawn and the
+--     label takes Default's centre. leftok loads fine and keeps its own "left".
+winW, winH = 784, 294
+selectTheme("user/leftbroken")
+paintTheme()
+check("user theme with a broken preflight: the label follows the drawn Default state (centre)", labelCentred())
+selectTheme("user/leftok")
+paintTheme()
+check("user theme with its own preflight: the label keeps its init.lua side (left)", labelAt("left"))
+setPhase("armed")
+
+-- A paint that raises an ordinary error draws no side of its own: the label falls back to the
+-- centre, not to the side of the frame before (CodeRabbit on #2872). The engine is the module
+-- dashboard.lua paints with; its paint is replaced once, and restored by the same call.
+do
+  local engine = requireModule("widgets/dashboard/engine.lua")
+  local realPaint = engine.paint
+  selectTheme("system/aerc")
+  setPhase("armed")
+  paintTheme()
+  check("failed paint: before it, AERC hangs the label left", labelAt("left"))
+  engine.paint = function()
+    engine.paint = realPaint
+    error("harness: ordinary paint error")
+  end
+  rects, texts = {}, {}
+  local ok = pcall(descriptor.paint, state)
+  check("failed paint: the dashboard survives it (no error out of paint)", ok)
+  check("failed paint: no side kept from the frame before, the label is centred", labelCentred())
+end
 
 print(string.format("\n%d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)

@@ -216,9 +216,9 @@ if SELF_TEST then
   -- must go red, or it cannot tell the grid from the row.
   picker.columnsFor = function(_) return 6 end
   local redOnRow = not threeAcrossCheck()
+  -- The red check is the expected result here, so no "N failed" total: the exit code says it
   print(string.format("\nself-test: one row of six %s the three-across check",
     redOnRow and "is caught by" or "is NOT caught by"))
-  print(string.format("%d checks, %d failed", checks, failures))
   os.exit(redOnRow and 0 or 1)
 end
 

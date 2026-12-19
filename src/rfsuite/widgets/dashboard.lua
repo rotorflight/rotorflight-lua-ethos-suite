@@ -40,6 +40,9 @@ local themeDef = nil
 local stateDef = nil
 local themeDefs = {}
 local stateDefs = {}
+-- The theme key whose state file a stateDefs entry was loaded from: the theme itself, or
+-- Default when a user theme's state did not load (loadStateDef()).
+local stateOwners = {}
 local dashboardContext = nil
 local dashboardEngine = nil
 local loadedTheme = nil
@@ -171,6 +174,7 @@ local function clearThemeCache()
   stateDef = nil
   for key in pairs(themeDefs) do themeDefs[key] = nil end
   for key in pairs(stateDefs) do stateDefs[key] = nil end
+  for key in pairs(stateOwners) do stateOwners[key] = nil end
   loadedTheme = nil
   loadedState = nil
 end
@@ -280,17 +284,20 @@ local function loadStateDef(theme, state)
     return stateDef
   end
   local file = def[state] or (state .. ".lua")
+  local owner = themeKey(theme)
   if def.user then
     local loaded, err = loadUserChunk(def.dir, file)
     if not loaded then
       print("[dashboard] user theme " .. themeKey(theme) .. " " .. tostring(state) .. " not loaded, using Default: " .. tostring(err))
       loaded = loadStateDef(dashboardThemes.DEFAULT_KEY, state)
+      owner = dashboardThemes.DEFAULT_KEY
     end
     stateDef = loaded
   else
     stateDef = assert(loadfile(def.dir .. "/" .. file))()
   end
   stateDefs[key] = stateDef
+  stateOwners[key] = owner
   loadedState = state
   return stateDef
 end
@@ -602,9 +609,30 @@ local OVERLAY_DIM = lcd.RGB(0, 0, 0, 0.6)
 -- every page and theme. Drawn only for a confirmed armed state (widget.isArmed == true),
 -- the same test as the write guards, and only while Settings > General > "Armed
 -- warning" is on (default on). It is an overlay: it does not move any theme layout.
+--
+-- The label hangs from the centre unless the theme says otherwise. A theme that keeps
+-- a value at the top centre (AERC: the battery percentage) sets `armed_badge = "left"`
+-- or `"right"` in its init.lua, or in one state file to override init.lua for that
+-- state. Any other value means the centre.
+--
+-- The setting describes the top of the theme's own boxes. Full screen, a theme with a
+-- header row draws that row at the top instead (engine.lua buildRects()), and the
+-- header's centre is the logo, so the label stays in the centre there.
 local ARMED_RED = lcd.RGB(214, 40, 40)
 local ARMED_WHITE = lcd.RGB(255, 255, 255)
 local ARMED_BAR = 4
+local ARMED_BADGE_ALIGNS = {left = true, right = true, center = true}
+
+-- Where the label hangs for the layout just painted. Whether a header row is drawn is
+-- decided once by the engine, from the prepared layout (engine.lua headerDrawn(), set
+-- by buildRects()), so the label and the header cannot disagree.
+local function armedBadgeAlign(def, sdef)
+  if dashboardEngine.headerDrawn() then return "center" end
+  local wanted = sdef and sdef.armed_badge
+  if wanted == nil then wanted = def and def.armed_badge end
+  if ARMED_BADGE_ALIGNS[wanted] then return wanted end
+  return "center"
+end
 
 local function drawArmedWarning(widget, w, h)
   if widget.isArmed ~= true then return end
@@ -615,9 +643,17 @@ local function drawArmedWarning(widget, w, h)
   local label = "@i18n(widgets.dashboard.info_armed)@"
   lcd.font(FONT_S)
   local tw, th = lcd.getTextSize(label)
-  -- Hangs from the centre of the bar.
+  -- Hangs from the bar where the painted theme asked for it (paintDashboardFrame()).
   local badgeW, badgeH = tw + 12, th + 6
-  local bx = math.floor((w - badgeW) / 2)
+  local align = widget.armedBadgeAlign
+  local bx
+  if align == "left" then
+    bx = 0
+  elseif align == "right" then
+    bx = w - badgeW
+  else
+    bx = math.floor((w - badgeW) / 2)
+  end
   lcd.color(ARMED_RED)
   lcd.drawFilledRectangle(bx, ARMED_BAR, badgeW, badgeH)
   lcd.color(ARMED_WHITE)
@@ -1832,7 +1868,17 @@ end
 -- all of it, not only engine.paint().
 local function paintDashboardFrame(widget, theme, state, w, h)
   setDashboardPreferences(widget, theme)
-  return dashboardEngine.paint(widget, loadThemeDef(theme), loadStateDef(theme, state), state, w, h)
+  local def = loadThemeDef(theme)
+  local sdef = loadStateDef(theme, state)
+  local result = dashboardEngine.paint(widget, def, sdef, state, w, h)
+  -- The armed label is drawn after the theme. engine.paint() has just prepared this
+  -- layout, so headerDrawn() answers for the frame painted here. The side comes from the
+  -- theme that owns the state drawn: a user theme whose state fell back to Default
+  -- takes Default's side, not its own init.lua.
+  local owner = stateOwners[themeKey(theme) .. ":" .. tostring(state)]
+  local ownerDef = (owner == nil or owner == themeKey(theme)) and def or loadThemeDef(owner)
+  widget.armedBadgeAlign = armedBadgeAlign(ownerDef, sdef)
+  return result
 end
 
 local function paintDashboard(widget, w, h)
@@ -1854,6 +1900,8 @@ local function paintDashboard(widget, w, h)
       return false
     end
     print("[dashboard] paint failed: " .. tostring(result))
+    -- The failed paint set no side for the label: it must not keep the one of the frame before
+    if widget then widget.armedBadgeAlign = "center" end
     if widget then widget.dashboardPaintRetryPending = false end
     return true
   end
