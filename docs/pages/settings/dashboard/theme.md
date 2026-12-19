@@ -39,7 +39,7 @@ between. A suite update does not touch this folder, so your themes are kept.
   place. That happens when its folder is gone, its `init.lua` or a phase file
   has an error, or a phase file is missing. The choice stays saved, so the
   theme comes back when you fix or restore the folder. This page shows a
-  stored theme whose folder is gone as `<folder> (not installed)` instead of
+  stored theme whose folder is gone as `<folder> (not installed)` (a folder name longer than five characters is cut to five and `...`) instead of
   **Default**, and saving the page keeps the stored choice until you pick
   another theme. The error is written to the Lua log as
   `[dashboard] user theme ... not loaded, using Default`.
