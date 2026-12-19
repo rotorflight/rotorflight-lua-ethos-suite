@@ -63,17 +63,19 @@ twice. Nothing saved is removed. The radio cannot tell in four cases:
 - A value changed during a flight and set back before the reading. The flight controller starts its measurements
   again when the value changes, but the reading shows the same values as before. This covers the tune, the profile
   and the gains: the I, D and O gains, the expo, the PID mode and, from rotorflight-firmware #608 on, a master gain
-  (on firmware with #607 the change restarts the measurements during the flight). A change made between flights
-  and still there at the reading is seen. The earlier flight is then taken as held, and the page leaves it out of
-  the advice; it stays saved. A longer next reading on the same profiles and tune, with no count smaller on any
-  axis, can be taken as holding the earlier flight. If the reading has exactly the earlier flight's seconds, it is
-  taken as nothing new flown and is not saved, and the clear that follows can then erase it from the flight controller.
+  (on firmware with #607 the change restarts the measurements during the flight). A change still there at the
+  reading is seen instead: that reading is saved unmarked, and both flights count. Only a change set back before
+  the reading is not seen. The earlier flight is then taken as held, and the page leaves it out of the advice; it
+  stays saved. A longer next reading on the same profiles, tune and gains, with no count smaller on any axis, can be
+  taken as holding the earlier flight. If the reading has exactly the earlier flight's seconds, and the same profiles,
+  tune, gains and counts, it is taken as nothing new flown and is not saved, and the clear that follows can then
+  erase it from the flight controller.
 - A flight landed on another PID or rate profile than the active one. The gains, the expo, the PID mode and the
   master gains are read on the active profile only, so the radio cannot tell whether they changed on the profile
-  flown. Such a reading is not marked, and both flights count.
-- A clear the flight controller did but whose answer was lost.
+  flown. Such a reading is not marked, and both flights count. The same holds when the profile changes while the
+  settings are read, even if it is back by the end.
 
-In the last two cases one real flight can be left out of the advice.
+In the second and fourth cases one real flight can be left out of the advice.
 
 ## Where to find it
 

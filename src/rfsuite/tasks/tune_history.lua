@@ -81,7 +81,7 @@ local nextAt = 0                  -- no request before this os.clock()
 local failures = 0                -- link errors since the last disarm
 local saveFailures = 0            -- history write failures since the last disarm
 -- flown: what the FC says the flight was measured on; false: its firmware cannot tell; nil: not asked yet
-local capture = {mcuId = nil, modelName = nil, replies = {}, settings = {}, flown = nil}
+local capture = {mcuId = nil, modelName = nil, replies = {}, settings = {}, flown = nil, profilesChanged = false}
 -- The latest session snapshot's fields this task reads, copied rather than
 -- holding on to the snapshot table
 local link = {armed = nil, connected = false, mcuId = nil, mcuIdReady = false, apiVersionSupported = nil, craftName = nil,
@@ -122,6 +122,7 @@ local function clearReplies()
   for i = #capture.replies, 1, -1 do capture.replies[i] = nil end
   for i = #capture.settings, 1, -1 do capture.settings[i] = nil end
   capture.flown = nil
+  capture.profilesChanged = false
 end
 
 -- The profiles the flight being captured was flown on; nil when not known
@@ -355,11 +356,12 @@ end
 
 -- Whether this reading is the flight saved last from this FC, read again because
 -- its clear never got through and nothing was flown since: the same seconds, the
--- same profiles flown and every tune value and count the same. The seconds alone
--- are not enough: a flight of the same length on other profiles is another flight,
--- and skipping it would clear it off the FC unsaved.
+-- same profiles flown, the same known gains and every tune value and count the same. The
+-- seconds alone are not enough: a flight of the same length on other profiles or with other
+-- gains is another flight, and skipping it would clear it off the FC unsaved.
 local function sameAsSaved(h, current)
-  if not h or h.seconds ~= current.seconds or h.pid ~= current.pid or h.rate ~= current.rate then
+  if not h or h.seconds ~= current.seconds or h.pid ~= current.pid or h.rate ~= current.rate
+    or ((h.g or current.g) and not sameValues(h.g, current.g)) then
     return false
   end
   local v, w = h.v, current.v
@@ -408,8 +410,10 @@ local function finishCapture()
     a.rateProfile = rateProfile or 0
   end
   -- The gains are read on the active profile, so they are kept only for a flight flown on it
-  -- (nil otherwise: a reading then never holds another flight, see containsHeld)
-  local gains = onActiveProfiles() and gainsOf(rc, pid, tuning) or nil
+  -- (nil otherwise: a reading then never holds another flight, see containsHeld). Nor when the
+  -- profile changed while the settings were read: one read may be of another profile, even if
+  -- the active one is back by now.
+  local gains = not capture.profilesChanged and onActiveProfiles() and gainsOf(rc, pid, tuning) or nil
   -- 0: no acro flight. The same as the flight saved last: the clear after that
   -- flight never got through and nothing new was flown.
   local current = seconds > 0 and heldOf(replies, nil, seconds, gains) or nil
@@ -560,6 +564,11 @@ local function onSessionUpdate(snapshot)
   -- the same one, so no saved flight is taken to be held in its next reading
   if snapshot.connected == true and link.connected ~= true then
     for k in pairs(held) do held[k] = nil end
+  end
+  -- A profile change after the flight's profiles were answered: the settings read after
+  -- that may be of another profile (see finishCapture)
+  if capture.flown ~= nil and (snapshot.pidProfile ~= link.pidProfile or snapshot.rateProfile ~= link.rateProfile) then
+    capture.profilesChanged = true
   end
   link.armed = armed
   link.connected = snapshot.connected

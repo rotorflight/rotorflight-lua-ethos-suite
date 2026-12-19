@@ -118,6 +118,8 @@ check("boot-resident flight history leaves Apply-record code unloaded",
 local reply = {seconds = 147, F = 100, releases = nil, wrongAxis = nil}
 -- Settings replies a test has changed, by command (111, 94, 112); the others are the codec fixtures
 local settingsReply = {}
+-- Called with the command after each settings reply is answered: a test changes the profiles then
+local afterSetting = nil
 -- What the FC says the flight was flown on: {pid, rate, polar, ring, relax, seconds?}; nil: firmware
 -- that cannot tell, an MSP error
 local flown = nil
@@ -213,6 +215,7 @@ local function pump(fail, limit, seconds)
       if SETTINGS[msg.command] then
         settings[#settings + 1] = SETTINGS[msg.command]
         msg.processReply(msg, settingsReply[msg.command] or msg.simulatorResponse)
+        if afterSetting then afterSetting(msg.command) end
       elseif isFlown(msg) then
         local f = fail and fail.flown
         if f and f.n > 0 then
@@ -1024,6 +1027,34 @@ do
   fly(200)
   check("flown on the active profile, gains unchanged: marked as before",
     savedSeconds() == "140,200" and marks() == 1, seen())
+end
+
+do
+  -- The profile is switched while the settings are read and is back by the end: the gains
+  -- read in between may be those of another profile, so the reading is not marked
+  load()
+  flown = {pid = 1, rate = 1, polar = 0, ring = 150, relax = 0}
+  flyUncleared(140, "arm")
+  afterSetting = function(command)
+    if command == 111 then profiles.pid = 2 end
+    if command == 94 then profiles.pid = 1 end
+  end
+  local asked = fly(200)
+  afterSetting = nil
+  check("profile switched during the settings reads and back: not marked, both kept",
+    asked == "roll,pitch,yaw,clear" and savedSeconds() == "140,200" and marks() == 0, asked .. " / " .. seen())
+end
+
+do
+  -- A flight not cleared, then the same seconds, tune and counts with a gain changed since:
+  -- another flight, saved (not skipped and cleared unsaved as a re-read of the same one)
+  load()
+  flyUncleared(140, "fail")
+  check("the 140 s flight is saved, its clear not done", savedSeconds() == "140", seen())
+  bump(112, posOf(pidTuning, "roll_i", "U16"))
+  local asked = fly(140)
+  check("same seconds and counts, a gain changed: saved, then cleared",
+    savedSeconds() == "140,140" and marks() == 0 and asked == "roll,pitch,yaw,clear", asked .. " / " .. seen())
 end
 
 -- A 120 s flight saved with its clear timed out, then another 120 s flight flown on
