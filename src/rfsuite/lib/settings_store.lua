@@ -82,6 +82,12 @@ local DEFAULTS = {
     pid_profile = true,
     rate_profile = true,
     battery_profile = true,
+    -- On Connect, as in the EdgeTX suite (#2880). Pack Not Full judges the pack once per connection
+    -- and speaks when it is not full, below the full cell voltage less the margin (mV per cell).
+    -- initial_fuel speaks the SmartFuel level once after connecting.
+    pack_not_full = false,
+    pack_not_full_margin = 0,
+    initial_fuel = true,
     -- FC status callouts (lib/system_alerts.lua, tasks/audio_events.lua).
     status_gyro = true,
     status_gps = true,
@@ -103,14 +109,48 @@ local DEFAULTS = {
     temp_esc_haptic = true,
     telemetry_lost_haptic = true,
     temp_esc = false,
+    -- The ESC temperature warning level moved to Setup > Power > Alerts, per model (issue #2880),
+    -- with the BEC and RX alert switches and thresholds. These keys stay here only as the source
+    -- of the one-time move in lib/model_preferences.lua; no Audio > Events page offers them.
     escalertvalue = 90,
     bec_voltage = false,
     becalertvalue = 6.5,
     rx_voltage = false,
     rxalertvalue = 7.4,
+    -- Millivolts per cell above the warning line that the pack must come back to before the low
+    -- voltage alert counts as cleared (issue #2880, EdgeTX voltage_reset). 100 is 0.1 V per cell.
+    voltage_reset = 100,
+    -- MCU (flight controller) temperature, warning and critical levels in degrees (#2880).
+    mcu_temperature = false,
+    mcu_threshold = 80,
+    mcu_critical = 95,
+    -- ESC load: the current as a percentage of the speed controller's limit, spoken when it holds
+    -- at or above a level for esc_load_hold seconds (#2880).
+    esc_load = false,
+    esc_load_warn = 80,
+    esc_load_critical = 100,
+    esc_load_hold = 5,
+    -- A second, finer fuel callout below a level (#2880). 0 is off.
+    fuel_finer_below = 0,
+    fuel_finer_step = 5,
+    -- One switch per governor state, under the governor master switch. All on, as before.
+    governor_state_off = true,
+    governor_state_idle = true,
+    governor_state_spoolup = true,
+    governor_state_recovery = true,
+    governor_state_active = true,
+    governor_state_thr_off = true,
+    governor_state_lost_hs = true,
+    governor_state_autorot = true,
+    governor_state_bailout = true,
+    governor_state_bypass = true,
     adj_f = false,
     adj_v = false,
     craft_name = false,
+    -- Rescue start and end, each under a switch of its own (#2880, as the EdgeTX suite). Both off
+    -- by default, so a radio that never opens the Rescue page announces nothing new.
+    rescue_active = false,
+    rescue_off = false,
   },
   timer = {
     timeraudioenable = false,
@@ -181,6 +221,17 @@ for _, version in ipairs(mspApiVersion.SIMULATABLE_VERSIONS) do
   SIMULATED_API_VERSION_MODES[version] = true
 end
 
+-- The finer fuel callout's level and step lists (#2880). 0 is off for the level.
+local FUEL_FINER_BELOW_VALUES = {[0] = true, [10] = true, [15] = true, [20] = true, [25] = true, [30] = true, [40] = true, [50] = true}
+local FUEL_FINER_STEP_VALUES = {[1] = true, [2] = true, [5] = true}
+
+-- The governor states that have a switch, in the order the firmware numbers them.
+local GOVERNOR_STATE_KEYS = {
+  "governor_state_off", "governor_state_idle", "governor_state_spoolup", "governor_state_recovery",
+  "governor_state_active", "governor_state_thr_off", "governor_state_lost_hs", "governor_state_autorot",
+  "governor_state_bailout", "governor_state_bypass",
+}
+
 local function normalizeEvents(values)
   local events = tableClone.shallow(DEFAULTS.events)
   values = type(values) == "table" and values or {}
@@ -197,6 +248,9 @@ local function normalizeEvents(values)
   events.pid_profile = coerceBool(events.pid_profile, DEFAULTS.events.pid_profile)
   events.rate_profile = coerceBool(events.rate_profile, DEFAULTS.events.rate_profile)
   events.battery_profile = coerceBool(events.battery_profile, DEFAULTS.events.battery_profile)
+  events.pack_not_full = coerceBool(events.pack_not_full, DEFAULTS.events.pack_not_full)
+  events.pack_not_full_margin = clampNumber(events.pack_not_full_margin, DEFAULTS.events.pack_not_full_margin, 0, 500)
+  events.initial_fuel = coerceBool(events.initial_fuel, DEFAULTS.events.initial_fuel)
   events.status_gyro = coerceBool(events.status_gyro, DEFAULTS.events.status_gyro)
   events.status_gps = coerceBool(events.status_gps, DEFAULTS.events.status_gps)
   events.status_blackbox = coerceBool(events.status_blackbox, DEFAULTS.events.status_blackbox)
@@ -220,6 +274,22 @@ local function normalizeEvents(values)
   events.adj_f = coerceBool(events.adj_f, DEFAULTS.events.adj_f)
   events.adj_v = coerceBool(events.adj_v, DEFAULTS.events.adj_v)
   events.craft_name = coerceBool(events.craft_name, DEFAULTS.events.craft_name)
+  events.rescue_active = coerceBool(events.rescue_active, DEFAULTS.events.rescue_active)
+  events.rescue_off = coerceBool(events.rescue_off, DEFAULTS.events.rescue_off)
+  events.voltage_reset = clampNumber(events.voltage_reset, DEFAULTS.events.voltage_reset, 50, 500)
+  events.mcu_temperature = coerceBool(events.mcu_temperature, DEFAULTS.events.mcu_temperature)
+  events.mcu_threshold = clampNumber(events.mcu_threshold, DEFAULTS.events.mcu_threshold, 40, 150)
+  events.mcu_critical = clampNumber(events.mcu_critical, DEFAULTS.events.mcu_critical, 40, 150)
+  events.esc_load = coerceBool(events.esc_load, DEFAULTS.events.esc_load)
+  events.esc_load_warn = clampNumber(events.esc_load_warn, DEFAULTS.events.esc_load_warn, 10, 200)
+  events.esc_load_critical = clampNumber(events.esc_load_critical, DEFAULTS.events.esc_load_critical, 10, 200)
+  events.esc_load_hold = clampNumber(events.esc_load_hold, DEFAULTS.events.esc_load_hold, 0, 30)
+  -- The finer fuel level is one of a fixed list; anything else reads as off (0).
+  events.fuel_finer_below = FUEL_FINER_BELOW_VALUES[tonumber(events.fuel_finer_below)] and tonumber(events.fuel_finer_below) or 0
+  events.fuel_finer_step = FUEL_FINER_STEP_VALUES[tonumber(events.fuel_finer_step)] and tonumber(events.fuel_finer_step) or 5
+  for _, state in ipairs(GOVERNOR_STATE_KEYS) do
+    events[state] = coerceBool(events[state], DEFAULTS.events[state])
+  end
   return events
 end
 

@@ -110,6 +110,10 @@ form = {
     _G.choiceSetter = setter
     return {enable = noop}
   end,
+  addBooleanField = function(_, _, getter, setter)
+    _G.boolSetter = setter
+    return {enable = noop}
+  end,
 }
 
 local bus = requireModule("lib/bus.lua")
@@ -239,7 +243,7 @@ end}
 package.loaded["rfsuite.app.close_key"] = {shouldHandleClose = function() return false end}
 package.loaded["rfsuite.lib.model_preferences"] = {
   load = function() return {}, "model.ini" end,
-  powerAlerts = function() return {flighttime = 300, alert_type = 0, becalertvalue = 6.5, rxalertvalue = 7.5} end,
+  powerAlerts = function() return {flighttime = 300, becAlert = false, rxAlert = false, becalertvalue = 6.5, rxalertvalue = 7.5, escTempWarn = 90, escTempCritical = 110} end,
   setPowerAlerts = function(prefs) return prefs end,
   save = function() return true end,
 }
@@ -251,7 +255,7 @@ do
   local page = requireModule("app/pages/power_alerts.lua")
   page.open({onBack = function() left = left + 1 end})
   bus.publish("session.update", {mcuId = "A1"})
-  _G.choiceSetter(1)                 -- a real edit: the page is dirty
+  _G.boolSetter(true)                -- a real edit: the page is dirty
   headerOpts.onBack()
   check("Back on a dirty alerts page asks first and does not leave",
     left == 0 and #dialogs == 1, "left=" .. left .. " dialogs=" .. #dialogs)

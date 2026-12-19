@@ -1,0 +1,7 @@
+{
+  "id": "model-prefs-migration",
+  "name": "The ESC temperature warning moves into each model once, and the levels stay ordered",
+  "step": "Check the per-model ESC temperature levels and their one-time move",
+  "script": "bin/model_prefs_migration/verify_model_prefs_migration.lua",
+  "rationale": "Issue #2880: the ESC temperature warning was one radio-wide value that every model shared. It now lives per model, in Setup > Power > Alerts, with a critical level beside it, as in the EdgeTX suite. The radio value moves into each model file once, so a pilot's threshold carries over unchanged. The pair is kept ordered (a critical level below the warning level is pulled up to it) and clamped to the range the page offers.\n\nThe harness drives the real lib/model_preferences.lua. Only the settings store and the INI file access are replaced, so nothing reaches the disk. It checks the move for several radio values, that a model file which already has its levels is not overwritten, that a model with no file or a file from before the levels takes the radio value and writes it once, and that the Alerts page's reads and writes go through powerAlerts and setPowerAlerts."
+}

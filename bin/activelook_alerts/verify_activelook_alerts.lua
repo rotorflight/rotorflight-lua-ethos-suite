@@ -301,9 +301,9 @@ do
   local defaults = config.withDefaults({inflight_fuel_icon = "true", low_fuel_seconds = 12})
   check("existing settings preserved", defaults.inflight_fuel_icon and defaults.low_fuel_seconds == 12)
   check("all new automatic functions default off", not defaults.esc_temp_warning and not defaults.governor_lost_warning and not defaults.governor_status_overlays)
-  check("reuse audio Celsius threshold", config.escTempLimit(defaults, {escalertvalue = 100}) == 100)
+  check("reuse the model's ESC warning level", config.escTempLimit(defaults, {escTempWarn = 100}) == 100)
   defaults.esc_temp_use_audio_limit = false; defaults.esc_temp_limit = 95
-  check("own Celsius threshold", config.escTempLimit(defaults, {escalertvalue = 100}) == 95)
+  check("own Celsius threshold", config.escTempLimit(defaults, {escTempWarn = 100}) == 95)
   local clamped = config.withDefaults({esc_temp_limit = 900, governor_status_seconds = 100, governor_lost_seconds = 0})
   check("new settings clamped", clamped.esc_temp_limit == 300 and clamped.governor_status_seconds == 5 and clamped.governor_lost_seconds == 3)
 end
@@ -450,7 +450,7 @@ end
 local oldClock = os.clock
 local now, draws, bitmaps = 0, 0, 0
 local frame
-local settings = {general = {temperature_unit = 0}, events = {escalertvalue = 90},
+local settings = {general = {temperature_unit = 0}, events = {},
   activelook = config.withDefaults({enabled = true, esc_temp_use_audio_limit = false, low_fuel_warning = true, low_fuel_seconds = 8, inflight_fuel_icon = true,
     esc_temp_warning = true, esc_temp_seconds = 3, governor_lost_warning = true, governor_lost_seconds = 3})}
 local handlers = {}
@@ -600,7 +600,9 @@ os.clock = oldClock
 
 -- The new page uses the same persisted settings and converts C/F only at its boundary.
 do
-  local pageSettings = {general = {temperature_unit = 1}, events = {escalertvalue = 100}, activelook = {}}
+  -- The audio limit is the model's ESC warning level (Setup > Power > Alerts), read from the session.
+  rfsuite = {session = {powerAlerts = {escTempWarn = 100}}}
+  local pageSettings = {general = {temperature_unit = 1}, events = {}, activelook = {}}
   local fields, ordered, panels, changes, line, preview = {}, {}, {}, 0, nil, nil
   local pageCleanup, setupButton, destination
   local staticFields = {}
@@ -741,7 +743,7 @@ do
   check("audio limit shown in Fahrenheit", limit.get() == 212 and limit.unit == "°F")
   esc.set(true)
   check("shared threshold stays read-only and symbol becomes editable", audio.enabled and not limit.enabled and not ordered[9].enabled and ordered[9].get() == 0 and escIcon.enabled)
-  pageSettings.events.escalertvalue = 110
+  rfsuite.session.powerAlerts.escTempWarn = 110
   pageSettings.events.temp_esc_repeats = 4
   check("locked ESC fields follow changed audio settings", not limit.enabled and not ordered[9].enabled
     and limit.get() == 230 and ordered[9].get() == 4)
@@ -768,7 +770,7 @@ do
   local chrome, dirty, refresh, cleanup, dialog, leaveTo
   local saves, publishes = 0, 0
   local originalLoad, originalClone, originalSave, originalSame = store.load, store.clone, store.save, store.same
-  local pageSettings = {general = {temperature_unit = 0}, events = {escalertvalue = 90}, activelook = config.withDefaults({})}
+  local pageSettings = {general = {temperature_unit = 0}, events = {}, activelook = config.withDefaults({})}
   store.load = function() return pageSettings end
   store.clone = function(s)
     local out = {}

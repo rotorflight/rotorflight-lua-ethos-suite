@@ -89,7 +89,7 @@ local function open(opts)
       fields.esc_limit = form.addNumberField(escPanel:addLine("@i18n(app.modules.settings.activelook_esc_temp_limit)@"), nil,
         fahrenheit and 140 or 60, fahrenheit and 572 or 300,
         function()
-          local limit = activeConfig.escTempLimit(values, settings.events)
+          local limit = activeConfig.escTempLimit(values, rfsuite and rfsuite.session and rfsuite.session.powerAlerts)
           return fahrenheit and math.floor(limit * 1.8 + 32 + 0.5) or limit
         end,
         function(value)

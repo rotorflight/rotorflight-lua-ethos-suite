@@ -29,13 +29,10 @@ local function open(opts)
       local voltageOn = ctx.get("voltage") == true
       ctx.setEnabled(fields.voltageCallout, voltageOn)
       ctx.setEnabled(fields.voltageHold, voltageOn)
+      ctx.setEnabled(fields.voltageReset, voltageOn)
       ctx.setEnabled(fields.voltageRepeat, voltageOn)
       ctx.setEnabled(fields.voltageRepeats, voltageOn)
       ctx.setEnabled(fields.voltageHaptic, voltageOn)
-      ctx.setEnabled(fields.becVoltageThreshold, ctx.get("bec_voltage") == true)
-      ctx.setEnabled(fields.rxVoltageThreshold, ctx.get("rx_voltage") == true)
-      ctx.setEnabled(fields.rxVoltageRepeats, ctx.get("rx_voltage") == true)
-      ctx.setEnabled(fields.rxVoltageHaptic, ctx.get("rx_voltage") == true)
     end
 
     fields.voltage = ctx.addBool("@i18n(app.modules.settings.low_voltage_alert)@", "voltage", updateFields)
@@ -43,6 +40,8 @@ local function open(opts)
       "voltage_callout", VOLTAGE_CALLOUT_CHOICES, {default = 0})
     fields.voltageHold = ctx.addNumber("@i18n(app.modules.settings.voltage_hold)@", "voltage_hold",
       {min = 0, max = 100, default = 2.0, scale = 10, decimals = 1, suffix = "s"})
+    fields.voltageReset = ctx.addNumber("@i18n(app.modules.settings.voltage_reset)@", "voltage_reset",
+      {min = 50, max = 500, default = 100, suffix = "mV"})
     fields.voltageRepeat = ctx.addNumber("@i18n(app.modules.settings.alert_repeat_interval)@", "voltage_repeat_interval",
       {min = 5, max = 120, default = 10, suffix = "s"})
     fields.voltageRepeats = ctx.addNumber("@i18n(app.modules.settings.alert_max_repeats)@", "voltage_repeats",
@@ -55,20 +54,15 @@ local function open(opts)
     -- needs both readings to mean anything (issue #2310).
     fields.mainPowerLost = ctx.addBool("@i18n(app.modules.settings.main_power_lost)@", "main_power_lost")
 
-    fields.becVoltage = ctx.addBool("@i18n(app.modules.settings.bec_voltage_alert)@", "bec_voltage", updateFields)
-    fields.becVoltageThreshold = ctx.addNumber("@i18n(app.modules.settings.bec_voltage_threshold)@", "becalertvalue",
-      {min = 30, max = 150, default = 6.5, scale = 10, decimals = 1, suffix = "V"})
-
-    fields.rxVoltage = ctx.addBool("@i18n(app.modules.settings.rx_voltage_alert)@", "rx_voltage", updateFields)
-    fields.rxVoltageThreshold = ctx.addNumber("@i18n(app.modules.settings.rx_voltage_threshold)@", "rxalertvalue",
-      {min = 30, max = 150, default = 7.4, scale = 10, decimals = 1, suffix = "V"})
+    -- The BEC and RX alerts (switch and threshold) moved to Setup > Power > Alerts, per model
+    -- (issue #2880). The RX repeat and vibration settings stay here, radio-wide: they apply to
+    -- the RX alert of whichever model is connected.
     fields.rxVoltageRepeats = ctx.addNumber("@i18n(app.modules.settings.alert_max_repeats)@", "rx_voltage_repeats",
       {min = 0, max = 10, default = 0, suffix = "x"})
     fields.rxVoltageHaptic = ctx.addBool("@i18n(app.modules.settings.alert_vibrate)@", "rx_voltage_haptic")
 
-    -- Runs once here and again on every toggle change, so the thresholds are
-    -- greyed from the first frame rather than after the pilot touches the
-    -- alert above them.
+    -- Runs once here and again on every toggle change, so the greyed fields are right from the
+    -- first frame rather than after the pilot touches the pack alert above them.
     updateFields()
   end)
 end

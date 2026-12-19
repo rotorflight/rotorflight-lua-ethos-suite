@@ -2365,13 +2365,6 @@
           "max_length": 8,
           "reverse_text": false
         },
-        "esc_threshold": {
-          "english": "ESC threshold",
-          "translation": "Mez ()",
-          "needs_translation": false,
-          "max_length": 13,
-          "reverse_text": false
-        },
         "bec_rx_voltage": {
           "english": "BEC/RX voltage",
           "translation": "Napětí BEC/RX",
@@ -2567,6 +2560,34 @@
           "needs_translation": false,
           "reverse_text": false,
           "max_length": 13
+        },
+        "on_connect": {
+          "english": "On Connect",
+          "translation": "Při připojení",
+          "needs_translation": true,
+          "reverse_text": false,
+          "max_length": 10
+        },
+        "pack_not_full": {
+          "english": "Pack not full",
+          "translation": "Baterie není plná",
+          "needs_translation": true,
+          "reverse_text": false,
+          "max_length": 13
+        },
+        "pack_not_full_margin": {
+          "english": "Margin (mV/cell)",
+          "translation": "Tolerance (mV/článek)",
+          "needs_translation": true,
+          "reverse_text": false,
+          "max_length": 16
+        },
+        "initial_fuel": {
+          "english": "SmartFuel start",
+          "translation": "Start SmartFuel",
+          "needs_translation": true,
+          "reverse_text": false,
+          "max_length": 15
         },
         "timer_alerting": {
           "english": "Timer audio",
@@ -3000,6 +3021,174 @@
           "translation": "Vyžaduje telemetrii ESC1 Status a ESC1 Model ID. V Nastavit telemetrii vyberte oba senzory a uložte je na stránce Telemetrie. Telemetrie ESC musí být již nastavena v řídicí jednotce.",
           "needs_translation": false,
           "max_length": 194,
+          "reverse_text": false
+        },
+        "voltage_reset": {
+          "english": "Reset margin",
+          "translation": "Reset margin",
+          "needs_translation": true,
+          "max_length": 12,
+          "reverse_text": false
+        },
+        "mcu_temperature": {
+          "english": "MCU temp",
+          "translation": "MCU temp",
+          "needs_translation": true,
+          "max_length": 8,
+          "reverse_text": false
+        },
+        "mcu_threshold": {
+          "english": "MCU warning",
+          "translation": "MCU warning",
+          "needs_translation": true,
+          "max_length": 11,
+          "reverse_text": false
+        },
+        "mcu_critical": {
+          "english": "MCU critical",
+          "translation": "MCU critical",
+          "needs_translation": true,
+          "max_length": 12,
+          "reverse_text": false
+        },
+        "esc_load": {
+          "english": "ESC load",
+          "translation": "ESC load",
+          "needs_translation": true,
+          "max_length": 8,
+          "reverse_text": false
+        },
+        "esc_load_warn": {
+          "english": "Load warning",
+          "translation": "Load warning",
+          "needs_translation": true,
+          "max_length": 12,
+          "reverse_text": false
+        },
+        "esc_load_critical": {
+          "english": "Load critical",
+          "translation": "Load critical",
+          "needs_translation": true,
+          "max_length": 13,
+          "reverse_text": false
+        },
+        "esc_load_hold": {
+          "english": "Load hold",
+          "translation": "Load hold",
+          "needs_translation": true,
+          "max_length": 9,
+          "reverse_text": false
+        },
+        "fuel_finer_below": {
+          "english": "Finer below",
+          "translation": "Finer below",
+          "needs_translation": true,
+          "max_length": 11,
+          "reverse_text": false
+        },
+        "fuel_finer_step": {
+          "english": "Finer step",
+          "translation": "Finer step",
+          "needs_translation": true,
+          "max_length": 10,
+          "reverse_text": false
+        },
+        "fuel_finer_off": {
+          "english": "Off",
+          "translation": "Off",
+          "needs_translation": true,
+          "max_length": 3,
+          "reverse_text": false
+        },
+        "governor_state_off": {
+          "english": "Off",
+          "translation": "Off",
+          "needs_translation": true,
+          "max_length": 3,
+          "reverse_text": false
+        },
+        "governor_state_idle": {
+          "english": "Idle",
+          "translation": "Idle",
+          "needs_translation": true,
+          "max_length": 4,
+          "reverse_text": false
+        },
+        "governor_state_spoolup": {
+          "english": "Spool-up",
+          "translation": "Spool-up",
+          "needs_translation": true,
+          "max_length": 8,
+          "reverse_text": false
+        },
+        "governor_state_recovery": {
+          "english": "Recovery",
+          "translation": "Recovery",
+          "needs_translation": true,
+          "max_length": 8,
+          "reverse_text": false
+        },
+        "governor_state_active": {
+          "english": "Active",
+          "translation": "Active",
+          "needs_translation": true,
+          "max_length": 6,
+          "reverse_text": false
+        },
+        "governor_state_thr_off": {
+          "english": "Throttle off",
+          "translation": "Throttle off",
+          "needs_translation": true,
+          "max_length": 12,
+          "reverse_text": false
+        },
+        "governor_state_lost_hs": {
+          "english": "Lost headspeed",
+          "translation": "Lost headspeed",
+          "needs_translation": true,
+          "max_length": 14,
+          "reverse_text": false
+        },
+        "governor_state_autorot": {
+          "english": "Autorotation",
+          "translation": "Autorotation",
+          "needs_translation": true,
+          "max_length": 12,
+          "reverse_text": false
+        },
+        "governor_state_bailout": {
+          "english": "Bailout",
+          "translation": "Bailout",
+          "needs_translation": true,
+          "max_length": 7,
+          "reverse_text": false
+        },
+        "governor_state_bypass": {
+          "english": "Bypass",
+          "translation": "Bypass",
+          "needs_translation": false,
+          "max_length": 6,
+          "reverse_text": false
+        },
+        "rescue_alerts": {
+          "english": "Rescue",
+          "translation": "Záchrana",
+          "needs_translation": true,
+          "max_length": 6,
+          "reverse_text": false
+        },
+        "rescue_active": {
+          "english": "Rescue on",
+          "translation": "Záchrana zapnuta",
+          "needs_translation": true,
+          "max_length": 9,
+          "reverse_text": false
+        },
+        "rescue_off": {
+          "english": "Rescue off",
+          "translation": "Záchrana vypnuta",
+          "needs_translation": true,
+          "max_length": 10,
           "reverse_text": false
         }
       },
@@ -5120,6 +5309,20 @@
           "needs_translation": false,
           "translation": "Upravit baterii",
           "reverse_text": false
+        },
+        "esc_temp_warning": {
+          "english": "ESC temp. warning",
+          "translation": "ESC temp. warning",
+          "needs_translation": true,
+          "reverse_text": false,
+          "max_length": 17
+        },
+        "esc_temp_critical": {
+          "english": "ESC temp. critical",
+          "translation": "ESC temp. critical",
+          "needs_translation": true,
+          "reverse_text": false,
+          "max_length": 18
         }
       },
       "esc_motors": {
@@ -11878,7 +12081,7 @@
           "max_length": 186,
           "reverse_text": false
         },
-                "srv_out_title": {
+        "srv_out_title": {
           "english": "Servo outputs",
           "translation": "Výstupy serv",
           "needs_translation": false,
