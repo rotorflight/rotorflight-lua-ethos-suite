@@ -160,7 +160,9 @@ local catalog = {
   -- Same set as rotorflight-firmware's telemetry_sensors default
   -- (src/main/pg/telemetry.c) -- keep the two in sync. 120/121 are only
   -- applied on firmware that has them (minApiMinor above).
-  DEFAULT_IDS = {90, 3, 60, 4, 23, 5, 93, 99, 95, 96, 15, 91, 43, 97, 6, 120, 121},
+  -- 92 (Rescue) is on by default (#2880): the audio task reads it when the System Status word is
+  -- not there, so a radio that has the default set can announce a rescue on any firmware.
+  DEFAULT_IDS = {90, 3, 60, 4, 23, 5, 93, 99, 95, 96, 15, 91, 43, 97, 6, 120, 121, 92},
   -- Ids the flight controller emits as *full* CRSF frames while
   -- crsf_telemetry_mode is NATIVE: crsfNativeTelemetrySensors in
   -- src/main/telemetry/crsf.c holds FLIGHT_MODE, BATTERY, ATTITUDE,

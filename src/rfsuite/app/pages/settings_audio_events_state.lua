@@ -1,10 +1,12 @@
 -- Settings -> Audio -> Events -> State callouts.
 --
 -- Everything the suite announces when a state changes rather than when a
--- value crosses a threshold: arming flags, governor state, the three profile
--- switches, the two adjustment callouts, and the Tune Advisor flight being
--- saved after a disarm. Eight independent booleans with
--- no dependent fields, which is why this page needs no enable rules at all.
+-- value crosses a threshold: arming flags, the PID and rate profile switches,
+-- the two adjustment callouts, and the Tune Advisor flight being saved after a
+-- disarm. The battery profile moved to On Connect and the governor states to
+-- their own page (#2880). Independent
+-- booleans with no dependent fields, which is why this page needs no enable
+-- rules at all.
 --
 -- The adjustment callouts were their own expansion panel ("Adjustment
 -- callouts", two fields) in the monolithic page. They belong here rather than
@@ -23,10 +25,8 @@ local function open(opts)
     local fields = ctx.fields
 
     fields.armflags = ctx.addBool("@i18n(app.modules.settings.arming_flags)@", "armflags")
-    fields.governor = ctx.addBool("@i18n(app.modules.settings.governor_state)@", "governor")
     fields.pidProfile = ctx.addBool("@i18n(app.modules.settings.pid_profile)@", "pid_profile")
     fields.rateProfile = ctx.addBool("@i18n(app.modules.settings.rate_profile)@", "rate_profile")
-    fields.batteryProfile = ctx.addBool("@i18n(app.modules.settings.battery_profile_event)@", "battery_profile")
     fields.adjFunction = ctx.addBool("@i18n(app.modules.settings.adj_function)@", "adj_f")
     fields.adjValue = ctx.addBool("@i18n(app.modules.settings.adj_value)@", "adj_v")
     fields.tuneSaved = ctx.addBool("@i18n(app.modules.settings.tune_saved)@", "tune_saved")
