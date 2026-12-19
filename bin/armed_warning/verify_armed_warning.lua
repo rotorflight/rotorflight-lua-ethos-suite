@@ -531,5 +531,25 @@ for _, row in ipairs(SHIPPED) do
 end
 setPhase("armed")
 
+-- A paint that raises an ordinary error draws no side of its own: the label falls back to the
+-- centre, not to the side of the frame before (CodeRabbit on #2872). The engine is the module
+-- dashboard.lua paints with; its paint is replaced once, and restored by the same call.
+do
+  local engine = requireModule("widgets/dashboard/engine.lua")
+  local realPaint = engine.paint
+  selectTheme("system/aerc")
+  setPhase("armed")
+  paintTheme()
+  check("failed paint: before it, AERC hangs the label left", labelAt("left"))
+  engine.paint = function()
+    engine.paint = realPaint
+    error("harness: ordinary paint error")
+  end
+  rects, texts = {}, {}
+  local ok = pcall(descriptor.paint, state)
+  check("failed paint: the dashboard survives it (no error out of paint)", ok)
+  check("failed paint: no side kept from the frame before, the label is centred", labelCentred())
+end
+
 print(string.format("\n%d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)

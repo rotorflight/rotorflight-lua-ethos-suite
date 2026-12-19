@@ -1889,6 +1889,8 @@ local function paintDashboard(widget, w, h)
       return false
     end
     print("[dashboard] paint failed: " .. tostring(result))
+    -- The failed paint set no side for the label: it must not keep the one of the frame before
+    if widget then widget.armedBadgeAlign = "center" end
     if widget then widget.dashboardPaintRetryPending = false end
     return true
   end
