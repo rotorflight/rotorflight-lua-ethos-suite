@@ -21,7 +21,11 @@
 --     pending: Save is refused and nothing is reloaded from it;
 --   * the board changes while a read is in flight: the stale reply is not
 --     saveable, and the page reads the new board;
---   * a page loaded before its board was identified binds to the board once it is.
+--   * a clean page loaded before its board was identified binds to the board once it is;
+--     with edits, nothing is reloaded and Save waits for a manual Reload;
+--   * the board comes back while a dialog holds the reload: no reload runs;
+--   * an editor built from data stays with its board: another board is refused, and
+--     nothing reloads it.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -336,7 +340,7 @@ do
   setBoard(boardB)
   setLink(B_MCU, true, true)
   check("Save is refused for the other board", rt:canSave() == false)
-  check("a reload from the other board is pending", rt.pendingReload == true)
+  check("a reload from the other board is pending", rt.pendingBoardReload == true)
   pump(nil, opts.wakeup)
   check("the page reads board B", rt.loaded == true and rt.loadedMcuId == B_MCU, tostring(rt.loadedMcuId))
   check("the edits made for board A are not carried over",
@@ -357,9 +361,9 @@ do
   setBoard(boardB)
   setLink(A_MCU, false, true)
   check("Save is refused while the new board is unidentified", rt:canSave() == false)
-  check("nothing is reloaded from it yet", rt.pendingReload == false)
+  check("nothing is reloaded from it yet", rt.pendingReload == false and rt.pendingBoardReload == false)
   setLink(B_MCU, true, true)
-  check("a reload from the identified board is pending", rt.pendingReload == true)
+  check("a reload from the identified board is pending", rt.pendingBoardReload == true)
   pump(nil, opts.wakeup)
   check("the page reads board B", rt.loadedMcuId == B_MCU and rt.data.pid.yaw_cw_stop_gain == B_STOP)
   if opts.cleanup then opts.cleanup() end
@@ -387,17 +391,71 @@ do
   if opts.cleanup then opts.cleanup() end
 end
 
-out("Tail Rotor: a page loaded before its board is identified")
+out("Tail Rotor: a clean page loaded before its board is identified binds to it")
 do
   local rt, opts = openTailRotor(nil, false)
   check("the page loaded with no board identified", rt.loaded == true and rt.loadedMcuId == nil)
-  edit(rt)
-  check("Save works while no board is identified", rt:canSave() == true)
   setLink(A_MCU, true, true)
-  check("the page is reloaded to bind to board A", rt.pendingReload == true)
+  check("a reload binds the clean page to board A", rt.pendingBoardReload == true)
   pump(nil, opts.wakeup)
   check("the page is bound to board A", rt.loadedMcuId == A_MCU and rt.data.pid.yaw_cw_stop_gain == A_STOP)
   if opts.cleanup then opts.cleanup() end
+end
+
+out("Tail Rotor: edits made before the board is identified are kept")
+do
+  local rt, opts = openTailRotor(nil, false)
+  edit(rt)
+  check("Save is refused while no board is identified", rt:canSave() == false)
+  setLink(A_MCU, true, true)
+  check("no reload is asked for, so the edits are not discarded",
+    rt.pendingBoardReload == false and rt.pendingReload == false)
+  pump(nil, opts.wakeup)
+  check("the edits are kept", rt.data.pid.yaw_cw_stop_gain == NEW_STOP_GAIN and rt.dirty == true)
+  check("Save stays refused until a manual Reload binds the page", rt:canSave() == false)
+  rt:loadData()
+  pump(nil, opts.wakeup)
+  check("a manual Reload binds the page to board A",
+    rt.loadedMcuId == A_MCU and rt.data.pid.yaw_cw_stop_gain == A_STOP and rt.dirty == false)
+  if opts.cleanup then opts.cleanup() end
+end
+
+out("Tail Rotor: the board comes back while a dialog holds the reload")
+do
+  local rt, opts = openTailRotor(A_MCU, true)
+  rt.activeDialog = {}
+  setLink(B_MCU, true, true)
+  check("a reload from board B is asked for", rt.pendingBoardReload == true)
+  setLink(A_MCU, true, true)
+  rt.activeDialog = nil
+  opts.wakeup()
+  check("board A answers again: no reload is run", #queue == 0 and rt.loadedMcuId == A_MCU, "queued " .. #queue)
+  check("the page still holds board A's data", rt.loaded == true and rt.loadedMcuId == A_MCU)
+  if opts.cleanup then opts.cleanup() end
+end
+
+out("A page built from data stays with the board it was read from")
+do
+  -- The vendor ESC editors: their controls are built from the data read for one board,
+  -- so another board neither reloads the page nor lets Save write to it.
+  queue, sessionHandlers = {}, {}
+  local rt = PageRuntime.new({
+    pageTitle = "Test",
+    mspModule = codecs[PID_READ],
+    initialData = codecs[PID_READ].decode(fixture(PID_READ)),
+    initialMcuId = A_MCU,
+    opts = { onBack = function() end, setEventHandler = function() end, setWakeupHandler = function() end,
+      setPaintHandler = function() end, setCleanupHandler = function() end },
+  })
+  rt:loadInitial()
+  check("the editor is bound to the board its data was read from", rt.loaded == true and rt.loadedMcuId == A_MCU)
+  rt:markDirty()
+  setLink(B_MCU, true, true)
+  rt:onSessionUpdate(session)
+  check("another board is seen", rt.mcuId == B_MCU)
+  check("Save is refused for board B", rt:canSave() == false)
+  check("no reload is asked for", rt.pendingReload == false and rt.pendingBoardReload == false)
+  check("the page's data is kept", rt.dirty == true)
 end
 
 out("A local-settings page is not bound to a board")
@@ -415,8 +473,11 @@ do
   rt.loadedMcuId = A_MCU
   rt:markDirty()
   setLink(B_MCU, true, true)
+  -- No buildChrome() here, so no handler is subscribed: hand the update to the runtime.
+  rt:onSessionUpdate(session)
+  check("the runtime sees board B", rt.mcuId == B_MCU, tostring(rt.mcuId))
   check("Save stays enabled for another board", rt:canSave() == true)
-  check("no reload is pending", rt.pendingReload == false)
+  check("no reload is pending", rt.pendingReload == false and rt.pendingBoardReload == false)
 end
 
 out(string.format("\n%d checks, %d failed", checks, failures))

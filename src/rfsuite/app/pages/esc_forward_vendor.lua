@@ -93,6 +93,8 @@ function esc_forward_vendor.open(opts, config)
   local wrapperDisposed = false
   local pendingData = nil
   local pendingError = nil
+  -- The board the read was issued for (#2869), see the read at the end of open().
+  local readMcuId = nil
   local dialog = nil
   local goBack
 
@@ -229,6 +231,7 @@ function esc_forward_vendor.open(opts, config)
       rebootAfterSave = config.rebootAfterSave or false,
       unloadPackageKeys = config.unloadPackageKeys,
       initialData = data,
+      initialMcuId = readMcuId,
       onLoaded = function()
         if config.onLoaded then config.onLoaded(runtime) end
       end,
@@ -301,6 +304,17 @@ function esc_forward_vendor.open(opts, config)
       end
     end)
   end
+
+  -- The editor is bound to the board that answers this read (#2869). bus.subscribe()
+  -- replays the last session.update at once, so the confirmed id of the session as it
+  -- is now is known before the read leaves; the handler is taken off again straight away.
+  local function trackSession(update)
+    local confirmed = type(update) == "table" and type(update.handshake) == "table"
+      and update.handshake.mcuId == true
+    readMcuId = confirmed and update.mcuId or nil
+  end
+  bus.subscribe("session.update", trackSession)
+  bus.unsubscribe("session.update", trackSession)
 
   bus.publish("msp.request", mspModule.buildReadMessage(function(data)
     if disposed then return end

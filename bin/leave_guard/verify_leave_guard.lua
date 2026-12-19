@@ -124,6 +124,7 @@ local function newRuntime(extra)
   for k, v in pairs(extra or {}) do config[k] = v end
   local rt = pageRuntime.new(config)
   rt.loaded = true
+  rt.mcuId, rt.loadedMcuId = "A1", "A1" -- a confirmed board the data was read from (#2869)
   rt:markDirty()
   return rt
 end
@@ -249,8 +250,10 @@ do
   dialogs = {}
   local left = 0
   local page = requireModule("app/pages/power_alerts.lua")
+  -- A confirmed board is connected (#2869): the page saves only to an identified board.
+  assert(loadfile("lib/bus.lua"))().publish("session.update", {connected = true, mcuId = "A1", handshake = {mcuId = true, apiVersion = true}})
   page.open({onBack = function() left = left + 1 end})
-  bus.publish("session.update", {mcuId = "A1"})
+  bus.publish("session.update", {mcuId = "A1", handshake = {mcuId = true, apiVersion = true}})
   _G.choiceSetter(1)                 -- a real edit: the page is dirty
   headerOpts.onBack()
   check("Back on a dirty alerts page asks first and does not leave",
@@ -264,7 +267,7 @@ do
   local left = 0
   local page = requireModule("app/pages/power_alerts.lua")
   page.open({onBack = function() left = left + 1 end})
-  bus.publish("session.update", {mcuId = "A1"})
+  bus.publish("session.update", {mcuId = "A1", handshake = {mcuId = true, apiVersion = true}})
   headerOpts.onBack()
   check("Back on a clean alerts page leaves at once", left == 1 and #dialogs == 0,
     "left=" .. left .. " dialogs=" .. #dialogs)
@@ -330,7 +333,7 @@ do
 
   pressButton(lastDialog(), "STAY")
   dialogs = {}
-  bus.publish("session.update", {isArmed = true})
+  bus.publish("session.update", {isArmed = true, mcuId = "A1", handshake = {mcuId = true, apiVersion = true}})
   headerOpts.onBack()
   check("armed ports page offers Discard and Stay, not Save",
     #dialogs == 1 and table.concat(buttonLabels(lastDialog()), ",") == "DISCARD,STAY")

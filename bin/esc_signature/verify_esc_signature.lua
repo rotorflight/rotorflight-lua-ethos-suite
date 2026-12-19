@@ -245,6 +245,7 @@ _G.form = {
     if line and text and obs.lines[line] == "" then
       obs.lines[line] = text
     end
+    return {value = function() end, enable = function() end}
   end,
   addNumberField = function() return widgetStub("numberField") end,
   addChoiceField = function() return widgetStub("choiceField") end,
@@ -278,9 +279,10 @@ local reply = nil
 local replyFails = false
 
 package.loaded["rfsuite.lib.bus"] = {
-  subscribe = function() end,
+  subscribe = function(topic, handler) if topic == "session.update" and LAST_SESSION_UPDATE then handler(LAST_SESSION_UPDATE) end end,
   unsubscribe = function() end,
   publish = function(topic, message)
+    if topic == "session.update" then LAST_SESSION_UPDATE = message return end
     if topic ~= "msp.request" or type(message) ~= "table" then return end
     if message.isWrite then
       obs.writes[#obs.writes + 1] = message
@@ -476,6 +478,8 @@ local function drive(tool, staged)
 
   local opts = optsWithHandlers()
   local page = requireModule("app/pages/" .. tool.page .. ".lua")
+  -- A confirmed board is connected (#2869): the page saves only to an identified board.
+  package.loaded["rfsuite.lib.bus"].publish("session.update", {connected = true, mcuId = "TEST-MCU", handshake = {mcuId = true, apiVersion = true}})
   page.open(opts, {})
 
   if captured and captured.openEditor then

@@ -75,6 +75,12 @@ the page does not save those values to it:
 - When the same board answers again, the page keeps its edits and Save is enabled again.
 - When another board answers, the page reads it again, as it does after a profile change. The edits made
   for the old board are dropped without a prompt, and the page then shows the new board's values.
+- A page whose data was read before any board had confirmed its identity: once a board confirms, a page
+  without edits reads it again. A page with edits keeps them, and Save stays disabled until Reload is pressed;
+  Reload asks first.
+- An ESC editor built from data read for one board stays with that board. Another board does not reload it,
+  Save is disabled for it, and Reload is off, because the editor's controls were built for that board's data.
+  Leave the page and open it again to use the other board.
 
 The check runs from the identity the session reports, not before each write. A board swapped in the moment
 before the radio notices the lost link can still receive a Save.
