@@ -46,8 +46,22 @@ end
 -- a shipped theme another armed_badge value without a second theme on disk.
 local themePatch = {}
 
+-- Two user themes in the pilot's folder, served from memory. leftok loads its preflight
+-- from the shipped Default layout. leftbroken asks for armed_badge = "left" in its init.lua,
+-- but its preflight.lua returns no table, so the dashboard draws that state as Default.
+local USER_DIR = "SCRIPTS:/rfsuite.user/dashboard"
+local userFiles = {
+  [USER_DIR .. "/leftok/init.lua"] = 'return {name = "Left, working", armed_badge = "left", preflight = "preflight.lua", inflight = "preflight.lua", postflight = "preflight.lua"}',
+  [USER_DIR .. "/leftok/preflight.lua"] = 'return assert(loadfile("widgets/dashboard/themes/default/preflight.lua"))()',
+  [USER_DIR .. "/leftbroken/init.lua"] = 'return {name = "Left, broken preflight", armed_badge = "left", preflight = "preflight.lua", inflight = "preflight.lua", postflight = "preflight.lua"}',
+  [USER_DIR .. "/leftbroken/preflight.lua"] = "return 1",
+}
+
 local realLoadfile = loadfile
 loadfile = function(path, mode, env)
+  if type(path) == "string" and userFiles[path] then
+    return load(userFiles[path], "=" .. path)
+  end
   if type(path) == "string" then
     path = resolvePath(path)
   end
@@ -529,6 +543,18 @@ for _, row in ipairs(SHIPPED) do
   paintTheme()
   check(theme .. ", flying: the label hangs " .. flyingSide, labelAt(flyingSide))
 end
+setPhase("armed")
+
+-- 7c. The side follows the theme that owns the state drawn. leftbroken asks for "left" in
+--     its init.lua, but its preflight does not load, so Default's preflight is drawn and the
+--     label takes Default's centre. leftok loads fine and keeps its own "left".
+winW, winH = 784, 294
+selectTheme("user/leftbroken")
+paintTheme()
+check("user theme with a broken preflight: the label follows the drawn Default state (centre)", labelCentred())
+selectTheme("user/leftok")
+paintTheme()
+check("user theme with its own preflight: the label keeps its init.lua side (left)", labelAt("left"))
 setPhase("armed")
 
 -- A paint that raises an ordinary error draws no side of its own: the label falls back to the

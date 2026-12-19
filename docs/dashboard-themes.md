@@ -103,7 +103,8 @@ While the model is armed, the dashboard draws a red bar across the top edge with
 hanging from it, over the theme (Settings > General > "Armed warning"). The label hangs from the
 centre. A theme that keeps a value at the top centre moves it with `armed_badge = "left"` or
 `"right"` in `init.lua`; the same key in a state file (`preflight.lua`, `inflight.lua`,
-`postflight.lua`) overrides `init.lua` for that state. Any other value keeps the centre. The
+`postflight.lua`) overrides `init.lua` for that state. Any other value keeps the centre. A user
+theme whose state file does not load is drawn as Default, and the label takes Default's side. The
 setting is about the top of the theme's boxes: full screen, a theme with a header row draws that
 row on top, its centre is the logo, and the label stays in the centre. Shipped themes that set
 it: AERC, AERC Nitro and KSE5 use `"left"`, DanielRC and KSE4 `"right"`, Bastion `"right"` in its

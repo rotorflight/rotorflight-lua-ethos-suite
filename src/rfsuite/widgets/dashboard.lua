@@ -40,6 +40,9 @@ local themeDef = nil
 local stateDef = nil
 local themeDefs = {}
 local stateDefs = {}
+-- The theme key whose state file a stateDefs entry was loaded from: the theme itself, or
+-- Default when a user theme's state did not load (loadStateDef()).
+local stateOwners = {}
 local dashboardContext = nil
 local dashboardEngine = nil
 local loadedTheme = nil
@@ -171,6 +174,7 @@ local function clearThemeCache()
   stateDef = nil
   for key in pairs(themeDefs) do themeDefs[key] = nil end
   for key in pairs(stateDefs) do stateDefs[key] = nil end
+  for key in pairs(stateOwners) do stateOwners[key] = nil end
   loadedTheme = nil
   loadedState = nil
 end
@@ -280,17 +284,20 @@ local function loadStateDef(theme, state)
     return stateDef
   end
   local file = def[state] or (state .. ".lua")
+  local owner = themeKey(theme)
   if def.user then
     local loaded, err = loadUserChunk(def.dir, file)
     if not loaded then
       print("[dashboard] user theme " .. themeKey(theme) .. " " .. tostring(state) .. " not loaded, using Default: " .. tostring(err))
       loaded = loadStateDef(dashboardThemes.DEFAULT_KEY, state)
+      owner = dashboardThemes.DEFAULT_KEY
     end
     stateDef = loaded
   else
     stateDef = assert(loadfile(def.dir .. "/" .. file))()
   end
   stateDefs[key] = stateDef
+  stateOwners[key] = owner
   loadedState = state
   return stateDef
 end
@@ -1865,8 +1872,12 @@ local function paintDashboardFrame(widget, theme, state, w, h)
   local sdef = loadStateDef(theme, state)
   local result = dashboardEngine.paint(widget, def, sdef, state, w, h)
   -- The armed label is drawn after the theme. engine.paint() has just prepared this
-  -- layout, so headerDrawn() answers for the frame painted here.
-  widget.armedBadgeAlign = armedBadgeAlign(def, sdef)
+  -- layout, so headerDrawn() answers for the frame painted here. The side comes from the
+  -- theme that owns the state drawn: a user theme whose state fell back to Default
+  -- takes Default's side, not its own init.lua.
+  local owner = stateOwners[themeKey(theme) .. ":" .. tostring(state)]
+  local ownerDef = (owner == nil or owner == themeKey(theme)) and def or loadThemeDef(owner)
+  widget.armedBadgeAlign = armedBadgeAlign(ownerDef, sdef)
   return result
 end
 
