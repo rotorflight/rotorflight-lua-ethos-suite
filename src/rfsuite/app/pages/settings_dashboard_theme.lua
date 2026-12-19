@@ -18,6 +18,7 @@ local MSG_SAVE_TITLE = "@i18n(app.msg_save_settings)@"
 local MSG_SAVE_BODY = "@i18n(app.msg_save_current_page)@"
 
 local MODEL_DISABLED = "@i18n(app.modules.settings.dashboard_theme_panel_model_disabled)@"
+local NOT_INSTALLED_FMT = "@i18n(app.modules.settings.dashboard_theme_not_installed_fmt)@"
 local DEFAULT_THEME = "system/default"
 
 local THEME_DEFS = {
@@ -86,9 +87,29 @@ local function buildThemeChoices(userThemes)
   return choices, modelChoices, pathById, idByPath, fallbackId
 end
 
--- A user theme that is no longer in the folder is kept as stored: the choice
--- shows the fallback, and the widget draws Default, until the pilot picks
--- another theme or puts the folder back.
+-- A stored user theme whose folder is gone gets a choice of its own, labelled
+-- "not installed", so the page does not show it as Default. Choosing that row
+-- keeps the stored path, and copyPreflightToAll keeps it too. The widget still
+-- draws Default until the pilot picks another theme or puts the folder back.
+local function addMissingChoices(dashboard, choices, modelChoices, pathById, idByPath)
+  if type(dashboard) ~= "table" then return end
+  for _, key in ipairs({"theme_preflight", "theme_inflight", "theme_postflight"}) do
+    local path = dashboard[key]
+    if path and not idByPath[path] then
+      local source, folder = dashboardThemes.parse(path)
+      if source == "user" then
+        local id = #choices + 1
+        local label = string.format(NOT_INSTALLED_FMT, folder)
+        choices[id] = {label, id}
+        modelChoices[#modelChoices + 1] = {label, id}
+        pathById[id] = path
+        idByPath[path] = id
+        idByPath[themeKey(path)] = id
+      end
+    end
+  end
+end
+
 local function normalizeThemePath(path, allowDisabled, defaultPath)
   if allowDisabled and (path == nil or path == "" or path == "nil" or path == 0 or path == "0") then
     return "nil"
@@ -171,6 +192,7 @@ local function open(opts)
 
   local choices, modelChoices, pathById, idByPath, fallbackId = buildThemeChoices(dashboardThemes.listUser(true))
   settings.dashboard = normalizeDashboard(settings.dashboard, false)
+  addMissingChoices(settings.dashboard, choices, modelChoices, pathById, idByPath)
   originalDashboard = tableClone.shallow(settings.dashboard)
 
   local function modelEnabled()
@@ -226,6 +248,7 @@ local function open(opts)
 
     modelPrefs, modelPath = modelPreferences.load(session.mcuId)
     modelPrefs.dashboard = normalizeDashboard(modelPrefs.dashboard, true)
+    addMissingChoices(modelPrefs.dashboard, choices, modelChoices, pathById, idByPath)
     modelDashboard = modelPrefs.dashboard
     originalModelDashboard = tableClone.shallow(modelDashboard)
   end
