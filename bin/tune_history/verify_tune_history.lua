@@ -116,6 +116,10 @@ check("boot-resident flight history leaves Apply-record code unloaded",
 -- Each reply is the simulator fixture with these overrides. wrongAxis[name] = {n = times, axis = a}:
 -- that many answers to that axis's request name axis a instead (#2787).
 local reply = {seconds = 147, F = 100, releases = nil, wrongAxis = nil}
+-- Settings replies a test has changed, by command (111, 94, 112); the others are the codec fixtures
+local settingsReply = {}
+-- Called with the command after each settings reply is answered: a test changes the profiles then
+local afterSetting = nil
 -- What the FC says the flight was flown on: {pid, rate, polar, ring, relax, seconds?}; nil: firmware
 -- that cannot tell, an MSP error
 local flown = nil
@@ -151,6 +155,7 @@ local profiles = {pid = 1, rate = 1}
 local handlers, requests, saved, states, task
 local function load()
   handlers, requests, saved, states = {}, {}, {}, {}
+  for k in pairs(settingsReply) do settingsReply[k] = nil end
   currentMcu = MCU
   reply.F, reply.releases = 100, nil
   flown, flownAsked = nil, 0
@@ -183,11 +188,11 @@ end
 -- name to {n = times, reason = errorHandler reason}: that many of its sends
 -- fail instead. `limit` stops after that many requests. Returns what was asked,
 -- e.g. "roll,pitch,yaw,clear", and the clock at each request.
--- The two settings reads (issues #2639, #2640, #2642) are answered too, but are
--- kept out of that list: they are in lastSettings ("rc,pid"), so the advisor
+-- The three settings reads (issues #2639, #2640, #2642, #2832) are answered too, but are
+-- kept out of that list: they are in lastSettings ("rc,pid,tuning"), so the advisor
 -- sequence and its limits read as before.
 local NAMES = {"roll", "pitch", "yaw"}
-local SETTINGS = {[111] = "rc", [94] = "pid"}
+local SETTINGS = {[111] = "rc", [94] = "pid", [112] = "tuning"}
 local lastSettings = ""
 -- Likewise the request for the profiles flown: answered, and counted in flownAsked
 local function isFlown(msg)
@@ -209,7 +214,8 @@ local function pump(fail, limit, seconds)
       local msg = table.remove(requests, 1)
       if SETTINGS[msg.command] then
         settings[#settings + 1] = SETTINGS[msg.command]
-        msg.processReply(msg, msg.simulatorResponse)
+        msg.processReply(msg, settingsReply[msg.command] or msg.simulatorResponse)
+        if afterSetting then afterSetting(msg.command) end
       elseif isFlown(msg) then
         local f = fail and fail.flown
         if f and f.n > 0 then
@@ -273,7 +279,7 @@ do
   check("nothing is asked straight after the disarm", #requests == 0, #requests .. " requests")
   local asked, times = pump()
   check("a disarm reads roll, pitch and yaw, then clears the FC", asked == "roll,pitch,yaw,clear", asked)
-  check("the cyclic and relax settings are read too, in the same flight", lastSettings == "rc,pid", lastSettings)
+  check("the cyclic, relax and gain settings are read too, in the same flight", lastSettings == "rc,pid,tuning", lastSettings)
   local spaced = times[1] ~= nil and times[1] - disarmedAt >= 5
   for i = 2, #times do spaced = spaced and times[i] - times[i - 1] >= 2 end
   check("the first read waits 5 s, and each request 2 s after the last", spaced,
@@ -635,8 +641,9 @@ do
   local asked = fly(147)          -- landed on PID 1, rates 1
   check("landed on another profile: saved with the profiles and settings flown", kept() and #lines() == 4,
     tostring(lines()[2]))
-  check("no settings are read from the active profile", asked == "roll,pitch,yaw,clear" and lastSettings == ""
-    and flownAsked == 1, asked .. " / " .. lastSettings .. " / " .. flownAsked)
+  check("the gains are read on the active profile, the cyclic and relax settings are the flown ones (kept above)",
+    asked == "roll,pitch,yaw,clear" and lastSettings == "rc,pid,tuning" and flownAsked == 1,
+    asked .. " / " .. lastSettings .. " / " .. flownAsked)
   asked = fly(150)
   check("the next flight too", asked == "roll,pitch,yaw,clear" and kept(2), asked)
 
@@ -644,7 +651,7 @@ do
   asked = fly(147)
   local a = tuneHistory.read(MCU)[1].axes[1]
   check("firmware that cannot tell: the active profiles and the settings read", asked == "roll,pitch,yaw,clear"
-    and lastSettings == "rc,pid" and a.pidProfile == 1 and a.rateProfile == 1 and flownAsked == 1, lastSettings)
+    and lastSettings == "rc,pid,tuning" and a.pidProfile == 1 and a.rateProfile == 1 and flownAsked == 1, lastSettings)
 
   load()
   flown = FLOWN
@@ -955,6 +962,99 @@ end
 do
   heldCase("arm", function() profiles.pid = 2 end)
   check("another PID profile: no mark", savedSeconds() == "140,200" and marks() == 0, seen())
+end
+
+-- The FC starts its statistics again when an I, D or O gain, an expo, the PID mode or a master
+-- gain changes (issue #2832): a reading on the changed value does not hold the saved flight, so
+-- both are kept and neither is marked
+local rcTuning = requireModule("lib/msp_rc_tuning.lua")
+local pidProfile = requireModule("lib/msp_pid_profile.lua")
+local pidTuning = requireModule("lib/msp_pid_tuning.lua")
+local CODEC = {[111] = rcTuning, [94] = pidProfile, [112] = pidTuning}
+-- The byte position of a field in a settings reply, from the codec's FIELDS: plain names
+-- are `width` wide, {name, wire type} pairs carry their own
+local function posOf(codec, name, width)
+  local pos = 1
+  for _, f in ipairs(codec.FIELDS) do
+    local fname, ftype = f, width
+    if type(f) == "table" then fname, ftype = f[1], f[2] end
+    if fname == name then return pos end
+    pos = pos + (ftype == "U16" and 2 or 1)
+  end
+  error("no field " .. name)
+end
+-- Raises one byte of a settings reply by one: the codec's fixture, copied on the first change
+local function bump(command, pos)
+  if not settingsReply[command] then
+    local copy = {}
+    for i, v in ipairs(CODEC[command].buildReadMessage(function() end).simulatorResponse) do copy[i] = v end
+    settingsReply[command] = copy
+  end
+  settingsReply[command][pos] = settingsReply[command][pos] + 1
+end
+do
+  local changes = {
+    {"an I gain", 112, posOf(pidTuning, "roll_i", "U16")},
+    {"a D gain", 112, posOf(pidTuning, "yaw_d", "U16")},
+    {"an O gain", 112, posOf(pidTuning, "roll_o", "U16")},
+    {"an expo", 111, posOf(rcTuning, "rcExpo_1", "U8")},
+    {"the PID mode", 94, posOf(pidProfile, "pid_mode", "U8")},
+    {"the cyclic master gain", 94, #pidProfile.FIELDS + 2},
+    {"the yaw master gain", 94, #pidProfile.FIELDS + 3},
+  }
+  for _, c in ipairs(changes) do
+    heldCase("arm", function() bump(c[2], c[3]) end)
+    check("after " .. c[1] .. " changed since the save: not marked, both kept",
+      savedSeconds() == "140,200" and marks() == 0, c[1] .. ": " .. seen())
+  end
+end
+
+do
+  -- Flown on another PID profile: the gains of the active profile say nothing about it
+  load()
+  flown = {pid = 2, rate = 2, polar = 0, ring = 150, relax = 0}
+  flyUncleared(140, "arm")
+  local asked = fly(200)
+  check("flown on another profile: not marked, both kept (its gains are not read)",
+    asked == "roll,pitch,yaw,clear" and savedSeconds() == "140,200" and marks() == 0, asked .. " / " .. seen())
+end
+
+do
+  -- Flown on the active profile: the gains are read there, and an unchanged reading is marked
+  load()
+  flown = {pid = 1, rate = 1, polar = 0, ring = 150, relax = 0}
+  flyUncleared(140, "arm")
+  fly(200)
+  check("flown on the active profile, gains unchanged: marked as before",
+    savedSeconds() == "140,200" and marks() == 1, seen())
+end
+
+do
+  -- The profile is switched while the settings are read and is back by the end: the gains
+  -- read in between may be those of another profile, so the reading is not marked
+  load()
+  flown = {pid = 1, rate = 1, polar = 0, ring = 150, relax = 0}
+  flyUncleared(140, "arm")
+  afterSetting = function(command)
+    if command == 111 then profiles.pid = 2 end
+    if command == 94 then profiles.pid = 1 end
+  end
+  local asked = fly(200)
+  afterSetting = nil
+  check("profile switched during the settings reads and back: not marked, both kept",
+    asked == "roll,pitch,yaw,clear" and savedSeconds() == "140,200" and marks() == 0, asked .. " / " .. seen())
+end
+
+do
+  -- A flight not cleared, then the same seconds, tune and counts with a gain changed since:
+  -- another flight, saved (not skipped and cleared unsaved as a re-read of the same one)
+  load()
+  flyUncleared(140, "fail")
+  check("the 140 s flight is saved, its clear not done", savedSeconds() == "140", seen())
+  bump(112, posOf(pidTuning, "roll_i", "U16"))
+  local asked = fly(140)
+  check("same seconds and counts, a gain changed: saved, then cleared",
+    savedSeconds() == "140,140" and marks() == 0 and asked == "roll,pitch,yaw,clear", asked .. " / " .. seen())
 end
 
 -- A 120 s flight saved with its clear timed out, then another 120 s flight flown on

@@ -1,7 +1,10 @@
--- The two settings a Tune Advisor flight carries beside its statistics (issues
--- #2639, #2640, #2642): the Cyclic polarity and ring of the rate profile
--- (MSP_RC_TUNING, index 1) and the I-term relax type of the PID profile
--- (MSP_PID_PROFILE, index 2). tasks/tune_history.lua reads them at each capture.
+-- The settings a Tune Advisor flight carries beside its statistics: the Cyclic
+-- polarity and ring of the rate profile (MSP_RC_TUNING, index 1, issues #2639,
+-- #2640, #2642), the I-term relax type, PID mode and master gains of the PID
+-- profile (MSP_PID_PROFILE, index 2), and the I, D and O gains (MSP_PID_TUNING,
+-- index 3). The rate expo is in index 1. The gains, expo, PID mode and master
+-- gains are the ones the FC restarts its statistics on (issue #2832).
+-- tasks/tune_history.lua reads them at each capture.
 -- Loaded on that first read, not at boot: the boot-resident task does not hold
 -- the two codecs before a flight is captured.
 if package.loaded["rfsuite.lib.tune_history_settings"] then
@@ -20,9 +23,11 @@ local function list()
   if not entries then
     local rcTuning = requireModule("lib/msp_rc_tuning.lua")
     local pidProfile = requireModule("lib/msp_pid_profile.lua")
+    local pidTuning = requireModule("lib/msp_pid_tuning.lua")
     entries = {
       {codec = rcTuning, minBytes = #rcTuning.encode({})},
       {codec = pidProfile, minBytes = #pidProfile.encode({})},
+      {codec = pidTuning, minBytes = #pidTuning.encode({})},
     }
   end
   return entries

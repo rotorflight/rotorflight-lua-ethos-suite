@@ -1,9 +1,10 @@
 -- Tune Advisor capture, owned by the background task.
 --
 -- The FC measures the rate loop while you fly (lib/msp_tune_advisor.lua) but
--- keeps it in RAM. On each disarm this reads all three axes and the two
--- settings the statistics do not carry (Cyclic polarity and ring, I-term relax
--- type: MSP_RC_TUNING and MSP_PID_PROFILE), saves them as one flight
+-- keeps it in RAM. On each disarm this reads all three axes and the settings
+-- the statistics do not carry (Cyclic polarity and ring, I-term relax type, the
+-- I, D and O gains, expo, PID mode and master gains: MSP_RC_TUNING,
+-- MSP_PID_PROFILE and MSP_PID_TUNING), saves them as one flight
 -- (lib/tune_history.lua: the last few flights per aircraft), then clears the FC
 -- so the next flight is measured on its own. The Tune Advisor page works from
 -- the saved flights, not from the FC.
@@ -11,8 +12,10 @@
 -- The FC keeps a flight through a profile switch, so one flown on idle-up and
 -- landed on normal is read while normal is active. It is asked which profiles
 -- and settings the numbers were measured on, and the flight is saved with
--- those. Firmware that cannot tell answers with an MSP error: then the two
--- settings are read as above and the flight gets the active profiles.
+-- those. Firmware that cannot tell answers with an MSP error: then the cyclic
+-- and relax settings are read as above and the flight gets the active profiles.
+-- The gains are always read on the active profile; they are kept for the
+-- restart check below only when the flight was flown on that profile.
 --
 -- Event-driven from "session.update", no scheduler job: a capture is armed
 -- by a disarm and runs once the link and aircraft identity are there, so a
@@ -26,8 +29,10 @@
 -- That reading is then saved marked as containing the saved flight, which the
 -- page leaves out rather than counting it twice, when this task can tell
 -- (containsHeld): no clear answered and no new link since that save, the same
--- PID and rate profile and tune, more seconds and no count smaller. Nothing
--- saved is ever removed for it; where it cannot tell, both are kept.
+-- PID and rate profile, tune and gains (the FC restarts its statistics when a
+-- gain, expo, PID mode or master gain changes, issue #2832), more seconds and
+-- no count smaller. Nothing saved is ever removed for it; where it cannot tell,
+-- both are kept.
 --
 -- Paced so telemetry keeps flowing. Over S.Port and FBUS each 51-byte reply
 -- takes 12 telemetry frames, every one a sensor frame the FC does not
@@ -76,7 +81,7 @@ local nextAt = 0                  -- no request before this os.clock()
 local failures = 0                -- link errors since the last disarm
 local saveFailures = 0            -- history write failures since the last disarm
 -- flown: what the FC says the flight was measured on; false: its firmware cannot tell; nil: not asked yet
-local capture = {mcuId = nil, modelName = nil, replies = {}, settings = {}, flown = nil}
+local capture = {mcuId = nil, modelName = nil, replies = {}, settings = {}, flown = nil, profilesChanged = false}
 -- The latest session snapshot's fields this task reads, copied rather than
 -- holding on to the snapshot table
 local link = {armed = nil, connected = false, mcuId = nil, mcuIdReady = false, apiVersionSupported = nil, craftName = nil,
@@ -117,6 +122,7 @@ local function clearReplies()
   for i = #capture.replies, 1, -1 do capture.replies[i] = nil end
   for i = #capture.settings, 1, -1 do capture.settings[i] = nil end
   capture.flown = nil
+  capture.profilesChanged = false
 end
 
 -- The profiles the flight being captured was flown on; nil when not known
@@ -127,10 +133,12 @@ local function flownProfiles()
 end
 
 -- The settings the statistics do not carry (issues #2639, #2640, #2642) are
--- stored on every axis row of the flight. They come with the profiles flown
--- (requestFlown); without that answer they are read after the three axes, see
--- lib/tune_history_settings.lua for the two reads.
-local SETTINGS_COUNT = 2
+-- stored on every axis row of the flight. The cyclic polarity, ring and relax
+-- type come with the profiles flown (requestFlown) when the FC answers; the
+-- settings are read after the three axes in any case, see
+-- lib/tune_history_settings.lua for the three reads. The gains come from those
+-- reads only (issue #2832).
+local SETTINGS_COUNT = 3
 
 local function captureComplete()
   return #capture.replies >= tuneAdvisor.AXIS_COUNT and #capture.settings >= SETTINGS_COUNT
@@ -245,7 +253,8 @@ end
 
 local function requestSetting(index)
   busy = true
-  -- Index 1: MSP_RC_TUNING (Cyclic polarity, ring), index 2: MSP_PID_PROFILE (relax type)
+  -- Index 1: MSP_RC_TUNING (Cyclic polarity, ring, expo), index 2: MSP_PID_PROFILE (relax type,
+  -- PID mode, master gains), index 3: MSP_PID_TUNING (I, D, O gains)
   requireModule("lib/tune_history_settings.lua").request(index, function(data) onSetting(data) end, onError)
 end
 
@@ -256,10 +265,48 @@ end
 local GROWING = {"fullCount", "fullSatCount", "releases", "bigRebounds", "shakeCount"}
 local BAND_COUNT = 3
 
+-- The gains, expo, PID mode and master gains the FC restarts its statistics on
+-- (issue #2832), in one array: per axis the I, D and O gain and the rate expo,
+-- then the PID mode and the two master gains. Yaw has no O gain: 0.
+local GAIN_I = {"roll_i", "pitch_i", "yaw_i"}
+local GAIN_D = {"roll_d", "pitch_d", "yaw_d"}
+local GAIN_O = {"roll_o", "pitch_o", "yaw_o"}
+local EXPO = {"rcExpo_1", "rcExpo_2", "rcExpo_3"}
+
+local function gainsOf(rc, pid, tuning)
+  local g, n = {}, 0
+  for axis = 1, tuneAdvisor.AXIS_COUNT do
+    n = n + 1; g[n] = tuning[GAIN_I[axis]] or 0
+    n = n + 1; g[n] = tuning[GAIN_D[axis]] or 0
+    n = n + 1; g[n] = tuning[GAIN_O[axis]] or 0
+    n = n + 1; g[n] = rc[EXPO[axis]] or 0
+  end
+  n = n + 1; g[n] = pid.pid_mode or 0
+  n = n + 1; g[n] = pid.cyclic_master_gain or 0
+  n = n + 1; g[n] = pid.yaw_master_gain or 0
+  return g
+end
+
+-- Whether two arrays hold the same values. Nil (not known) is never the same.
+local function sameValues(a, b)
+  if not a or not b or #a ~= #b then return false end
+  for i = 1, #a do
+    if a[i] ~= b[i] then return false end
+  end
+  return true
+end
+
+-- Whether the gains read are those of the profiles flown: the flight was flown on the
+-- active profiles (or the FC cannot tell, and the active ones are taken)
+local function onActiveProfiles()
+  local pid, rate = flownProfiles()
+  return pid ~= nil and rate ~= nil and pid == link.pidProfile and rate == link.rateProfile
+end
+
 -- What a later reading is checked against: per axis the tune and the growing
--- counts, in one array, with the profiles and the date and seconds the flight
--- was saved with
-local function heldOf(replies, date, seconds)
+-- counts, in one array, with the profiles, the gains (nil when not known) and
+-- the date and seconds the flight was saved with
+local function heldOf(replies, date, seconds, gains)
   local v, n = {}, 0
   for axis = 1, tuneAdvisor.AXIS_COUNT do
     local a = replies[axis].a
@@ -271,19 +318,21 @@ local function heldOf(replies, date, seconds)
     end
   end
   local pid, rate = flownProfiles()
-  return {pid = pid, rate = rate, date = date, seconds = seconds, v = v}
+  return {pid = pid, rate = rate, date = date, seconds = seconds, v = v, g = gains}
 end
 
 -- Whether this reading holds the held flight as well: the FC was not cleared
 -- since it was saved (a clear it answered drops it, and so does a new link: a
--- pack swapped restarts the FC), it flew on the same known profiles and tune
--- (a tune change restarts its statistics), it counts more seconds, and none of
--- its counts is smaller. False and the first test that failed otherwise.
-local function containsHeld(h, replies, seconds)
+-- pack swapped restarts the FC), it flew on the same known profiles, tune and
+-- gains (a change to any of them restarts its statistics), it counts more
+-- seconds, and none of its counts is smaller. False and the first test that
+-- failed otherwise.
+local function containsHeld(h, replies, seconds, gains)
   if not h then return false, "no saved flight held" end
   local pid, rate = flownProfiles()
   if pid == nil or rate == nil or pid ~= h.pid or rate ~= h.rate then return false, "profiles" end
   if seconds <= h.seconds then return false, "seconds" end
+  if not sameValues(h.g, gains) then return false, "gains" end
   local v, n = h.v, 0
   for axis = 1, tuneAdvisor.AXIS_COUNT do
     local a = replies[axis].a
@@ -307,11 +356,12 @@ end
 
 -- Whether this reading is the flight saved last from this FC, read again because
 -- its clear never got through and nothing was flown since: the same seconds, the
--- same profiles flown and every tune value and count the same. The seconds alone
--- are not enough: a flight of the same length on other profiles is another flight,
--- and skipping it would clear it off the FC unsaved.
+-- same profiles flown, the same known gains and every tune value and count the same. The
+-- seconds alone are not enough: a flight of the same length on other profiles or with other
+-- gains is another flight, and skipping it would clear it off the FC unsaved.
 local function sameAsSaved(h, current)
-  if not h or h.seconds ~= current.seconds or h.pid ~= current.pid or h.rate ~= current.rate then
+  if not h or h.seconds ~= current.seconds or h.pid ~= current.pid or h.rate ~= current.rate
+    or ((h.g or current.g) and not sameValues(h.g, current.g)) then
     return false
   end
   local v, w = h.v, current.v
@@ -335,29 +385,42 @@ local function finishCapture()
       return
     end
   end
-  -- Firmware that cannot tell what was flown keeps no snapshot of the settings:
-  -- they are read at capture, so a change made after the flight and before this
-  -- capture lands on it. Every axis row carries them
-  local rc, pid = capture.settings[1], capture.settings[2]
+  local rc, pid, tuning = capture.settings[1], capture.settings[2], capture.settings[3]
+  -- The cyclic polarity, ring and relax type the flight was flown with: as the FC answered
+  -- for the profiles flown, else as read. Firmware that cannot tell keeps no snapshot of
+  -- them, so a change made after the flight and before this capture lands on it.
+  local flown = capture.flown
+  local polar, ring, relax
+  if flown then
+    polar, ring, relax = flown.settings[1].cyclic_polarity, flown.settings[1].cyclic_ring,
+      flown.settings[2].iterm_relax_type
+  else
+    polar, ring, relax = rc.cyclic_polarity, rc.cyclic_ring, pid.iterm_relax_type
+  end
   local pidProfile, rateProfile = flownProfiles()
   for i = 1, #replies do
     local a = replies[i].a
-    a.polar = rc.cyclic_polarity
-    a.ring = rc.cyclic_ring
-    a.relaxType = pid.iterm_relax_type
+    a.polar = polar
+    a.ring = ring
+    a.relaxType = relax
     -- The profiles the flight was flown on. Without the FC's answer the active ones: firmware
     -- that cannot tell resets its statistics when they change. 0 when the session does not know
     -- them (#2785).
     a.pidProfile = pidProfile or 0
     a.rateProfile = rateProfile or 0
   end
+  -- The gains are read on the active profile, so they are kept only for a flight flown on it
+  -- (nil otherwise: a reading then never holds another flight, see containsHeld). Nor when the
+  -- profile changed while the settings were read: one read may be of another profile, even if
+  -- the active one is back by now.
+  local gains = not capture.profilesChanged and onActiveProfiles() and gainsOf(rc, pid, tuning) or nil
   -- 0: no acro flight. The same as the flight saved last: the clear after that
   -- flight never got through and nothing new was flown.
-  local current = seconds > 0 and heldOf(replies, nil, seconds) or nil
+  local current = seconds > 0 and heldOf(replies, nil, seconds, gains) or nil
   if current and not sameAsSaved(lastSaved[mcuId], current) then
     -- A flight saved before and not cleared off the FC since: this reading may hold it too
     local previous = nil
-    local contains, why = containsHeld(held[mcuId], replies, seconds)
+    local contains, why = containsHeld(held[mcuId], replies, seconds, gains)
     if contains then previous = held[mcuId] end
     local ok, date, marked = tuneHistory.save(mcuId, capture.modelName, replies, previous)
     if not ok then
@@ -432,8 +495,8 @@ onFlown = function(flown)
     return
   end
   capture.flown = flown
-  for i = 1, SETTINGS_COUNT do capture.settings[i] = flown.settings[i] end
-  finishCapture()
+  -- The settings are read next, as the gains are not in the answer (advance)
+  waitFor(GAP_SECONDS)
   publishState()
 end
 
@@ -501,6 +564,11 @@ local function onSessionUpdate(snapshot)
   -- the same one, so no saved flight is taken to be held in its next reading
   if snapshot.connected == true and link.connected ~= true then
     for k in pairs(held) do held[k] = nil end
+  end
+  -- A profile change after the flight's profiles were answered: the settings read after
+  -- that may be of another profile (see finishCapture)
+  if capture.flown ~= nil and (snapshot.pidProfile ~= link.pidProfile or snapshot.rateProfile ~= link.rateProfile) then
+    capture.profilesChanged = true
   end
   link.armed = armed
   link.connected = snapshot.connected
