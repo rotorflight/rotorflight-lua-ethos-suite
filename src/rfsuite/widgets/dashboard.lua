@@ -2063,6 +2063,22 @@ local function drawFooterAlert(widget, w, h)
   if widget.connected == true then drawStatusBanner(widget, w, h) end
 end
 
+-- Focus frame: shows which widget receives the rotary and PAGE keys. paint()
+-- reads lcd.hasFocus(); event() invalidates on key input so the frame follows
+-- a focus change without waiting for an unrelated repaint.
+local FOCUS_FRAME = lcd.RGB(255, 170, 0, 1) -- yellow accent, as tune_advisor uses in dark mode
+local FOCUS_FRAME_T = 3
+
+local function drawFocusFrame(w, h)
+  if not (lcd.hasFocus and lcd.hasFocus()) then return end
+  local t = FOCUS_FRAME_T
+  lcd.color(FOCUS_FRAME)
+  lcd.drawFilledRectangle(0, 0, w, t)
+  lcd.drawFilledRectangle(0, h - t, w, t)
+  lcd.drawFilledRectangle(0, 0, t, h)
+  lcd.drawFilledRectangle(w - t, 0, t, h)
+end
+
 local function paint(widget)
   sampleStackFromPaint()
   local w, h = lcd.getWindowSize()
@@ -2078,6 +2094,7 @@ local function paint(widget)
     return
   end
   if widget.toolbarVisible then dimDashboard(w, h) end
+  drawFocusFrame(w, h)
   drawToolbar(widget, w, h)
   if widget.batteryPicker then
     -- The picker is modal: nothing is drawn over it. The footer banner would
@@ -2116,6 +2133,7 @@ local function consumeTouchEvents()
 end
 
 local function event(widget, category, value, x, y)
+  if category == EVT_KEY then invalidateWidget(widget) end
   if widget.gestureConsumeUntilTouchEnd and category == EVT_TOUCH then
     local now = clock()
     local staleConsume = widget.gestureConsumeStartedAt > 0 and (now - widget.gestureConsumeStartedAt) >= GESTURE_CONSUME_TIMEOUT
