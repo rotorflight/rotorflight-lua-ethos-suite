@@ -37,6 +37,10 @@ not this vendor's (or that carries no signature at all) is refused, the editor i
 loaded and the page cannot be saved, so another vendor's block in the slot is never
 written back.
 
+Reload works only while the board this editor was read from answers. With another board,
+or with none, Reload is off. The first read waits for that board's UID, and if no board
+confirms it within 10 seconds, the page shows *No ESC response.* instead.
+
 ## Related
 
 - [Rotorflight documentation](https://doc.rotorflight.org/)

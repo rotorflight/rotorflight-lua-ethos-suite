@@ -246,6 +246,7 @@ _G.form = {
     if line and text and obs.lines[line] == "" then
       obs.lines[line] = text
     end
+    return {value = function() end, enable = function() end}
   end,
   addNumberField = function(line, _, min, max, get, setWithDirty)
     local field = fieldFor(line)
@@ -278,9 +279,10 @@ _G.form = {
 }
 
 package.loaded["rfsuite.lib.bus"] = {
-  subscribe = function() end,
+  subscribe = function(topic, handler) if topic == "session.update" and LAST_SESSION_UPDATE then handler(LAST_SESSION_UPDATE) end end,
   unsubscribe = function() end,
   publish = function(topic, message)
+    if topic == "session.update" then LAST_SESSION_UPDATE = message return end
     if topic ~= "msp.request" or type(message) ~= "table" then return end
     if message.isWrite then
       obs.writes[#obs.writes + 1] = message
@@ -469,6 +471,8 @@ local function openScorpion(fixture)
   reply = f
 
   local opts = freshOpts()
+  -- A confirmed board is connected (#2869): the page saves only to an identified board.
+  package.loaded["rfsuite.lib.bus"].publish("session.update", {connected = true, mcuId = "TEST-MCU", handshake = {mcuId = true, apiVersion = true}})
   scorpionPage.open(opts)
   if opts.__installed.setWakeupHandler then opts.__installed.setWakeupHandler() end
   opts.__runtime = obs.runtime

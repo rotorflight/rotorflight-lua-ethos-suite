@@ -264,13 +264,14 @@ _G.KEY_ENTER_BREAK = 0x08
 -- settings store, or an MSP codec this harness has no business running.
 
 package.loaded["rfsuite.lib.bus"] = {
-  subscribe = function() end,
+  subscribe = function(topic, handler) if topic == "session.update" and LAST_SESSION_UPDATE then handler(LAST_SESSION_UPDATE) end end,
   unsubscribe = function() end,
   -- Answers a read immediately, the way the queue does when the link is up.
   -- loadData() deliberately defers its own success branch to the next tick
   -- (queueUiAction), so this only makes the message arrive, not the page
   -- finish loading -- that still takes a wakeup, as on the radio.
   publish = function(topic, message)
+    if topic == "session.update" then LAST_SESSION_UPDATE = message return end
     if topic == "msp.request" and type(message) == "table"
         and type(message.onData) == "function" then
       message.onData(message.data or {})
@@ -375,6 +376,7 @@ local function newRuntime()
     mspModule = mspModuleStub(),
     opts = opts,
   })
+  runtime.mcuId = "TEST-MCU" -- a confirmed board: the page saves to it (#2869)
   runtime:buildChrome()
   return runtime, opts
 end
@@ -450,6 +452,8 @@ do
   local opts = makeOpts()
   -- open() runs startLoad() at the end; the bus stub above answers both reads
   -- inline, so the page comes up loaded and idle, as it would on the radio.
+  -- A confirmed board is connected (#2869): the page saves only to an identified board.
+  package.loaded["rfsuite.lib.bus"].publish("session.update", {connected = true, mcuId = "TEST-MCU", handshake = {mcuId = true, apiVersion = true}})
   ports.open(opts)
 
   check("the page built its header", headerOpts ~= nil and headerOpts.onReload ~= nil)

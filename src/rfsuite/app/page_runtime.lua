@@ -121,6 +121,38 @@ local MSG_RESTARTING_BODY = "@i18n(app.msg_restarting_fc)@"
 -- bound is also 20 s (tasks/msp/save_pipeline.lua's RECONNECT_TIMEOUT_SECONDS).
 local REBOOT_TIMEOUT_SECONDS = 20
 
+-- Restarts a save asked for and that were not seen, by flight controller (its
+-- MCU id) and page (issue #2863). A save takes what it wrote as the page's clean
+-- data before it decides on the restart, so when the restart is then skipped
+-- (armed or unconfirmed) or not seen (the wait gave up, or the page closed
+-- during it), page and board both look settled while the settings the board
+-- takes at start-up are stored but not in effect. An entry here keeps the
+-- restart owed: Save stays available on that page for that board, and the next
+-- save restarts even with no change. Only a restart of that board that is seen
+-- (finishRebootWait(true), after a save or after Restart FC) ends it. Switching
+-- the board off and on by hand is not seen, so it costs one more restart -- the
+-- safe side of not knowing. A board that has not given its MCU id keeps nothing.
+--
+-- Module state on purpose: this module stays in package.loaded for the whole
+-- script session, so the entry outlives the page. One boolean per page and
+-- board; a save adds nothing.
+local owedRestarts = {}
+
+local function restartOwed(board, page)
+  local pages = board and owedRestarts[board]
+  return (pages and pages[page] == true) or false
+end
+
+local function oweRestart(board, page)
+  if not board or not page then return end
+  local pages = owedRestarts[board]
+  if not pages then
+    pages = {}
+    owedRestarts[board] = pages
+  end
+  pages[page] = true
+end
+
 -- The MSP_STATUS field naming the profile a page's data belongs to, by
 -- profileField (issue #2809). The FC writes a profile-scoped record into
 -- whichever profile is active when the write arrives, so before each write of
@@ -139,6 +171,19 @@ local CHECKED_WRITE_ATTEMPTS = 6
 -- other reason ends the save -- "cleared" in particular is the session dropping
 -- queued work (on arming, or a reconnect), which must not be sent again.
 local RESEND_REASONS = {max_retries = true, timeout = true}
+
+-- msg.sent is set by the queue only once a frame was handed to the transport,
+-- not when mspSendRequest() merely armed the TX buffer: a reboot dropped before
+-- that handoff must stay owed, while one handed off and never acknowledged
+-- still counts as sent (#2863).
+local function rebootNotSent(msg, reason)
+  if reason == "queue_full" or reason == "invalid_request" then return true end
+  if (reason == "cleared" or reason == "expired" or reason == "queue_error")
+      and not (msg and msg.sent) then
+    return true
+  end
+  return false
+end
 
 local PageRuntime = {}
 PageRuntime.__index = PageRuntime
@@ -185,7 +230,13 @@ end
 --   unloadPackageKeys,          -- optional package.loaded keys for page-owned modules to drop on dispose
 --   initialData,                 -- optional single-source data already read before field construction.
 --                               -- Used by ESC forward pages so unsupported model-specific fields are
---                               -- never built in the first place.
+--                               -- never built in the first place. Such an editor stays with the board
+--                               -- it was built for (bindsControls below).
+--   initialMcuId,               -- optional; the board initialData was read from (#2869), nil if none
+--                               -- was confirmed when the read was issued.
+--   bindsControls,              -- optional; true for a page that builds controls from its first read
+--                               -- and cannot rebuild them (app/pages/configuration.lua). Implied by
+--                               -- initialData. Such a page stays with the board it was read from (#2869).
 --   onLoaded,                   -- optional; called every time loadData() succeeds (first load, manual
 --                               -- Reload, and the automatic profile-switch reload alike) -- for a page's
 --                               -- own UI that needs to react to freshly-loaded data beyond what a
@@ -234,6 +285,8 @@ end
 --                               same as the original's own validateWrite() blocking just the REBOOT
 --                               API call, not the rest of the save. May also be a function returning
 --                               true/false for pages whose reboot need is data-dependent.
+--                               A withheld restart, or one that is not seen, stays owed: the
+--                               page's next save restarts even with no change (see owedRestarts).
 --                               When a reboot DOES happen the page no longer closes its dialog and
 --                               reports the save done: it holds a "Restarting..." dialog until the
 --                               link drops and the FC answers a fresh handshake, then re-reads
@@ -300,6 +353,14 @@ function PageRuntime.new(config)
   -- built on this runtime is an FC/ESC editor unless it says otherwise.
   self.localSettings = config.localSettings == true
   self.initialData = config.initialData
+  self.initialMcuId = config.initialMcuId
+  -- An editor built from data read for one board (initialData, the vendor ESC editors, or a page
+  -- that builds its fields once from its first read and says so with bindsControls) has its
+  -- controls built from that data: fields, visibility, limits and choices. Replacing the data after
+  -- a board change would keep those controls, so such a page never reloads for another board. It
+  -- stays with the board it was built for: Save is refused for any other board, and Reload works
+  -- only while that board answers (see updateReloadEnabled()).
+  self.bindsControls = config.bindsControls == true or config.initialData ~= nil
   -- Kept in sync from every "session.update" (see onSessionUpdate()
   -- below) purely for rebootAfterSave's own safety gate -- nil until the
   -- first update arrives (or if the "armflags" telemetry sensor has never
@@ -317,6 +378,12 @@ function PageRuntime.new(config)
   -- "nothing observed yet" rather than as a drop or a reconnect.
   self.connected = nil
   self.handshakeApiVersion = nil
+  -- The connected board's MCU id once this connection's handshake has read it,
+  -- else nil: the key of an owed restart (see owedRestarts above).
+  self.mcuId = nil
+  -- The board a published restart was sent to; a seen restart settles its
+  -- owed restarts (finishRebootWait()).
+  self.rebootBoard = nil
   -- Set by performSave()'s committed path when the reboot was published,
   -- consumed by the wakeup handler in buildChrome() -- the dialog it opens
   -- (beginRebootWait()) must not open from the MSP callback chain, same as
@@ -387,6 +454,14 @@ function PageRuntime.new(config)
   -- anchors lastProfile without triggering a spurious reload before the page
   -- has loaded once.
   self.loadedProfile = nil
+  -- The board the data behind this page was read from (#2869): a page left open
+  -- over a lost link must not save its values to another board. self.mcuId is the
+  -- board answering now.
+  self.loadedMcuId = nil
+  -- A reload the board change asked for. Kept apart from pendingReload: the wakeup asks
+  -- boardNeedsReload() again before it acts, so a board that answers again while a dialog
+  -- delays the reload no longer triggers one.
+  self.pendingBoardReload = false
   -- Set by onSessionUpdate/the event handler, consumed by the wakeup
   -- handler wired in buildChrome() -- see that method's comment for why
   -- neither flag's actual dialog can open synchronously from where it's set.
@@ -585,7 +660,7 @@ function PageRuntime:setBusy(busy)
   if not self.headerHandle then return end
   self:updateSaveEnabled()
   self:updateToolEnabled()
-  self.headerHandle.setReloadEnabled(not busy)
+  self:updateReloadEnabled()
 end
 
 -- #2548: a nil isArmed means "not known yet", not "disarmed". After a disconnect
@@ -613,23 +688,75 @@ function PageRuntime:updateToolEnabled()
     and (not self.toolAvailable or self.toolAvailable(self) == true))
 end
 
+-- #2869: the data behind a page belongs to the flight controller it was read
+-- from. True unless both ids are known and equal: no board answers now (link
+-- down, handshake under way), or the data was read before any board was
+-- identified. Save waits for the board to identify itself, and a link that
+-- comes back to the same board matches again, so its edits are kept.
+-- localSettings pages save to the radio, not to a board.
+local function flightControllerMismatch(runtime)
+  if runtime.localSettings then return false end
+  return runtime.loadedMcuId == nil or runtime.mcuId == nil
+    or runtime.loadedMcuId ~= runtime.mcuId
+end
+
+-- Reload is off while busy. A page that binds its controls to its data (bindsControls)
+-- keeps Reload only for the board it was read from (#2869): another board's data would
+-- land under controls built for the first one, so a change of board means leaving and
+-- opening the page again. With no board answering there is nothing to reload from, and
+-- a read sent then could be answered by another board. Data read before any board was
+-- identified may be reloaded once one is: that read binds it.
+function PageRuntime:canReload()
+  if self.busy then return false end
+  if self.bindsControls and not self.localSettings then
+    return self.mcuId ~= nil and (self.loadedMcuId == nil or self.loadedMcuId == self.mcuId)
+  end
+  return true
+end
+
+function PageRuntime:updateReloadEnabled()
+  if self.disposed or not self.headerHandle then return end
+  self.headerHandle.setReloadEnabled(self:canReload())
+end
+
 -- Bounded page save predicate: saving is only permitted when data has been
 -- fully and successfully loaded from the FC, unsaved modifications exist,
--- no background read/save/dialog is active, and the page is not armed-gated.
+-- no background read/save/dialog is active, the page is not armed-gated, and
+-- the board answering is the one the data was read from.
 function PageRuntime:canSave()
   if self.disposed then return false end
   if self.isMspPage and not self.localSettings and armedOrUnconfirmed(self) then
     return false
   end
+  if flightControllerMismatch(self) then return false end
   return self.loaded == true
-    and self.dirty == true
+    and (self.dirty == true or self:restartOwed())
     and not self.busy
     and not self.activeDialog
 end
 
+-- Whether the board asks for a reload (#2869). A confirmed change of board does, and
+-- so does data read before any board was identified, once a board is confirmed and
+-- the page has no edits to lose: that reload binds the data to the board. Edits on
+-- such data stay; Save waits for a manual Reload. A page built from data
+-- (bindsControls) never reloads for a board. Called when the change is seen and
+-- again by the wakeup before it acts.
+function PageRuntime:boardNeedsReload()
+  if not self.loaded or self.localSettings or self.bindsControls then return false end
+  if self.mcuId == nil then return false end
+  if self.loadedMcuId == nil then return self.dirty ~= true end
+  return self.loadedMcuId ~= self.mcuId
+end
+
+-- True while a restart an earlier save of this page asked for has not been
+-- seen on the connected board (#2863): its save restarts even with no change.
+function PageRuntime:restartOwed()
+  return restartOwed(self.mcuId, self.logTag)
+end
+
 -- Save is only ever enabled once the page has a completed load, isn't
--- mid save/reload, and has unsaved changes -- see self.dirty's own
--- comment in PageRuntime.new().
+-- mid save/reload, and has unsaved changes or a restart owed -- see
+-- self.dirty's own comment in PageRuntime.new() and owedRestarts.
 function PageRuntime:updateSaveEnabled()
   if self.disposed or not self.headerHandle then return end
   self.headerHandle.setSaveEnabled(self:canSave())
@@ -709,6 +836,9 @@ function PageRuntime:loadData(focusFn)
   -- the page is NOT showing -- and the anchor is the whole mechanism: once it
   -- equals lastProfile, onSessionUpdate() below sees nothing to reload.
   local profileAtReadStart = self.lastProfile
+  -- The same for the board (#2869): the reply belongs to the board that answered
+  -- when the read was issued.
+  local mcuAtReadStart = self.mcuId
 
   local self_ = self
 
@@ -738,6 +868,7 @@ function PageRuntime:loadData(focusFn)
         -- The profile this data actually came from -- see
         -- profileAtReadStart's own comment and loadedProfile's declaration.
         self_.loadedProfile = profileAtReadStart
+        self_.loadedMcuId = mcuAtReadStart
         for _, field in pairs(self_.fields) do
           field:enable(true)
         end
@@ -764,6 +895,13 @@ function PageRuntime:loadData(focusFn)
           self_:log("profile moved during the read: " .. tostring(profileAtReadStart)
             .. " -> " .. tostring(self_.lastProfile) .. " -- reloading")
           self_.pendingReload = true
+        end
+        -- The same for the board (#2869): another one answered during the read.
+        -- canSave() already refuses the stale values until the re-read.
+        if self_:boardNeedsReload() then
+          self_:log("flight controller changed during the read: " .. tostring(mcuAtReadStart)
+            .. " -> " .. tostring(self_.mcuId) .. " -- reloading")
+          self_.pendingBoardReload = true
         end
       end)
       return
@@ -843,6 +981,12 @@ function PageRuntime:performSave(focusFn)
     end
   end
 
+  -- The board this save writes to, and whether an earlier save of this page
+  -- still owes it a restart (#2863, see owedRestarts)
+  local board = self.mcuId
+  local page = self.logTag
+  local owedReboot = restartOwed(board, page)
+
   self:setBusy(true)
   self:showDialog(MSG_SAVING_TITLE, MSG_SAVING_BODY)
 
@@ -870,10 +1014,13 @@ function PageRuntime:performSave(focusFn)
     if type(shouldReboot) == "function" then
       shouldReboot = shouldReboot(self_)
     end
-    shouldReboot = shouldReboot or changedReboot
+    shouldReboot = shouldReboot or changedReboot or owedReboot
     if not shouldReboot then return false end
+    -- Owed from here until a restart of this board is seen: skipped below, or
+    -- sent and not seen, the next save of this page restarts it (#2863).
+    oweRestart(board, page)
     if armedOrUnconfirmed(self_) then
-      self_:log("performSave: rebootAfterSave skipped (armed or unconfirmed)")
+      self_:log("performSave: rebootAfterSave skipped (armed or unconfirmed); the restart stays owed")
       return false
     end
     return true
@@ -885,14 +1032,20 @@ function PageRuntime:performSave(focusFn)
     if restartSent then return true end
     if not rebootRequested() then return false end
     self_:log("performSave: publishing MSP_REBOOT")
-    bus.publish("msp.request", reboot.buildWriteMessage(function()
+    local rebootMsg
+    rebootMsg = reboot.buildWriteMessage(function()
       self_:log("performSave: MSP_REBOOT acked")
     end, function(reason)
       self_:log("performSave: MSP_REBOOT failed: " .. tostring(reason))
-    end))
+      if rebootNotSent(rebootMsg, reason) then
+        self_:abortPendingReboot(focusFn)
+      end
+    end)
     restartSent = true
+    self_.rebootBoard = board
     self_.pendingReboot = true
-    return true
+    bus.publish("msp.request", rebootMsg)
+    return self_.pendingReboot == true or self_.rebootWait ~= nil
   end
 
   -- The committed half of the save, shared by the EEPROM and no-EEPROM paths:
@@ -1157,7 +1310,8 @@ function PageRuntime:updateRebootWait()
     end
   end
 
-  if wait.sawDisconnect and self.connected == true and self.handshakeApiVersion == true then
+  local sameBoard = (self.rebootBoard == nil) or (self.mcuId == self.rebootBoard)
+  if wait.sawDisconnect and self.connected == true and self.handshakeApiVersion == true and sameBoard then
     self:finishRebootWait(true)
     return
   end
@@ -1173,9 +1327,19 @@ end
 -- values; on a timeout the reload's own failure path shows the load-failed
 -- dialog instead of leaving the restart dialog open forever. Either way the
 -- page ends up holding values read after the restart, never before it.
+--
+-- Only a seen restart settles what the board was owed, on every page (#2863).
+-- When the restarted board's MCU id is known (self.rebootBoard), wait until
+-- the reconnecting handshake confirms that same board (bounded by the timeout),
+-- so another board answering within the window cannot settle it.
 function PageRuntime:finishRebootWait(ok)
   self.rebootWait = nil
   self.pendingReboot = false
+  local board = self.rebootBoard
+  self.rebootBoard = nil
+  if ok and board then
+    owedRestarts[board] = nil
+  end
   if self.disposed then return end
   if ok then
     self:log("reboot: flight controller is back; reloading")
@@ -1294,18 +1458,42 @@ function PageRuntime:showSaveError(focusFn, running)
   })
 end
 
+-- Cancels a pending or active reboot wait when MSP_REBOOT failed before being
+-- sent (e.g. queue_full, invalid_request, or cleared while still queued).
+function PageRuntime:abortPendingReboot(focusFn)
+  self.pendingReboot = false
+  self.rebootBoard = nil
+  if self.disposed then return end
+  self:queueUiAction(function()
+    if self.disposed then return end
+    if self.rebootWait then
+      self:finishRebootWait(false)
+      return
+    end
+    self:setBusy(false)
+    self:closeDialog(focusFn or (self.headerHandle and self.headerHandle.focusSave))
+    self:updateSaveEnabled()
+  end)
+end
+
 -- Publishes the restart the committed save would have sent; the wakeup then waits for the board
 -- to come back, as after a save with a reboot.
 function PageRuntime:restartAfterFailedSave()
   if self.disposed or armedOrUnconfirmed(self) then return end
   self:setBusy(true)
   self:log("restart after a failed save: publishing MSP_REBOOT")
-  self.pendingReboot = true
-  bus.publish("msp.request", reboot.buildWriteMessage(function()
+  local rebootMsg
+  rebootMsg = reboot.buildWriteMessage(function()
     self:log("restart after a failed save: MSP_REBOOT acked")
   end, function(reason)
     self:log("restart after a failed save: MSP_REBOOT failed: " .. tostring(reason))
-  end))
+    if rebootNotSent(rebootMsg, reason) then
+      self:abortPendingReboot()
+    end
+  end)
+  self.rebootBoard = self.mcuId
+  self.pendingReboot = true
+  bus.publish("msp.request", rebootMsg)
 end
 
 -- Shown from the wakeup tick instead of showSaveError() when the EEPROM
@@ -1353,6 +1541,8 @@ function PageRuntime:confirmReload(focusFn)
       {label = BTN_OK, action = function()
         local runtime = controlRef and controlRef.runtime
         if not runtime or runtime.disposed then return true end
+        -- The board can change while this dialog is open (canReload()).
+        if runtime.bindsControls and not runtime:canReload() then return true end
         runtime:loadData(focusFn)
         return true
       end},
@@ -1406,7 +1596,19 @@ function PageRuntime:onSessionUpdate(update)
   self.connected = update.connected
   local handshake = update.handshake
   self.handshakeApiVersion = (type(handshake) == "table") and (handshake.apiVersion == true) or false
+  -- Only an id this connection's handshake has read: the snapshot's mcuId can
+  -- still be the one from before a reconnect (tasks/session.lua).
+  local previousMcuId = self.mcuId
+  if type(handshake) == "table" and handshake.mcuId == true then
+    self.mcuId = update.mcuId
+  else
+    self.mcuId = nil
+  end
   self:updateSaveEnabled()
+  -- Reload of a page bound to its board follows the board answering (updateReloadEnabled()).
+  if self.bindsControls and self.mcuId ~= previousMcuId then
+    self:updateReloadEnabled()
+  end
 
   local previous = self.lastProfile
   self.lastProfile = update[self.profileField]
@@ -1425,6 +1627,16 @@ function PageRuntime:onSessionUpdate(update)
     self:log("reload pending: profile " .. tostring(self.loadedProfile)
       .. " -> " .. tostring(self.lastProfile))
     self.pendingReload = true
+  end
+
+  -- #2869: another board answers now, or the board the data was read before is
+  -- identified. Not gated on activeDialog: the wakeup waits for the dialog to close
+  -- and asks boardNeedsReload() again then. A board that is not known now (nil)
+  -- reloads nothing; canSave() holds Save.
+  if self:boardNeedsReload() then
+    self:log("reload pending: flight controller " .. tostring(self.loadedMcuId)
+      .. " -> " .. tostring(self.mcuId))
+    self.pendingBoardReload = true
   end
 end
 
@@ -1554,8 +1766,11 @@ function PageRuntime:dispose()
   self.busy = false
   self.lastProfile = nil
   self.loadedProfile = nil
+  self.loadedMcuId = nil
   self.initialData = nil
+  self.initialMcuId = nil
   self.pendingReload = false
+  self.pendingBoardReload = false
   self.pendingSaveConfirm = false
   self.pendingSaveError = nil
   self.pendingSaveArmed = false
@@ -1563,8 +1778,10 @@ function PageRuntime:dispose()
   self.pendingOnLoaded = false
   self.pendingReboot = false
   self.rebootWait = nil
+  self.rebootBoard = nil
   self.connected = nil
   self.handshakeApiVersion = nil
+  self.mcuId = nil
   if self.pendingUiActions then
     clearTable(self.pendingUiActions)
     self.pendingUiActions = nil
@@ -1645,7 +1862,7 @@ function PageRuntime:buildChrome()
     end,
     onReload = function()
       local runtime = controlRef.runtime
-      if runtime and not runtime.busy and not runtime.activeDialog then
+      if runtime and runtime:canReload() and not runtime.activeDialog then
         runtime:confirmReload(runtime.headerHandle.focusReload)
       end
     end,
@@ -1713,10 +1930,19 @@ function PageRuntime:buildChrome()
         runtime:updateRebootWait()
         if runtime.disposed then return end
       end
-      if runtime.pendingReload and runtime.loaded and not runtime.activeDialog then
-        runtime.pendingReload = false
-        runtime:log("wakeup: running deferred profile-change reload")
-        runtime:loadData()
+      if (runtime.pendingReload or runtime.pendingBoardReload) and runtime.loaded and not runtime.activeDialog then
+        local profileReload = runtime.pendingReload
+        -- A board reload is asked again here: a dialog may have held it while the
+        -- board came back (#2869), and then nothing needs reloading.
+        local boardReload = runtime.pendingBoardReload and runtime:boardNeedsReload()
+        runtime.pendingReload, runtime.pendingBoardReload = false, false
+        if profileReload then
+          runtime:log("wakeup: running deferred profile-change reload")
+          runtime:loadData()
+        elseif boardReload then
+          runtime:log("wakeup: running deferred flight-controller reload")
+          runtime:loadData()
+        end
       end
       if runtime.pendingSaveConfirm then
         runtime.pendingSaveConfirm = false
@@ -1807,6 +2033,10 @@ function PageRuntime:loadInitial()
     -- was built from. loadData() needs the capture precisely because there the
     -- two can differ.
     self.loadedProfile = self.lastProfile
+    -- The board the data was read from, as the read was issued (#2869). Not
+    -- self.mcuId: the data may have been read before another board answered.
+    self.loadedMcuId = self.initialMcuId
+    self.initialMcuId = nil
     for _, field in pairs(self.fields) do
       field:enable(true)
     end

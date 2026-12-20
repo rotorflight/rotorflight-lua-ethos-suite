@@ -9,6 +9,7 @@ end
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 local bus = requireModule("lib/bus.lua")
+local boardId = requireModule("lib/board_id.lua")
 local closeKey = requireModule("app/close_key.lua")
 local header = requireModule("app/header.lua")
 local progressDialog = requireModule("app/progress_dialog.lua")
@@ -68,6 +69,11 @@ function beepers_page.new(config)
     local fields = {}
     local pageTitle = config.title
     local isArmed = nil
+    -- The board answering now and the board the configuration was read from (#2869,
+    -- lib/board_id.lua): it is saved only to the board it came from.
+    local mcuId = nil
+    local loadedMcuId = nil
+    local function sameBoard() return boardId.same(loadedMcuId, mcuId) end
     local sessionHandler = nil
 
     local function closeDialog(focusFn)
@@ -92,7 +98,7 @@ function beepers_page.new(config)
     local function applyBusy(value)
       busy = value == true
       if headerHandle then
-        local enabled = loaded and not busy and not sameConfig(current, original)
+        local enabled = loaded and not busy and not sameConfig(current, original) and sameBoard()
         headerHandle.setSaveEnabled(enabled)
         headerHandle.setReloadEnabled(not busy)
       end
@@ -103,7 +109,7 @@ function beepers_page.new(config)
 
     local function markDirty()
       if headerHandle then
-        headerHandle.setSaveEnabled(loaded and not busy and not sameConfig(current, original))
+        headerHandle.setSaveEnabled(loaded and not busy and not sameConfig(current, original) and sameBoard())
       end
     end
 
@@ -122,11 +128,14 @@ function beepers_page.new(config)
       loaded = false
       applyBusy(true)
       showProgress(MSG_LOADING_TITLE, MSG_LOADING_BODY)
+      -- The board as the read goes out: another one may answer before it returns.
+      local readMcuId = mcuId
       bus.publish("msp.request", beeperConfig.buildReadMessage(function(data)
         if disposed then return end
         current = beeperConfig.clone(data)
         original = beeperConfig.clone(data)
         loaded = true
+        loadedMcuId = readMcuId
         applyBusy(false)
         closeDialog(focusFn)
         if form.invalidate then form.invalidate() end
@@ -138,7 +147,7 @@ function beepers_page.new(config)
     end
 
     local function saveData(focusFn)
-      if disposed or not loaded then return end
+      if disposed or not loaded or not sameBoard() then return end
       applyBusy(true)
       showProgress(MSG_SAVING_TITLE, MSG_SAVING_BODY)
       bus.publish("msp.request", beeperConfig.buildWriteMessage(current, function()
@@ -193,7 +202,7 @@ function beepers_page.new(config)
     end
 
     local function canSaveNow()
-      return hasUnsavedChanges() and not busy and dialog == nil and isArmed ~= true
+      return hasUnsavedChanges() and not busy and dialog == nil and isArmed ~= true and sameBoard()
     end
 
     local function goBack()
@@ -229,6 +238,11 @@ function beepers_page.new(config)
     sessionHandler = function(update)
       if disposed then return end
       isArmed = update and update.isArmed
+      local board = boardId.confirmed(update)
+      if board ~= mcuId then
+        mcuId = board
+        markDirty()
+      end
     end
     bus.subscribe("session.update", sessionHandler)
 

@@ -194,9 +194,10 @@ local writes = {}
 local failCommand = nil
 
 package.loaded["rfsuite.lib.bus"] = {
-  subscribe = function() end,
+  subscribe = function(topic, handler) if topic == "session.update" and LAST_SESSION_UPDATE then handler(LAST_SESSION_UPDATE) end end,
   unsubscribe = function() end,
   publish = function(topic, message)
+    if topic == "session.update" then LAST_SESSION_UPDATE = message return end
     if topic ~= "msp.request" or type(message) ~= "table" then return end
     sent[#sent + 1] = message
     if message.isWrite then
@@ -371,6 +372,7 @@ local function optsWithHandlers()
 end
 
 local function openTail(opts)
+  package.loaded["rfsuite.lib.bus"].publish("session.update", {connected = true, mcuId = "TEST-MCU", handshake = {mcuId = true, apiVersion = true}})
   sent = {}
   writes = {}
   headerOpts = nil

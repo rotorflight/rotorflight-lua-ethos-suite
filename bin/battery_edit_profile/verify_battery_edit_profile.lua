@@ -209,6 +209,9 @@ package.loaded["rfsuite.lib.msp_reboot"] = {
 
 local bus = requireModule("lib/bus.lua")
 bus.subscribe("msp.request", function(m) sent[#sent + 1] = m end)
+-- A connected board that has answered its UID: a page saves only to a board it has
+-- identified (#2869), and the page takes this replay when it subscribes.
+bus.publish("session.update", {connected = true, mcuId = "TEST-MCU", handshake = {mcuId = true, apiVersion = true}})
 
 -- field_layout.buildSingle receives the runtime the page is built on: keep it.
 local fieldLayout = requireModule("app/field_layout.lua")

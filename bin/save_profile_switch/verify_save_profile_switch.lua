@@ -160,10 +160,12 @@ end
 local queue, sessionHandlers = {}, {}
 package.loaded["rfsuite.lib.bus"] = {
   subscribe = function(topic, handler)
+    if topic == "session.update" and LAST_SESSION_UPDATE and type(handler) == "function" then handler(LAST_SESSION_UPDATE) end
     if topic == "session.update" then sessionHandlers[#sessionHandlers + 1] = handler end
   end,
   unsubscribe = function() end,
   publish = function(topic, message)
+    if topic == "session.update" then LAST_SESSION_UPDATE = message return end
     if topic == "msp.request" and type(message) == "table" then queue[#queue + 1] = message end
   end,
 }
@@ -245,7 +247,7 @@ PageRuntime.new = function(config)
   return lastRuntime
 end
 
-local session = { pidProfile = 1, rateProfile = 1, isArmed = false, connected = true, mcuId = "0123456789" }
+local session = { pidProfile = 1, rateProfile = 1, isArmed = false, connected = true, mcuId = "0123456789", handshake = { mcuId = true, apiVersion = true } }
 local function publishSession()
   for _, h in ipairs(sessionHandlers) do h(session) end
 end
@@ -264,6 +266,8 @@ local function openTailRotor()
   opts.setWakeupHandler = function(fn) opts.wakeup = fn end
   opts.setPaintHandler = function() end
   opts.setCleanupHandler = function(fn) opts.cleanup = fn end
+  -- A confirmed board is connected (#2869): the page saves only to an identified board.
+  package.loaded["rfsuite.lib.bus"].publish("session.update", {connected = true, mcuId = "0123456789", handshake = {mcuId = true, apiVersion = true}})
   page.open(opts)
   publishSession()
   pump(nil, opts.wakeup)
@@ -460,6 +464,7 @@ do
       setPaintHandler = function() end, setCleanupHandler = function() end },
   })
   rt.loaded, rt.data = true, codecs[PID_READ].decode(fixture(PID_READ))
+  rt.mcuId, rt.loadedMcuId = "0123456789", "0123456789" -- a confirmed board the data was read from (#2869)
   rt:markDirty()
   rt:performSave(function() end)
   local sent = pump()

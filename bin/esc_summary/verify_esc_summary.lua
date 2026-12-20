@@ -148,7 +148,13 @@ _G.system = {
 }
 
 package.loaded["rfsuite.lib.bus"] = {
-  subscribe = function() end,
+  -- lib/bus.lua replays the last session.update to a new subscriber. The board here has
+  -- confirmed its UID, so the editor's read goes out on subscribe (#2869).
+  subscribe = function(topic, handler)
+    if topic == "session.update" then
+      handler({ handshake = { mcuId = true }, mcuId = "AAAA" })
+    end
+  end,
   unsubscribe = function() end,
   publish = function(topic, message)
     if topic == "msp.request" and type(message) == "table" then
