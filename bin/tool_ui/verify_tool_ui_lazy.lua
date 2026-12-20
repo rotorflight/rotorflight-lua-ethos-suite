@@ -216,6 +216,7 @@ _G.KEY_EXIT_BREAK = 0x07
 -- i18n tags: the sources contain @i18n(... )@ placeholders, translated at
 -- runtime. Irrelevant here, and empty strings are harmless.
 local UNDER_TEST = {
+  "app/menu_data.lua",
   "app/menu_container.lua",
   "app/navigation.lua",
   "app/header.lua",
@@ -298,19 +299,26 @@ for _, name in ipairs(UNDER_TEST) do
   check(string.format("%-34s unchanged", name), countUnder(name) == before[name],
     string.format("newly loaded: %d", countUnder(name) - before[name]))
 end
+check("close() released menu_data", not moduleLoaded("app/menu_data.lua"))
 check("close() logged app.close (start)", memstatsPrints[1] == "app.close (start)",
   string.format("got %s", tostring(memstatsPrints[1])))
 check("close() logged app.close (end)", memstatsPrints[2] == "app.close (end)",
   string.format("got %s", tostring(memstatsPrints[2])))
 
 out("")
-out("case 4: a second create() loads nothing again")
+out("case 4: a second create() reloads menu_data and reuses the cached UI modules")
 for _, name in ipairs(UNDER_TEST) do before[name] = countUnder(name) end
 registeredTool.create()
 check("second open refreshes settings exactly once", settingsLoads == 2)
 for _, name in ipairs(UNDER_TEST) do
-  check(string.format("%-34s no second load", name), countUnder(name) == before[name],
-    string.format("loaded again: %d", countUnder(name) - before[name]))
+  if name == "app/menu_data.lua" then
+    check(string.format("%-34s reloaded once", name), countUnder(name) == before[name] + 1,
+      string.format("loaded %d times", countUnder(name) - before[name]))
+    check(string.format("%-34s loaded", name), moduleLoaded(name))
+  else
+    check(string.format("%-34s no second load", name), countUnder(name) == before[name],
+      string.format("loaded again: %d", countUnder(name) - before[name]))
+  end
 end
 
 local diagnosticLines = 0

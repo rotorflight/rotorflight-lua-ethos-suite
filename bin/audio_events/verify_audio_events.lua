@@ -722,9 +722,9 @@ end
 -- ── case 5: the menu reaches every category page ───────────────────────────
 
 out("")
-out("case 5: the menu in tool.lua reaches exactly these category pages")
+out("case 5: the menu in menu_data.lua reaches exactly these category pages")
 do
-  local tool = readFile(SUITE .. "/app/tool.lua")
+  local tool = readFile(SUITE .. "/app/menu_data.lua")
 
   check("the monolithic page is gone from the menu",
     not tool:find('script = "app/pages/settings_audio_events.lua"', 1, true),

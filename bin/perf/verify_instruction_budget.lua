@@ -13,7 +13,7 @@
 -- flight states, cold boot plus 400 connected ticks -- worst wakeup() and
 -- worst paint(). Background task: boot, link up, steady CRSF with ELRS
 -- frames, a 20-frame ELRS backlog, link down -- worst wakeup() per phase. App:
--- every page in app/tool.lua, each opened cold through its menus with MSP
+-- every page in app/menu_data.lua, each opened cold through its menus with MSP
 -- answered by the codecs' simulator replies -- the tile press, worst tool
 -- wakeup()/paint(), worst background wakeup() while it is open, and the RTN
 -- press that leaves it; menu screens and create() are taken as the worst over
@@ -102,7 +102,7 @@ local errorLine = out:match("ERROR:[^\n]*")
 check("background task ran without errors", not errorLine, errorLine)
 
 local function appPages()
-  local f = assert(io.open(ROOT .. "/src/rfsuite/app/tool.lua", "r"))
+  local f = assert(io.open(ROOT .. "/src/rfsuite/app/menu_data.lua", "r"))
   local src = f:read("a")
   f:close()
   local list, seen = {}, {}
@@ -120,7 +120,7 @@ end
 -- it was never measured, which is not the same as being over.
 print("App callbacks (limit " .. LIMIT .. "):")
 local pages = appPages()
-check("app pages were found in app/tool.lua", #pages > 0)
+check("app pages were found in app/menu_data.lua", #pages > 0)
 local shared, sharedOrder = {}, {}
 worst, worstAt = 0, ""
 for _, page in ipairs(pages) do

@@ -807,12 +807,12 @@ local function runChecks()
     -- esc_forward_vendor.lua:233-234 treats a missing constant as "accept".
     -- The page list is read out of tool.lua so a new tile cannot be added
     -- without being checked here.
-    local toolSource = readFile(SUITE .. "/app/tool.lua")
+    local toolSource = readFile(SUITE .. "/app/menu_data.lua")
     local pages = {}
     for page in toolSource:gmatch('script = "app/pages/(esc_forward_[%w_]+)%.lua"') do
       pages[#pages + 1] = page
     end
-    check("the ESC tool tiles are found in tool.lua", #pages >= 10,
+    check("the ESC tool tiles are found in menu_data.lua", #pages >= 10,
       string.format("%d found", #pages))
 
     local ungated = {}

@@ -185,9 +185,18 @@ local REAL = {
 -- code under test, and stubbing it would make the whole tree resolve to
 -- nothing while still looking like a pass.
 local realGating = assert(loadfile(ROOT .. "/src/rfsuite/app/armed_gating.lua"))()
+local env
+local realMenuData = nil
 local moduleStubs = {}
 local function stubModule(path)
   if path == "app/armed_gating.lua" then return realGating end
+  if path == "app/menu_data.lua" then
+    if not realMenuData then
+      package.loaded["rfsuite.app.menu_data"] = nil
+      realMenuData = assert(loadfile(ROOT .. "/src/rfsuite/app/menu_data.lua", "t", env))()
+    end
+    return realMenuData
+  end
   if not moduleStubs[path] then
     moduleStubs[path] = setmetatable({}, stubIndex)
   end
@@ -208,7 +217,7 @@ setmetatable(REAL, {__index = function(t, k)
   return fn
 end})
 
-local env = setmetatable({_G = REAL}, {__index = REAL})
+env = setmetatable({_G = REAL}, {__index = REAL})
 
 -- ROOT_ENTRIES and MENUS are locals of the main chunk, not upvalues, so
 -- debug.getupvalue cannot see them (the main chunk's only upvalue is

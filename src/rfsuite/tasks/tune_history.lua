@@ -61,8 +61,20 @@
 -- the arm state, link and aircraft.
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 local bus = requireModule("lib/bus.lua")
-local tuneAdvisor = requireModule("lib/msp_tune_advisor.lua")
-local tuneHistory = requireModule("lib/tune_history.lua")
+-- The codecs and history store are loaded when the first session update needs
+-- the firmware gate and when a flight is actually saved, not at boot.
+local tuneAdvisor = nil
+local tuneHistory = nil
+
+local function ensureTuneAdvisor()
+  if not tuneAdvisor then tuneAdvisor = requireModule("lib/msp_tune_advisor.lua") end
+  return tuneAdvisor
+end
+
+local function ensureTuneHistory()
+  if not tuneHistory then tuneHistory = requireModule("lib/tune_history.lua") end
+  return tuneHistory
+end
 
 local START_SECONDS = 5           -- after a disarm, before the first read
 local GAP_SECONDS = 2             -- between one answered request and the next
@@ -89,6 +101,8 @@ local link = {armed = nil, connected = false, mcuId = nil, mcuIdReady = false, a
 local lastSaved = {}              -- by mcuId: the last flight saved (heldOf), until a clear for it is answered
 local held = {}                   -- by mcuId: the last flight saved (heldOf), until a clear for it is answered or a new link
 local state = nil                 -- last "tune_history.state" published
+local pendingVersion = nil        -- firmware version whose advisor support is not resolved yet
+local versionPending = false
 
 local function publishState()
   local now
@@ -141,7 +155,7 @@ end
 local SETTINGS_COUNT = 3
 
 local function captureComplete()
-  return #capture.replies >= tuneAdvisor.AXIS_COUNT and #capture.settings >= SETTINGS_COUNT
+  return #capture.replies >= ensureTuneAdvisor().AXIS_COUNT and #capture.settings >= SETTINGS_COUNT
 end
 
 local function waitFor(seconds)
@@ -224,7 +238,7 @@ end
 local function sendClear()
   busy = true
   local target = clearMcu
-  bus.publish("msp.request", tuneAdvisor.buildClearMessage(function() onCleared(target) end, onError))
+  bus.publish("msp.request", ensureTuneAdvisor().buildClearMessage(function() onCleared(target) end, onError))
 end
 
 local onData
@@ -233,7 +247,7 @@ local onFlown
 
 local function requestAxis(axis)
   busy = true
-  bus.publish("msp.request", tuneAdvisor.buildReadMessage(axis, onData, onError))
+  bus.publish("msp.request", ensureTuneAdvisor().buildReadMessage(axis, onData, onError))
 end
 
 local function onFlownError(reason, refused)
@@ -248,7 +262,7 @@ end
 
 local function requestFlown()
   busy = true
-  bus.publish("msp.request", tuneAdvisor.buildFlownMessage(onFlown, onFlownError))
+  bus.publish("msp.request", ensureTuneAdvisor().buildFlownMessage(onFlown, onFlownError))
 end
 
 local function requestSetting(index)
@@ -275,7 +289,7 @@ local EXPO = {"rcExpo_1", "rcExpo_2", "rcExpo_3"}
 
 local function gainsOf(rc, pid, tuning)
   local g, n = {}, 0
-  for axis = 1, tuneAdvisor.AXIS_COUNT do
+  for axis = 1, ensureTuneAdvisor().AXIS_COUNT do
     n = n + 1; g[n] = tuning[GAIN_I[axis]] or 0
     n = n + 1; g[n] = tuning[GAIN_D[axis]] or 0
     n = n + 1; g[n] = tuning[GAIN_O[axis]] or 0
@@ -308,9 +322,9 @@ end
 -- the date and seconds the flight was saved with
 local function heldOf(replies, date, seconds, gains)
   local v, n = {}, 0
-  for axis = 1, tuneAdvisor.AXIS_COUNT do
+  for axis = 1, ensureTuneAdvisor().AXIS_COUNT do
     local a = replies[axis].a
-    for _, k in ipairs(tuneHistory.TUNE_KEYS) do n = n + 1; v[n] = a[k] end
+    for _, k in ipairs(ensureTuneHistory().TUNE_KEYS) do n = n + 1; v[n] = a[k] end
     for _, k in ipairs(GROWING) do n = n + 1; v[n] = a[k] or 0 end
     for i = 1, BAND_COUNT do
       n = n + 1; v[n] = a.spBands[i].count
@@ -334,9 +348,9 @@ local function containsHeld(h, replies, seconds, gains)
   if seconds <= h.seconds then return false, "seconds" end
   if not sameValues(h.g, gains) then return false, "gains" end
   local v, n = h.v, 0
-  for axis = 1, tuneAdvisor.AXIS_COUNT do
+  for axis = 1, ensureTuneAdvisor().AXIS_COUNT do
     local a = replies[axis].a
-    for _, k in ipairs(tuneHistory.TUNE_KEYS) do
+    for _, k in ipairs(ensureTuneHistory().TUNE_KEYS) do
       n = n + 1
       if a[k] ~= v[n] then return false, "tune" end
     end
@@ -422,12 +436,12 @@ local function finishCapture()
     local previous = nil
     local contains, why = containsHeld(held[mcuId], replies, seconds, gains)
     if contains then previous = held[mcuId] end
-    local ok, date, marked = tuneHistory.save(mcuId, capture.modelName, replies, previous)
+    local ok, date, marked = ensureTuneHistory().save(mcuId, capture.modelName, replies, previous)
     if not ok then
       -- Keep the replies for another write attempt, but do not retry forever:
       -- the FC still holds the flight until a successful save and clear.
       saveFailures = saveFailures + 1
-      print("[tune_history] cannot write " .. tuneHistory.path(mcuId))
+      print("[tune_history] cannot write " .. ensureTuneHistory().path(mcuId))
       if saveFailures >= MAX_SAVE_FAILURES then
         busy = false
         nextAt = math.huge
@@ -532,7 +546,7 @@ local function advance()
     end
     if captureComplete() then
       finishCapture()             -- a save that failed, tried again
-    elseif #capture.replies < tuneAdvisor.AXIS_COUNT then
+    elseif #capture.replies < ensureTuneAdvisor().AXIS_COUNT then
       requestAxis(#capture.replies + 1)
     elseif capture.flown == nil then
       requestFlown()
@@ -543,6 +557,18 @@ local function advance()
     -- the clear goes to the FC that holds the saved flight, and only there
     sendClear()
   end
+end
+
+-- Resolves advisor support for the version seen in the last session update.
+-- Kept separate from onSessionUpdate so wakeup() can retry if the lazy load
+-- raises before the version is committed.
+local function resolveSupport()
+  if not versionPending then return end
+  local version = pendingVersion
+  local support = ensureTuneAdvisor().supportFor(version)
+  link.fcVersion = version
+  link.support = support
+  versionPending = false
 end
 
 local function onSessionUpdate(snapshot)
@@ -579,9 +605,13 @@ local function onSessionUpdate(snapshot)
   link.apiVersionSupported = snapshot.apiVersionSupported
   link.craftName = snapshot.craftName
   if snapshot.fcVersion ~= link.fcVersion then
-    link.fcVersion = snapshot.fcVersion
-    link.support = tuneAdvisor.supportFor(link.fcVersion)
+    -- Resolve support before committing either field, keeping the version
+    -- until it does: if the lazy load raises, wakeup() retries rather than
+    -- capture staying blocked until another session update arrives.
+    pendingVersion = snapshot.fcVersion
+    versionPending = true
   end
+  resolveSupport()
 
   advance()
   publishState()
@@ -589,6 +619,7 @@ end
 
 -- tasks/background.lua's scheduler, every 0.5 s
 local function wakeup()
+  resolveSupport()
   advance()
   publishState()
 end

@@ -25,7 +25,7 @@ are described in the [README](../README.md).
 
 ## How page documentation is organized
 
-Every configuration page reachable from the system tool (`src/rfsuite/app/tool.lua`) is
+Every configuration page reachable from the system tool (`src/rfsuite/app/menu_data.lua`) is
 documented in a matching file under `docs/pages/`:
 - **Flight Tuning:** `docs/pages/flight_tuning/` (PIDs, Rates, Governor, Advanced tuning pages)
 - **Setup:** `docs/pages/setup/` (Hardware configuration, Mixer, Servos, Controls, Power, ESC & Motors, Governor)
