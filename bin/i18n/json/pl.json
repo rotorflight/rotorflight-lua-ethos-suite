@@ -2036,6 +2036,24 @@
           "needs_translation": false,
           "max_length": 20
         },
+        "toolbar_choice_battery_profile": {
+          "english": "Battery profile",
+          "translation": "Profil baterii",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_choice_battery_page": {
+          "english": "Battery settings",
+          "translation": "Ustawienia baterii",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_choice_main_menu": {
+          "english": "Main menu",
+          "translation": "Menu główne",
+          "needs_translation": false,
+          "max_length": 20
+        },
         "dashboard_theme": {
           "english": "Themes",
           "translation": "Motyw",

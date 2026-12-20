@@ -31,6 +31,7 @@ M.TARGETS = {
   },
   battery_profile = {
     title = "@i18n(app.modules.settings.toolbar_battery)@", icon = "widgets/dashboard/gfx/toolbar_battery.png", action = "battery_profile",
+    choice = "@i18n(app.modules.settings.toolbar_choice_battery_profile)@",
     isConnected = true, requiresBatteryProfiles = true, blockedWhileArmed = true,
   },
   info_panel = {
@@ -38,6 +39,7 @@ M.TARGETS = {
   },
   main_menu = {
     title = "@i18n(app.modules.settings.toolbar_setup)@", icon = "widgets/dashboard/gfx/toolbar_app.png", action = "launch_app",
+    choice = "@i18n(app.modules.settings.toolbar_choice_main_menu)@",
     requiresOpenPage = true,
   },
   pids = {
@@ -54,7 +56,7 @@ M.TARGETS = {
   },
   governor = {
     title = "@i18n(app.modules.governor.name)@", icon = "widgets/dashboard/gfx/toolbar_governor.png", action = "open_target",
-    target = { script = "app/pages/setup_governor_general.lua" }, blockedWhileArmed = true,
+    target = { menuId = "governor_menu" }, blockedWhileArmed = true,
   },
   modes = {
     title = "@i18n(app.modules.modes.name)@", icon = "widgets/dashboard/gfx/toolbar_modes.png", action = "open_target",
@@ -66,6 +68,7 @@ M.TARGETS = {
   },
   battery_page = {
     title = "@i18n(app.modules.power.battery_name)@", icon = "widgets/dashboard/gfx/toolbar_battery_page.png", action = "open_target",
+    choice = "@i18n(app.modules.settings.toolbar_choice_battery_page)@",
     target = { script = "app/pages/power_battery.lua" }, blockedWhileArmed = true,
   },
   blackbox_status = {

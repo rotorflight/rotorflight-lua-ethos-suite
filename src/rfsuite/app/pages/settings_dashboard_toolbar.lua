@@ -11,6 +11,7 @@ local header = requireModule("app/header.lua")
 local settingsStore = requireModule("lib/settings_store.lua")
 local settingsSave = requireModule("app/settings_save.lua")
 local leaveConfirm = requireModule("app/leave_confirm.lua")
+local closeKey = requireModule("app/close_key.lua")
 local toolbarTargets = requireModule("lib/toolbar_targets.lua")
 
 local PAGE_TITLE = "@i18n(app.modules.settings.name)@ / @i18n(app.modules.settings.dashboard)@ / @i18n(app.modules.settings.dashboard_toolbar)@"
@@ -25,7 +26,8 @@ local POSITION = {}
 local CHOICES = {}
 for i, id in ipairs(toolbarTargets.ORDER) do
   POSITION[id] = i
-  CHOICES[i] = { toolbarTargets.TARGETS[id].title, i }
+  local def = toolbarTargets.TARGETS[id]
+  CHOICES[i] = { def.choice or def.title, i }
 end
 
 local function open(opts)
@@ -108,6 +110,17 @@ local function open(opts)
     onBack = goBack,
     onSave = function() confirmSave(headerHandle and headerHandle.focusSave) end,
   })
+
+  -- Physical Back goes through goBack(), so unsaved edits get the Save/Discard/Stay dialog.
+  if opts.setEventHandler then
+    opts.setEventHandler(function(category, value)
+      if closeKey.shouldHandleClose(category, value) then
+        goBack()
+        return true
+      end
+      return false
+    end)
+  end
 
   settings.dashboard = settings.dashboard or {}
 

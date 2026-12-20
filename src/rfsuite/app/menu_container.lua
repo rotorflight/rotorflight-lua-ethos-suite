@@ -530,42 +530,82 @@ function menu_container.openRoot(nav, rootEntries, setEventHandler, setWakeupHan
   openScreen(nav, menus or {}, rootEntries, nil, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, taskGuard, armedState)
 end
 
+-- The entry the menus show for a target, and the screen that holds it, so a jump
+-- meets the same gates as a press on its tile. nil when no menu shows it.
+local function findTargetEntry(menus, rootEntries, matches)
+  local function scan(entries, screen, depth)
+    if depth > 8 then return nil end
+    for _, e in ipairs(entries or {}) do
+      if matches(e) then return e, screen end
+      if e.menuId and menus[e.menuId] then
+        local found, where = scan(menus[e.menuId].entries, e.menuId, depth + 1)
+        if found then return found, where end
+      end
+    end
+    return nil
+  end
+  return scan(rootEntries, nil, 0)
+end
+
 -- Opens a jump target from the dashboard toolbar instead of the root. The root
 -- goes on the navigation stack first, so Back from the target returns to the
 -- root as it would after a normal open. target is { menuId = ... } or
--- { script = ... }. A target the menus do not know opens the root, so a stale
--- slot never leaves the tool blank.
+-- { script = ... }. The target opens only if its tile would open now: the task
+-- and connection gates, the arming lock, and the guard of the screen it sits on.
+-- Otherwise the root opens, and a task that is not running gets its alert.
 function menu_container.openTarget(nav, menus, rootEntries, target, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, taskGuard, armedState)
   menus = menus or {}
   local function openBack(screen)
     openScreen(nav, menus, rootEntries, screen, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, taskGuard, armedState)
   end
-  if target and target.menuId and menus[target.menuId] then
-    nav.push(nil)
-    openBack(target.menuId)
+  local entry, where
+  if target and target.menuId then
+    entry, where = findTargetEntry(menus, rootEntries, function(e) return e.menuId == target.menuId end)
+  elseif target and target.script then
+    entry, where = findTargetEntry(menus, rootEntries, function(e) return e.script == target.script end)
+  end
+  if not entry then
+    openBack(nil)
     return
   end
-  if target and target.script then
-    nav.push(nil)
-    local function back()
-      local _, parent = nav.pop()
-      openBack(parent)
+  if not canOpenEntry(entry, taskGuard) then
+    if taskGuard and (not taskGuard.isRunning()) and taskGuard.requestAlert then
+      taskGuard.requestAlert()
     end
-    -- A page can open another one, the same way the menu does (see openScreen).
-    local function openPage(script)
-      loadPage(script).open({
-        onBack = back,
-        setEventHandler = setEventHandler,
-        setWakeupHandler = setWakeupHandler,
-        setPaintHandler = setPaintHandler,
-        setCleanupHandler = setCleanupHandler,
-        openScript = openPage,
-      })
-    end
-    openPage(target.script)
+    openBack(nil)
     return
   end
-  openBack(nil)
+  local screenGuard = where and menus[where] and menus[where].guard
+  if (entry.lockedWhileArmed == true and readArmed(armedState) == true) or not entryGuardAllows(entry, screenGuard) then
+    openBack(nil)
+    return
+  end
+  if entry.menuId then
+    nav.push(nil)
+    openBack(entry.menuId)
+    return
+  end
+  if not entry.script then
+    openBack(nil)
+    return
+  end
+  nav.push(nil)
+  local function back()
+    local _, parent = nav.pop()
+    openBack(parent)
+  end
+  -- A page can open another one, the same way the menu does (see openScreen).
+  local function openPage(script)
+    loadPage(script).open({
+      onBack = back,
+      setEventHandler = setEventHandler,
+      setWakeupHandler = setWakeupHandler,
+      setPaintHandler = setPaintHandler,
+      setCleanupHandler = setCleanupHandler,
+      openScript = openPage,
+    })
+  end
+  openPage(entry.script)
 end
 
 return menu_container

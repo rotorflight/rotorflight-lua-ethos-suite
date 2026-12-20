@@ -8594,6 +8594,24 @@
           "needs_translation": false,
           "translation": "Batterie"
         },
+        "toolbar_choice_battery_page": {
+          "english": "Battery settings",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Réglages batterie"
+        },
+        "toolbar_choice_battery_profile": {
+          "english": "Battery profile",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Profil batterie"
+        },
+        "toolbar_choice_main_menu": {
+          "english": "Main menu",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Menu principal"
+        },
         "toolbar_erase": {
           "english": "Erase",
           "max_length": 20,

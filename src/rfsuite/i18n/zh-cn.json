@@ -8594,6 +8594,24 @@
           "needs_translation": false,
           "translation": "电池"
         },
+        "toolbar_choice_battery_page": {
+          "english": "Battery settings",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "电池设置"
+        },
+        "toolbar_choice_battery_profile": {
+          "english": "Battery profile",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "电池配置"
+        },
+        "toolbar_choice_main_menu": {
+          "english": "Main menu",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "主菜单"
+        },
         "toolbar_erase": {
           "english": "Erase",
           "max_length": 20,

@@ -34,7 +34,13 @@ Each position can hold any of these:
   **Modes**, **Adjustments**, **Battery**, **Blackbox status**.
 
 A page opens on top of the main menu, so Back returns to the main menu, as it
-does after opening a page from the menu. Pages that change the flight controller
+does after opening a page from the menu.
+
+A page tile obeys the same rules as its entry in the menu: a page that needs a
+connected flight controller stays closed until the controller answers, and a page
+locked while armed stays closed while the model is armed. When a tile may not
+open its page, the main menu opens instead, with the usual alert if the Rotorflight
+background task is not running. Pages that change the flight controller
 are greyed out while the model is armed, as they are in the menu.
 
 ## Notes

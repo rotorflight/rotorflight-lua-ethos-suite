@@ -2036,6 +2036,24 @@
           "needs_translation": false,
           "max_length": 20
         },
+        "toolbar_choice_battery_profile": {
+          "english": "Battery profile",
+          "translation": "פרופיל סוללה",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_choice_battery_page": {
+          "english": "Battery settings",
+          "translation": "הגדרות סוללה",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_choice_main_menu": {
+          "english": "Main menu",
+          "translation": "תפריט ראשי",
+          "needs_translation": false,
+          "max_length": 20
+        },
         "dashboard_theme": {
           "english": "Themes",
           "max_length": 6,

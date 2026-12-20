@@ -158,6 +158,8 @@ local function toolbarItems(widget)
   if widget then
     widget.toolbarItemsCache = items
     widget.toolbarItemsSource = settings
+    -- The label cache is keyed by the old item tables; drop it with them.
+    widget.toolbarLabelCache = nil
   end
   return items
 end
