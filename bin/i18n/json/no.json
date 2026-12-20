@@ -2185,7 +2185,7 @@
         },
         "dashboard_theme_not_installed_fmt": {
           "english": "%s (not installed)",
-          "translation": "%s (ikke installert)",
+          "translation": "%s (mangler)",
           "needs_translation": false,
           "max_length": 24,
           "reverse_text": false

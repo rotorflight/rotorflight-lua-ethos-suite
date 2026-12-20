@@ -325,10 +325,16 @@ def _sanitize_for_insertion(s: str) -> str:
     s = s.replace('"', r'\"')
     return s
 
+def _reverse_keeping_format_tokens(line: str) -> str:
+    # A printf token stays intact: reversed, "%s" becomes "s%", which string.format rejects.
+    # The text between tokens is reversed, and the pieces keep their mirrored order.
+    parts = _re.split(r"(%[sdf])", line)
+    return "".join(part if _re.fullmatch(r"%[sdf]", part) else part[::-1] for part in reversed(parts))
+
 def _reverse_text_for_hebrew_display(s: str) -> str:
     # Reverse each logical line to compensate for environments that render RTL text backwards.
     normalized = s.replace("\r\n", "\n").replace("\r", "\n")
-    return "\n".join(line[::-1] for line in normalized.split("\n"))
+    return "\n".join(_reverse_keeping_format_tokens(line) for line in normalized.split("\n"))
 
 def _contains_hebrew_chars(s: str) -> bool:
     return _re.search(r'[\u0590-\u05FF]', s) is not None
