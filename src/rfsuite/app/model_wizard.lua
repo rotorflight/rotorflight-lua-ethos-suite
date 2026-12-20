@@ -153,8 +153,12 @@ function wizard.buildSwitches()
           if row.optional then assign(row.key, 0) end
           return
         end
+        -- Only a switch of the radio counts; an analog or other source is ignored.
+        local okc, category = pcall(function() return src:category() end)
         local okm, member = pcall(function() return src:member() end)
-        if okm and member then assign(row.key, member + 1) end
+        if okc and okm and category == CATEGORY_SWITCH and member and member >= 0 and member < #switchNames then
+          assign(row.key, member + 1)
+        end
       end)
     if created and field.enable then field:enable(false) end
   end

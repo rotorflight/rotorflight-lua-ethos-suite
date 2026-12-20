@@ -26,7 +26,7 @@ local function radio(switchCount)
       getVersion = function() return {lcdWidth = 480} end,
       getSource = function(spec)
         if spec.member < switchCount then
-          return {name = function() return "S" .. string.char(65 + spec.member) end, member = function() return spec.member end}
+          return {name = function() return "S" .. string.char(65 + spec.member) end, member = function() return spec.member end, category = function() return spec.category end}
         end
       end,
       registerWizard = function(_, _, pages) r.pages = pages end,
@@ -77,7 +77,7 @@ local function radio(switchCount)
   function r.set(key, value)
     local field = r.fields[key]
     if field.source then
-      field.set(value == 0 and nil or {member = function() return value - 1 end})
+      if value == 0 then field.set(nil) else field.set({category = function() return "switch" end, member = function() return value - 1 end}) end
     else
       field.set(value)
     end
@@ -105,6 +105,8 @@ local function defaults()
   r.open(); r.pick()
   check("no mix before the pilot has chosen", #r.mixes == 0)
   check("one alert", #r.dialogs == 1)
+  r.fields.arm.set({category = function() return "analog" end, member = function() return 0 end})
+  check("a non-switch source is refused", r.get("arm") == 6)
   r.next()
   check("default channels: " .. names(r), names(r) == ESSENTIAL .. " BLACKBOX BACKUP BANK TRIMS")
   check("sticks", r.mixes[1].input.member == 3 and r.mixes[2].input.member == 1
@@ -242,6 +244,8 @@ if arg and arg[1] == "--self-test" then
     "if partner and selected[partner] == value then selected[partner] = number end", "")
   broken("required function without a switch makes mixes", "app/model_wizard.lua",
     "if not row.optional and selected[row.key] == 0 then return end", "")
+  broken("a non-switch source is accepted", "app/model_wizard.lua",
+    "if okc and okm and category == CATEGORY_SWITCH and member and member >= 0 and member < #switchNames then", "if okm and member then")
   broken("two sticks swapped", "app/model_wizard.lua", "ANALOG_STICK_THROTTLE", "ANALOG_STICK_ELEVATOR")
 end
 
