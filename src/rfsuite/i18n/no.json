@@ -8015,6 +8015,12 @@
           "reverse_text": false,
           "translation": "Bruk samme tema"
         },
+        "dashboard_toolbar": {
+          "english": "Toolbar",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Verktøylinje"
+        },
         "debug_logs": {
           "english": "Debug logs",
           "max_length": 10,
@@ -8385,6 +8391,42 @@
           "needs_translation": false,
           "reverse_text": false,
           "translation": "Alternativer for forhåndsutløservarsling"
+        },
+        "toolbar_battery": {
+          "english": "Battery",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Batteri"
+        },
+        "toolbar_erase": {
+          "english": "Erase",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Slett"
+        },
+        "toolbar_info": {
+          "english": "Info",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Info"
+        },
+        "toolbar_position": {
+          "english": "Position",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Posisjon"
+        },
+        "toolbar_reset": {
+          "english": "Reset",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Reset"
+        },
+        "toolbar_setup": {
+          "english": "Setup",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Oppsett"
         },
         "tune_saved": {
           "english": "Tune data saved",

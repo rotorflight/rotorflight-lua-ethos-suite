@@ -14,17 +14,17 @@ local function check(name, ok, detail)
   print(string.format("  %s  %s%s", ok and "ok" or "FAIL", name, (not ok and detail) and (" -- " .. tostring(detail)) or ""))
 end
 
-local function names(items)
+local function ids(items)
   local out = {}
-  for i, item in ipairs(items) do out[i] = item.name end
+  for i, item in ipairs(items) do out[i] = item.id end
   return table.concat(out, ", ")
 end
 
 -- 1. The default layout is the five tiles the toolbar has always shown.
 local defaults = targets.resolve(nil)
 check("five slots without settings", #defaults == 5, #defaults)
-check("default layout is Reset, Erase, Battery, Info, Setup",
-  names(defaults) == "Reset, Erase, Battery, Info, Setup", names(defaults))
+check("default layout is reset, erase, battery, info, main menu",
+  ids(defaults) == "reset_flight, erase_blackbox, battery_profile, info_panel, main_menu", ids(defaults))
 check("the Setup tile opens the whole tool", defaults[5].action == "launch_app")
 
 -- 2. Every slot holds a valid target; a bad value falls back to the default for that slot.

@@ -1994,6 +1994,48 @@
           "max_length": 9,
           "reverse_text": false
         },
+        "dashboard_toolbar": {
+          "english": "Toolbar",
+          "translation": "Barra",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_position": {
+          "english": "Position",
+          "translation": "Posizione",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_reset": {
+          "english": "Reset",
+          "translation": "Reset",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_erase": {
+          "english": "Erase",
+          "translation": "Cancella",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_battery": {
+          "english": "Battery",
+          "translation": "Batteria",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_info": {
+          "english": "Info",
+          "translation": "Info",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_setup": {
+          "english": "Setup",
+          "translation": "Impostaz.",
+          "needs_translation": false,
+          "max_length": 20
+        },
         "dashboard_theme": {
           "english": "Themes",
           "translation": "Tema",

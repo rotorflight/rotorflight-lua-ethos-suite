@@ -8015,6 +8015,12 @@
           "reverse_text": false,
           "translation": "Usa el mismo tema"
         },
+        "dashboard_toolbar": {
+          "english": "Toolbar",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Barra"
+        },
         "debug_logs": {
           "english": "Debug logs",
           "max_length": 10,
@@ -8385,6 +8391,42 @@
           "needs_translation": false,
           "reverse_text": false,
           "translation": "Opciones de Alerta Pre-timer"
+        },
+        "toolbar_battery": {
+          "english": "Battery",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Batería"
+        },
+        "toolbar_erase": {
+          "english": "Erase",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Borrar"
+        },
+        "toolbar_info": {
+          "english": "Info",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Info"
+        },
+        "toolbar_position": {
+          "english": "Position",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Posición"
+        },
+        "toolbar_reset": {
+          "english": "Reset",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Reset"
+        },
+        "toolbar_setup": {
+          "english": "Setup",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Ajustes"
         },
         "tune_saved": {
           "english": "Tune data saved",

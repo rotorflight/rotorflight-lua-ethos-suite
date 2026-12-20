@@ -1994,6 +1994,48 @@
           "translation": "לוח מחוונים",
           "reverse_text": true
         },
+        "dashboard_toolbar": {
+          "english": "Toolbar",
+          "translation": "סרגל",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_position": {
+          "english": "Position",
+          "translation": "מיקום",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_reset": {
+          "english": "Reset",
+          "translation": "איפוס",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_erase": {
+          "english": "Erase",
+          "translation": "מחיקה",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_battery": {
+          "english": "Battery",
+          "translation": "סוללה",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_info": {
+          "english": "Info",
+          "translation": "מידע",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_setup": {
+          "english": "Setup",
+          "translation": "הגדרות",
+          "needs_translation": false,
+          "max_length": 20
+        },
         "dashboard_theme": {
           "english": "Themes",
           "max_length": 6,

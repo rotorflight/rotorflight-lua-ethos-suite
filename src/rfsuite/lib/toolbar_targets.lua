@@ -23,21 +23,21 @@ M.SLOT_COUNT = 5
 
 M.TARGETS = {
   reset_flight = {
-    title = "Reset", icon = "widgets/dashboard/gfx/toolbar_reset.png", action = "reset_flight",
+    title = "@i18n(app.modules.settings.toolbar_reset)@", icon = "widgets/dashboard/gfx/toolbar_reset.png", action = "reset_flight",
   },
   erase_blackbox = {
-    title = "Erase", icon = "widgets/dashboard/gfx/toolbar_erase.png", action = "erase_blackbox",
+    title = "@i18n(app.modules.settings.toolbar_erase)@", icon = "widgets/dashboard/gfx/toolbar_erase.png", action = "erase_blackbox",
     isConnected = true, blockedWhileArmed = true,
   },
   battery_profile = {
-    title = "Battery", icon = "widgets/dashboard/gfx/toolbar_battery.png", action = "battery_profile",
+    title = "@i18n(app.modules.settings.toolbar_battery)@", icon = "widgets/dashboard/gfx/toolbar_battery.png", action = "battery_profile",
     isConnected = true, requiresBatteryProfiles = true, blockedWhileArmed = true,
   },
   info_panel = {
-    title = "Info", icon = "widgets/dashboard/gfx/toolbar_info.png", action = "info_panel",
+    title = "@i18n(app.modules.settings.toolbar_info)@", icon = "widgets/dashboard/gfx/toolbar_info.png", action = "info_panel",
   },
   main_menu = {
-    title = "Setup", icon = "widgets/dashboard/gfx/toolbar_app.png", action = "launch_app",
+    title = "@i18n(app.modules.settings.toolbar_setup)@", icon = "widgets/dashboard/gfx/toolbar_app.png", action = "launch_app",
     requiresOpenPage = true,
   },
   pids = {
@@ -53,7 +53,7 @@ M.TARGETS = {
     target = { script = "app/pages/tune_advisor.lua" }, blockedWhileArmed = true,
   },
   governor = {
-    title = "@i18n(app.modules.governor.menu_general)@", icon = "app/gfx/setup_governor_general.png", action = "open_target",
+    title = "@i18n(app.modules.governor.name)@", icon = "app/gfx/setup_governor_general.png", action = "open_target",
     target = { script = "app/pages/setup_governor_general.lua" }, blockedWhileArmed = true,
   },
   modes = {

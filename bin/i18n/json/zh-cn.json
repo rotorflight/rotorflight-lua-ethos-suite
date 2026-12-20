@@ -1994,6 +1994,48 @@
           "reverse_text": false,
           "max_length": 9
         },
+        "dashboard_toolbar": {
+          "english": "Toolbar",
+          "translation": "工具栏",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_position": {
+          "english": "Position",
+          "translation": "位置",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_reset": {
+          "english": "Reset",
+          "translation": "复位",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_erase": {
+          "english": "Erase",
+          "translation": "擦除",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_battery": {
+          "english": "Battery",
+          "translation": "电池",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_info": {
+          "english": "Info",
+          "translation": "信息",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_setup": {
+          "english": "Setup",
+          "translation": "设置",
+          "needs_translation": false,
+          "max_length": 20
+        },
         "dashboard_theme": {
           "english": "Themes",
           "translation": "主题",

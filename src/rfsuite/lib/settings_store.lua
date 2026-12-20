@@ -128,6 +128,13 @@ local DEFAULTS = {
     theme_preflight = "system/default",
     theme_inflight = "system/default",
     theme_postflight = "system/default",
+    -- Toolbar slots (lib/toolbar_targets.lua). Listed here so the save keeps them:
+    -- withDefaults() drops keys that have no default. Same ids as DEFAULT_SLOTS there.
+    toolbar_slot_1 = "reset_flight",
+    toolbar_slot_2 = "erase_blackbox",
+    toolbar_slot_3 = "battery_profile",
+    toolbar_slot_4 = "info_panel",
+    toolbar_slot_5 = "main_menu",
   },
   activelook = activelookConfig.DEFAULTS,
 }
