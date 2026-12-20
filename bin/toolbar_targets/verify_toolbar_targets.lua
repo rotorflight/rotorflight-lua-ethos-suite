@@ -38,6 +38,8 @@ check("a missing slot keeps its default", bad[4].id == "info_panel", bad[4].id)
 local pids = targets.resolve({ toolbar_slot_1 = "pids" })[1]
 check("a page target opens its script", pids.action == "open_target" and pids.target.script == "app/pages/pids.lua")
 check("a page target is blocked while armed", pids.blockedWhileArmed == true)
+check("a page target shows its label only", pids.labelOnly == true)
+check("an action keeps its icon", targets.resolve(nil)[1].labelOnly == false)
 
 -- 4. Every target in the order list exists, and every target is in the order list.
 local inOrder = {}

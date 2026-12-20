@@ -41,5 +41,7 @@ are greyed out while the model is armed, as they are in the menu.
 
 - The choice is saved with **Save**, and takes effect the next time the toolbar
   opens. A position with no valid choice shows its default.
+- A tile for a page shows its name only, centred in the tile. The suite's page icons
+  are larger than the toolbar's icon slot, so they are not drawn there.
 - The page's titles follow the language of the radio. Touch targets are the same
   as before: each tile is one slot of the row.

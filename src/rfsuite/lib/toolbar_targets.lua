@@ -111,6 +111,8 @@ function M.resolve(settings)
     item.requiresBatteryProfiles = def.requiresBatteryProfiles
     -- A jump needs the system tool to open, the same as the Setup tile.
     item.requiresOpenPage = def.requiresOpenPage or def.action == "open_target"
+    -- A page tile shows its label only: the suite's page icons are 70 px, the toolbar slot 55 px.
+    item.labelOnly = def.action == "open_target"
     items[i] = item
   end
   return items
