@@ -2015,11 +2015,60 @@ local function voltageChecks()
     rig.countLow() == 1, "lowvoltage.wav played " .. rig.countLow() .. "x")
 end
 
+local function mcuAndEscLoadLimitChecks()
+  local function countOf(rig, name)
+    local n = 0
+    for _, path in ipairs(rig.played) do
+      if path:find(name, 1, true) then n = n + 1 end
+    end
+    return n
+  end
+
+  -- A critical MCU line below the warning line is no level: the warning is spoken, nothing vibrates.
+  do
+    local haptics = 0
+    local rig = newVoltageRig({mcu_temperature = true, mcu_threshold = 80, mcu_critical = 60, mcu_repeats = 0})
+    _G.system.playHaptic = function() haptics = haptics + 1 end
+    rig.setClock(0); rig.publish({connected = true, tempMcu = 85})  -- the first reading after a connect only seeds the state
+    rig.setClock(1); rig.publish({connected = true, tempMcu = 85})
+    check("MCU warning is spoken when the critical line is below it", countOf(rig, "mcu.wav") == 1,
+      countOf(rig, "mcu.wav") .. " announcements")
+    check("a critical MCU line below the warning line does not vibrate", haptics == 0, haptics .. " vibrations")
+  end
+
+  -- With the critical line above the warning line, the warning alone does not vibrate; the critical does.
+  do
+    local haptics = 0
+    local rig = newVoltageRig({mcu_temperature = true, mcu_threshold = 80, mcu_critical = 90, mcu_repeats = 0})
+    _G.system.playHaptic = function() haptics = haptics + 1 end
+    rig.setClock(0); rig.publish({connected = true, tempMcu = 85})  -- seeds the state
+    rig.setClock(1); rig.publish({connected = true, tempMcu = 85})
+    check("an MCU warning below critical does not vibrate", countOf(rig, "mcu.wav") == 1 and haptics == 0,
+      countOf(rig, "mcu.wav") .. " announcements, " .. haptics .. " vibrations")
+    rig.setClock(20); rig.publish({connected = true, tempMcu = 100})
+    check("an MCU reading at critical vibrates", haptics == 1, haptics .. " vibrations")
+  end
+
+  -- ESC load: a critical line below the warning line is no level, so 90 % speaks the warning and does not vibrate.
+  do
+    local haptics = 0
+    local rig = newVoltageRig({esc_load = true, esc_load_warn = 80, esc_load_critical = 60, esc_load_hold = 5})
+    _G.system.playHaptic = function() haptics = haptics + 1 end
+    rig.setClock(0); rig.publish({connected = true, isArmed = true, current = 90, escCurrentLimit = 100})  -- seeds the state
+    rig.setClock(1); rig.publish({connected = true, isArmed = true, current = 90, escCurrentLimit = 100})
+    rig.setClock(7); rig.publish({connected = true, isArmed = true, current = 90, escCurrentLimit = 100})
+    check("ESC load warning is spoken when the critical line is below it", countOf(rig, "esc_load.wav") == 1,
+      countOf(rig, "esc_load.wav") .. " announcements")
+    check("ESC load with a critical line below the warning does not vibrate", haptics == 0, haptics .. " vibrations")
+  end
+end
+
 out("")
 out("case 8: the low-voltage hold filter and spoken callout")
 voltageChecks()
 voltageResetChecks()
 rescueChecks()
+mcuAndEscLoadLimitChecks()
 
 
 _G.system, os.clock = savedSystem, savedOsClock

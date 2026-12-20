@@ -28,8 +28,8 @@ The switches can be changed at any time. The announcements need an active flight
   not spoken.
 - There is no repeat and no vibration. Each edge is spoken once.
 - The reading is the rescue state of the flight controller's System Status word. A flight controller
-  that sends no System Status word is read from the *Rescue* sensor instead, which is on by default
-  in the telemetry selection.
+  that sends no System Status word is read from the *Rescue* sensor instead. That sensor is not in the
+  *Default* telemetry set, so it has to be added by hand; the default set carries the System Status word.
 - A rescue that is already under way when the radio connects, or when the switches are turned on, is
   not announced as if it had just begun. Only the next change is spoken.
 - Changes are saved to the radio's settings store, not to the flight controller.

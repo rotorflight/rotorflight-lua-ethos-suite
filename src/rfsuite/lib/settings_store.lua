@@ -116,6 +116,8 @@ local DEFAULTS = {
     bec_voltage = false,
     becalertvalue = 6.5,
     rx_voltage = false,
+    -- The value the RX alert used before the move (7.4). lib/model_preferences.lua migrateAlerts
+    -- keeps it for a model that had the alert on; the per-model default is 7.5 (EdgeTX).
     rxalertvalue = 7.4,
     -- Millivolts per cell above the warning line that the pack must come back to before the low
     -- voltage alert counts as cleared (issue #2880, EdgeTX voltage_reset). 100 is 0.1 V per cell.

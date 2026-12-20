@@ -1107,6 +1107,7 @@ local function setConnected(value, mspQueue, protocol)
     session.escStatusWord = nil
     session.escSignature = nil
     session.tempMcu = nil
+    session.voltage = nil
     session.becVoltage = nil
     session.rescueSensor = nil
     session.telemetryCellCount = nil
@@ -1193,7 +1194,10 @@ end
 
 local function updateVoltage(protocol)
   if not telemetrySensors then return end
-  local value = telemetrySensors.getValue(protocol, "voltage")
+  -- Read only while the link is up: a sensor can still answer with the last pack's reading after
+  -- the link drops, and the next connection must not judge that pack (audio_events announcePackNotFull).
+  local value = nil
+  if session.connected then value = telemetrySensors.getValue(protocol, "voltage") end
   if value ~= session.voltage then
     session.voltage = value
     publish()

@@ -954,11 +954,15 @@ local function announceMcuTemp(now)
 
   if lastAlertAt.mcu_temperature and (now - lastAlertAt.mcu_temperature) < 10 then return end
   if not mayAnnounce("mcu_temperature") then return end
+  -- Same speech gate as the other announcements: it waits for a running one to finish.
+  if not canSpeak(now) then return end
   lastAlertAt.mcu_temperature = now
   countAnnouncement("mcu_temperature")
+  markSpoken(now, SPEAK_WAV_SECONDS)
   playStatus("mcu.wav")
+  -- A critical line below the warning line is no critical level: it does not vibrate.
   local critical = tonumber(events.mcu_critical) or 95
-  if avgTemp >= critical then haptic() end
+  if critical >= warn and avgTemp >= critical then haptic() end
 end
 
 -- The ESC load (#2880): the current as a share of the model's speed controller limit
@@ -987,6 +991,8 @@ local function announceEscLoad(now)
   local load = current / limit * 100
   local warn = tonumber(events.esc_load_warn) or 80
   local critical = tonumber(events.esc_load_critical) or 100
+  -- A critical line below the warning line is no level: the load stays at the warning level.
+  if critical < warn then critical = math.huge end
 
   local target
   if load >= critical then
@@ -1045,6 +1051,7 @@ local function announceBecRxVoltage(now)
   end
 
   if alerts.rxAlert then
+    -- Fallback only: a model always has its value (lib/model_preferences.lua, default 7.5, as EdgeTX).
     local threshold = tonumber(alerts.rxalertvalue) or 7.5
     if avgVoltage < threshold then
       if (not lastAlertAt.rx_voltage or (now - lastAlertAt.rx_voltage) >= 10) and mayAnnounce("rx_voltage") then
