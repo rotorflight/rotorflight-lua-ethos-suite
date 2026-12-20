@@ -144,6 +144,7 @@ are documented one file per step, in the order the wizard runs them.
 | General | [settings/general.md](settings/general.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |
 | Themes | [settings/dashboard/theme.md](settings/dashboard/theme.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |
 | Settings | [settings/dashboard/settings.md](settings/dashboard/settings.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |
+| Toolbar | [settings/dashboard/toolbar.md](settings/dashboard/toolbar.md) | Always available offline without an active flight controller connection. | written |
 | Settings | [settings/activelook/settings.md](settings/activelook/settings.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |
 | Preflight | [settings/activelook/preflight.md](settings/activelook/preflight.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |
 | Inflight | [settings/activelook/inflight.md](settings/activelook/inflight.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |

@@ -1994,6 +1994,66 @@
           "max_length": 9,
           "reverse_text": false
         },
+        "dashboard_toolbar": {
+          "english": "Toolbar",
+          "translation": "Panel",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_position": {
+          "english": "Position",
+          "translation": "Pozice",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_reset": {
+          "english": "Reset",
+          "translation": "Reset",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_erase": {
+          "english": "Erase",
+          "translation": "Smazat",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_battery": {
+          "english": "Battery",
+          "translation": "Baterie",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_info": {
+          "english": "Info",
+          "translation": "Info",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_setup": {
+          "english": "Setup",
+          "translation": "Nastavení",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_choice_battery_profile": {
+          "english": "Battery profile",
+          "translation": "Profil baterie",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_choice_battery_page": {
+          "english": "Battery settings",
+          "translation": "Nastavení baterie",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_choice_main_menu": {
+          "english": "Main menu",
+          "translation": "Hlavní menu",
+          "needs_translation": false,
+          "max_length": 20
+        },
         "dashboard_theme": {
           "english": "Themes",
           "translation": "Tema",

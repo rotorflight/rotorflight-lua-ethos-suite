@@ -8029,6 +8029,12 @@
           "reverse_text": true,
           "translation": "השתמש באותו נושא"
         },
+        "dashboard_toolbar": {
+          "english": "Toolbar",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "סרגל"
+        },
         "debug_logs": {
           "english": "Debug logs",
           "max_length": 10,
@@ -8581,6 +8587,60 @@
           "needs_translation": false,
           "reverse_text": true,
           "translation": "אפשרויות התראה לפני טיימר"
+        },
+        "toolbar_battery": {
+          "english": "Battery",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "סוללה"
+        },
+        "toolbar_choice_battery_page": {
+          "english": "Battery settings",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "הגדרות סוללה"
+        },
+        "toolbar_choice_battery_profile": {
+          "english": "Battery profile",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "פרופיל סוללה"
+        },
+        "toolbar_choice_main_menu": {
+          "english": "Main menu",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "תפריט ראשי"
+        },
+        "toolbar_erase": {
+          "english": "Erase",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "מחיקה"
+        },
+        "toolbar_info": {
+          "english": "Info",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "מידע"
+        },
+        "toolbar_position": {
+          "english": "Position",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "מיקום"
+        },
+        "toolbar_reset": {
+          "english": "Reset",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "איפוס"
+        },
+        "toolbar_setup": {
+          "english": "Setup",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "הגדרות"
         },
         "tune_saved": {
           "english": "Tune data saved",

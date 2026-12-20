@@ -197,6 +197,8 @@ local function stubModule(path)
     end
     return realMenuData
   end
+  -- A plain open of the tool has no jump target waiting: the root is what create() opens.
+  if path == "lib/tool_target.lua" then return {take = function() return nil end} end
   if not moduleStubs[path] then
     moduleStubs[path] = setmetatable({}, stubIndex)
   end

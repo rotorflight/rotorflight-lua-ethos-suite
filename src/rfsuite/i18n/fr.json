@@ -8029,6 +8029,12 @@
           "reverse_text": false,
           "translation": "Utiliser le même thème"
         },
+        "dashboard_toolbar": {
+          "english": "Toolbar",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Barre d'outils"
+        },
         "debug_logs": {
           "english": "Debug logs",
           "max_length": 10,
@@ -8581,6 +8587,60 @@
           "needs_translation": false,
           "reverse_text": false,
           "translation": "Options d'alerte avant minuteur"
+        },
+        "toolbar_battery": {
+          "english": "Battery",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Batterie"
+        },
+        "toolbar_choice_battery_page": {
+          "english": "Battery settings",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Réglages batterie"
+        },
+        "toolbar_choice_battery_profile": {
+          "english": "Battery profile",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Profil batterie"
+        },
+        "toolbar_choice_main_menu": {
+          "english": "Main menu",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Menu principal"
+        },
+        "toolbar_erase": {
+          "english": "Erase",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Effacer"
+        },
+        "toolbar_info": {
+          "english": "Info",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Info"
+        },
+        "toolbar_position": {
+          "english": "Position",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Position"
+        },
+        "toolbar_reset": {
+          "english": "Reset",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Reset"
+        },
+        "toolbar_setup": {
+          "english": "Setup",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Réglages"
         },
         "tune_saved": {
           "english": "Tune data saved",
