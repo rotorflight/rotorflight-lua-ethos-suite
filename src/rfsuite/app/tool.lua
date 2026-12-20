@@ -97,13 +97,19 @@ local ROOT_ENTRIES = nil
 local MENUS = nil
 local menuData = nil
 
+local function syncDeveloperMode()
+  if menuData then
+    menuData.developerModeEnabled = developerModeEnabled
+  end
+end
+
 local function ensureMenus()
   if not MENUS then
     menuData = requireModule("app/menu_data.lua")
     ROOT_ENTRIES = menuData.ROOT_ENTRIES
     MENUS = menuData.MENUS
   end
-  menuData.developerModeEnabled = developerModeEnabled
+  syncDeveloperMode()
 end
 
 -- The navigation stack itself. Created alongside the first tool open, because
@@ -264,9 +270,7 @@ end)
 local function updateDeveloperMode(settings)
   settings = settings or settingsStore.load()
   developerModeEnabled = settingsStore.developerModeEnabled(settings)
-  if menuData then
-    menuData.developerModeEnabled = developerModeEnabled
-  end
+  syncDeveloperMode()
   return settings
 end
 
@@ -371,6 +375,12 @@ local function close(state)
   setWakeupHandler(nil)
   setPaintHandler(nil)
   bus.publish("app.state", {running = false})
+  -- The menu tables and their tile icon masks belong to this open tool; the
+  -- next create() reloads them from app/menu_data.lua.
+  ROOT_ENTRIES = nil
+  MENUS = nil
+  menuData = nil
+  package.loaded["rfsuite.app.menu_data"] = nil
   for _, key in ipairs(APP_SESSION_PACKAGE_KEYS) do
     package.loaded[key] = nil
   end

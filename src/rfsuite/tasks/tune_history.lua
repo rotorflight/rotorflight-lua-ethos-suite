@@ -591,8 +591,12 @@ local function onSessionUpdate(snapshot)
   link.apiVersionSupported = snapshot.apiVersionSupported
   link.craftName = snapshot.craftName
   if snapshot.fcVersion ~= link.fcVersion then
+    -- Resolve support before committing either field: if the lazy load raises,
+    -- the next snapshot with the same version retries rather than leaving
+    -- support nil and capture blocked until the firmware version changes.
+    local support = ensureTuneAdvisor().supportFor(snapshot.fcVersion)
     link.fcVersion = snapshot.fcVersion
-    link.support = ensureTuneAdvisor().supportFor(link.fcVersion)
+    link.support = support
   end
 
   advance()

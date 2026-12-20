@@ -1,10 +1,5 @@
 -- Per-flight-controller model preferences stored on the radio.
 
-
-if package.loaded["rfsuite.lib.model_preferences"] then
-  return package.loaded["rfsuite.lib.model_preferences"]
-end
-
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 local ini = requireModule("lib/ini.lua")
 local tableClone = requireModule("lib/table_clone.lua")
@@ -271,5 +266,4 @@ function model_preferences.setEscCurrentLimit(prefs, amps, origin)
   return prefs
 end
 
-package.loaded["rfsuite.lib.model_preferences"] = model_preferences
 return model_preferences

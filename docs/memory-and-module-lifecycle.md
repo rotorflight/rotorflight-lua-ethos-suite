@@ -81,10 +81,7 @@ return my_module
 
 Living examples: `lib/msp_pid_tuning.lua`, `lib/msp_reboot.lua`,
 `lib/mspcodec.lua`, `lib/settings_store.lua`, `app/page_runtime.lua`,
-`app/field_layout.lua`, `lib/msp_eeprom.lua`, `lib/model_preferences.lua`
-and `lib/smartfuel_reserve.lua`. The last three were previously listed as
-known gaps (loaded repeatedly from many page-open call sites without a guard,
-with `model_preferences.lua` owning a real module-level `DEFAULTS` table).
+`app/field_layout.lua`.
 
 ## 4. The subscription-leak trap
 
@@ -409,7 +406,8 @@ The same deferral pattern now covers a few more boot-only consumers:
 - `app/menu_data.lua` holds `ROOT_ENTRIES` and `MENUS`, loaded on the first
   `create()` instead of at module scope in `app/tool.lua`. That keeps every
   menu entry table and its `lcd.loadMask()` tile icons (~38 kB on the simulator)
-  off a session that never opens the tool; `tool.lua` still owns the guards.
+  off a session that never opens the tool. `tool.lua` still owns the guards,
+  and releases the tables and their package cache entry again in `close()`.
 - `tasks/session.lua` and `widgets/dashboard.lua` load connect- and
   feature-only codecs (`msp_handshake`, `msp_battery`, `msp_flight_stats`,
   `msp_eeprom`, the dataflash codecs, SmartFuel, etc.) through `ensureX()`

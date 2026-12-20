@@ -18,19 +18,34 @@ local dashboardThemes = requireModule("lib/dashboard_themes.lua")
 -- visit to this grid (or Back out of it) from pulling the dashboard context
 -- onto the heap for the rest of the session. This module is loadfile()'d on
 -- every visit, so whether the context was already loaded is captured here.
-local CONTEXT_KEYS = {"rfsuite.widgets.dashboard.context", "rfsuite.dashboard.context"}
+local CONTEXT_PATH = "widgets/dashboard/context.lua"
+-- requireModule() caches under its derived key; context.lua also self-registers
+-- under rfsuite.dashboard.context. Both names point at the one table and both
+-- have to be dropped when this page releases it.
+local CONTEXT_KEYS = {
+  "rfsuite." .. CONTEXT_PATH:gsub("%.lua$", ""):gsub("/", "."),
+  "rfsuite.dashboard.context",
+}
 local contextWasLoaded = package.loaded[CONTEXT_KEYS[1]] ~= nil or package.loaded[CONTEXT_KEYS[2]] ~= nil
 local loadedContextHere = false
+-- Also keep the reference directly: callers such as the test loader can supply
+-- the module without registering either package.loaded key.
+local contextRef = nil
 
 local function existingDashboardContext()
-  return package.loaded[CONTEXT_KEYS[1]] or package.loaded[CONTEXT_KEYS[2]]
+  return package.loaded[CONTEXT_KEYS[1]] or package.loaded[CONTEXT_KEYS[2]] or contextRef
 end
 
 local function ensureDashboardContext()
   local context = existingDashboardContext()
-  if context then return context end
+  if context then
+    contextRef = context
+    return context
+  end
   if not contextWasLoaded then loadedContextHere = true end
-  return requireModule("widgets/dashboard/context.lua")
+  context = requireModule(CONTEXT_PATH)
+  contextRef = context
+  return context
 end
 
 -- Drops the context only when this page loaded it and the dashboard widget has
@@ -40,10 +55,18 @@ local function releaseDashboardContext()
   local context = existingDashboardContext()
   if not context then return end
   context.widgets.dashboard.setPreferences(nil)
+  contextRef = nil
   if not loadedContextHere or context.widgetOwned then return end
   package.loaded[CONTEXT_KEYS[1]] = nil
   package.loaded[CONTEXT_KEYS[2]] = nil
   loadedContextHere = false
+end
+
+-- The icon masks are owned by this page's grid; drop them when the page closes
+-- so their bitmaps are not held for the rest of the session.
+local function clearThemeIcons()
+  local cache = dashboardThemes.settingsCache
+  if cache then cache.themeIcons = nil end
 end
 
 local function settingsCache()
@@ -180,6 +203,7 @@ local function open(opts)
     disposed = true
     clearHandlers()
     releaseDashboardContext()
+    clearThemeIcons()
     if opts.onBack then opts.onBack() end
   end
 
@@ -217,6 +241,7 @@ local function open(opts)
     if opts.setCleanupHandler then
       opts.setCleanupHandler(function()
         releaseDashboardContext()
+        clearThemeIcons()
       end)
     end
 
