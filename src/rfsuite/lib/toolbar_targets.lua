@@ -41,35 +41,35 @@ M.TARGETS = {
     requiresOpenPage = true,
   },
   pids = {
-    title = "@i18n(app.modules.pids.name)@", icon = "app/gfx/pids.png", action = "open_target",
+    title = "@i18n(app.modules.pids.name)@", icon = "widgets/dashboard/gfx/toolbar_pids.png", action = "open_target",
     target = { script = "app/pages/pids.lua" }, blockedWhileArmed = true,
   },
   rates = {
-    title = "@i18n(app.modules.rates.name)@", icon = "app/gfx/rates.png", action = "open_target",
+    title = "@i18n(app.modules.rates.name)@", icon = "widgets/dashboard/gfx/toolbar_rates.png", action = "open_target",
     target = { script = "app/pages/rates.lua" }, blockedWhileArmed = true,
   },
   tune_advisor = {
-    title = "@i18n(app.modules.tune_advisor.name)@", icon = "app/gfx/tune_advisor.png", action = "open_target",
+    title = "@i18n(app.modules.tune_advisor.name)@", icon = "widgets/dashboard/gfx/toolbar_tune_advisor.png", action = "open_target",
     target = { script = "app/pages/tune_advisor.lua" }, blockedWhileArmed = true,
   },
   governor = {
-    title = "@i18n(app.modules.governor.name)@", icon = "app/gfx/setup_governor_general.png", action = "open_target",
+    title = "@i18n(app.modules.governor.name)@", icon = "widgets/dashboard/gfx/toolbar_governor.png", action = "open_target",
     target = { script = "app/pages/setup_governor_general.lua" }, blockedWhileArmed = true,
   },
   modes = {
-    title = "@i18n(app.modules.modes.name)@", icon = "app/gfx/modes.png", action = "open_target",
+    title = "@i18n(app.modules.modes.name)@", icon = "widgets/dashboard/gfx/toolbar_modes.png", action = "open_target",
     target = { script = "app/pages/modes.lua" }, blockedWhileArmed = true,
   },
   adjustments = {
-    title = "@i18n(app.modules.adjustments.name)@", icon = "app/gfx/adjustments.png", action = "open_target",
+    title = "@i18n(app.modules.adjustments.name)@", icon = "widgets/dashboard/gfx/toolbar_adjustments.png", action = "open_target",
     target = { script = "app/pages/adjustments.lua" }, blockedWhileArmed = true,
   },
   battery_page = {
-    title = "@i18n(app.modules.power.battery_name)@", icon = "app/gfx/power_battery.png", action = "open_target",
+    title = "@i18n(app.modules.power.battery_name)@", icon = "widgets/dashboard/gfx/toolbar_battery_page.png", action = "open_target",
     target = { script = "app/pages/power_battery.lua" }, blockedWhileArmed = true,
   },
   blackbox_status = {
-    title = "@i18n(app.modules.blackbox.menu_status)@", icon = "app/gfx/blackbox_status.png", action = "open_target",
+    title = "@i18n(app.modules.blackbox.menu_status)@", icon = "widgets/dashboard/gfx/toolbar_blackbox_status.png", action = "open_target",
     target = { script = "app/pages/blackbox_status.lua" }, blockedWhileArmed = true,
   },
 }
@@ -111,8 +111,6 @@ function M.resolve(settings)
     item.requiresBatteryProfiles = def.requiresBatteryProfiles
     -- A jump needs the system tool to open, the same as the Setup tile.
     item.requiresOpenPage = def.requiresOpenPage or def.action == "open_target"
-    -- A page tile shows its label only: the suite's page icons are 70 px, the toolbar slot 55 px.
-    item.labelOnly = def.action == "open_target"
     items[i] = item
   end
   return items

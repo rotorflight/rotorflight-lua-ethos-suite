@@ -719,13 +719,10 @@ local function drawToolbar(widget, w, h)
     lcd.drawFilledRectangle(bx, by, bw, bh)
     lcd.color((selected and enabled) and colors.selectedText or colors.text)
     local label, labelH = fitToolbarLabel(widget, item, math.floor(bw - 4), labelFont)
-    -- A page tile has no icon (its 70 px suite icon does not fit the 55 px slot),
-    -- so its label sits in the middle of the tile.
     local labelY = by + textPadTop
-    if item.labelOnly then labelY = by + math.floor((bh - (labelH or 0)) / 2) end
     lcd.drawText(bx + (bw * 0.5), labelY, label, CENTERED)
 
-    local mask = (not item.labelOnly) and loadToolbarMask(widget, item.icon) or nil
+    local mask = loadToolbarMask(widget, item.icon)
     if mask and lcd.drawMask then
       lcd.color((selected and enabled) and colors.selectedText or colors.text)
       local minIconY = labelY + (labelH or 0) + iconGap
