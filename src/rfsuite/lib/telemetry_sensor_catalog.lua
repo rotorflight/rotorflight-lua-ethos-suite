@@ -160,6 +160,10 @@ local catalog = {
   -- Same set as rotorflight-firmware's telemetry_sensors default
   -- (src/main/pg/telemetry.c) -- keep the two in sync. 120/121 are only
   -- applied on firmware that has them (minApiMinor above).
+  -- 92 (Rescue) is not in the firmware default, so it is not in this set either: the rescue state
+  -- comes with the System Status word (120), which is in the set. Adding 92 here would make the
+  -- Default button write a set that differs from the firmware's. The rescue sensor is still read
+  -- when a pilot adds 92 by hand (#2880).
   DEFAULT_IDS = {90, 3, 60, 4, 23, 5, 93, 99, 95, 96, 15, 91, 43, 97, 6, 120, 121},
   -- Ids the flight controller emits as *full* CRSF frames while
   -- crsf_telemetry_mode is NATIVE: crsfNativeTelemetrySensors in

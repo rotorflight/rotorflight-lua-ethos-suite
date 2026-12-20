@@ -7,6 +7,7 @@ local header = requireModule("app/header.lua")
 local modelPreferences = requireModule("lib/model_preferences.lua")
 local settingsSave = requireModule("app/settings_save.lua")
 local leaveConfirm = requireModule("app/leave_confirm.lua")
+local settingsStore = requireModule("lib/settings_store.lua")
 
 local PAGE_TITLE = "@i18n(app.modules.power.alert_name)@"
 local BTN_OK = "@i18n(app.btn_ok)@"
@@ -16,18 +17,21 @@ local MSG_SAVE_BODY = "@i18n(app.modules.power.save_alerts_prompt)@"
 local MSG_RELOAD_TITLE = "@i18n(reload)@"
 local MSG_RELOAD_BODY = "@i18n(app.modules.power.reload_alerts_prompt)@"
 
-local ALERT_TYPE_CHOICES = {
-  {"@i18n(api.BATTERY_INI.alert_off)@", 0},
-  {"@i18n(api.BATTERY_INI.alert_bec)@", 1},
-  {"@i18n(api.BATTERY_INI.alert_rxbatt)@", 2},
-}
+-- The ESC temperature levels are kept in Celsius, as the flight controller reports them. On a radio
+-- set to Fahrenheit they are shown and typed in Fahrenheit, the range converted too (as on the
+-- Audio > Events pages).
+local function celsiusToFahrenheit(celsius) return celsius * 1.8 + 32 end
+local function fahrenheitToCelsius(fahrenheit) return (fahrenheit - 32) / 1.8 end
 
 local function copyAlerts(alerts)
   return {
     flighttime = alerts and alerts.flighttime or 300,
-    alert_type = alerts and alerts.alert_type or 0,
+    becAlert = alerts and alerts.becAlert == true,
+    rxAlert = alerts and alerts.rxAlert == true,
     becalertvalue = alerts and alerts.becalertvalue or 6.5,
     rxalertvalue = alerts and alerts.rxalertvalue or 7.5,
+    escTempWarn = alerts and alerts.escTempWarn or 90,
+    escTempCritical = alerts and alerts.escTempCritical or 110,
   }
 end
 
@@ -43,20 +47,25 @@ local function open(opts)
   local alerts = copyAlerts()
   local originalAlerts = copyAlerts()
   local fields = {}
+  local fahrenheit = settingsStore.temperatureUnit(settingsStore.load()) == 1
 
   local function isDirty()
     return alerts.flighttime ~= originalAlerts.flighttime
-      or alerts.alert_type ~= originalAlerts.alert_type
+      or alerts.becAlert ~= originalAlerts.becAlert
+      or alerts.rxAlert ~= originalAlerts.rxAlert
       or alerts.becalertvalue ~= originalAlerts.becalertvalue
       or alerts.rxalertvalue ~= originalAlerts.rxalertvalue
+      or alerts.escTempWarn ~= originalAlerts.escTempWarn
+      or alerts.escTempCritical ~= originalAlerts.escTempCritical
   end
 
   local function updateEnabled()
     local enabled = loaded and mcuId ~= nil
     if fields.flighttime and fields.flighttime.enable then fields.flighttime:enable(enabled) end
-    if fields.alertType and fields.alertType.enable then fields.alertType:enable(enabled) end
-    if fields.becAlert and fields.becAlert.enable then fields.becAlert:enable(enabled and alerts.alert_type == 1) end
-    if fields.rxAlert and fields.rxAlert.enable then fields.rxAlert:enable(enabled and alerts.alert_type == 2) end
+    if fields.becAlertSwitch and fields.becAlertSwitch.enable then fields.becAlertSwitch:enable(enabled) end
+    if fields.rxAlertSwitch and fields.rxAlertSwitch.enable then fields.rxAlertSwitch:enable(enabled) end
+    if fields.becAlert and fields.becAlert.enable then fields.becAlert:enable(enabled and alerts.becAlert) end
+    if fields.rxAlert and fields.rxAlert.enable then fields.rxAlert:enable(enabled and alerts.rxAlert) end
     if headerHandle then
       headerHandle.setReloadEnabled(mcuId ~= nil)
       headerHandle.setSaveEnabled(enabled and isDirty())
@@ -74,7 +83,7 @@ local function open(opts)
       return
     end
     prefs, prefsFile = modelPreferences.load(mcuId)
-    alerts = modelPreferences.powerAlerts(prefs)
+    alerts = copyAlerts(modelPreferences.powerAlerts(prefs))
     originalAlerts = copyAlerts(alerts)
     loaded = true
     updateEnabled()
@@ -103,16 +112,22 @@ local function open(opts)
       settingsSave.reportFailure(focusFn)
       return
     end
+    -- Show what was stored: model_preferences raises a critical level below the warning
+    -- level, and the page must not keep the typed value that is no longer on disk.
+    alerts = copyAlerts(modelPreferences.powerAlerts(prefs))
     originalAlerts = copyAlerts(alerts)
-    bus.publish("model.timer.update", {
-      mcuId = mcuId,
-      flighttime = alerts.flighttime,
-    })
+    -- The full alert set goes first. The session's timer handler saves its cached preferences,
+    -- so it must already hold the new alerts; otherwise it writes the old ones back to the file.
     bus.publish("model.power_alerts.update", {
       mcuId = mcuId,
       alerts = copyAlerts(alerts),
     })
+    bus.publish("model.timer.update", {
+      mcuId = mcuId,
+      flighttime = alerts.flighttime,
+    })
     updateEnabled()
+    if form.invalidate then form.invalidate() end
     if focusFn then focusFn() end
   end
 
@@ -224,17 +239,19 @@ local function open(opts)
   end)
   if fields.flighttime and fields.flighttime.suffix then fields.flighttime:suffix("s") end
 
-  line = form.addLine("@i18n(app.modules.power.alert_type)@")
-  fields.alertType = form.addChoiceField(line, nil, ALERT_TYPE_CHOICES, function()
-    return alerts and alerts.alert_type or 0
+  -- Each voltage alert has its own switch and its own threshold, as in Audio > Events before
+  -- (issue #2880). The threshold is greyed out while its switch is off.
+  line = form.addLine("@i18n(app.modules.settings.bec_voltage_alert)@")
+  fields.becAlertSwitch = form.addBooleanField(line, nil, function()
+    return alerts and alerts.becAlert == true
   end, function(value)
     if not alerts then return end
-    alerts.alert_type = value or 0
+    alerts.becAlert = value == true
     updateEnabled()
   end)
 
   line = form.addLine("@i18n(app.modules.power.bec_voltage_alert)@")
-  fields.becAlert = form.addNumberField(line, nil, 30, 140, function()
+  fields.becAlert = form.addNumberField(line, nil, 30, 150, function()
     local value = alerts and alerts.becalertvalue or 6.5
     return math.floor((value * 10) + 0.5)
   end, function(value)
@@ -247,8 +264,17 @@ local function open(opts)
     if fields.becAlert.suffix then fields.becAlert:suffix("V") end
   end
 
+  line = form.addLine("@i18n(app.modules.settings.rx_voltage_alert)@")
+  fields.rxAlertSwitch = form.addBooleanField(line, nil, function()
+    return alerts and alerts.rxAlert == true
+  end, function(value)
+    if not alerts then return end
+    alerts.rxAlert = value == true
+    updateEnabled()
+  end)
+
   line = form.addLine("@i18n(app.modules.power.rx_voltage_alert)@")
-  fields.rxAlert = form.addNumberField(line, nil, 30, 140, function()
+  fields.rxAlert = form.addNumberField(line, nil, 30, 150, function()
     local value = alerts and alerts.rxalertvalue or 7.5
     return math.floor((value * 10) + 0.5)
   end, function(value)
@@ -259,6 +285,44 @@ local function open(opts)
   if fields.rxAlert then
     if fields.rxAlert.decimals then fields.rxAlert:decimals(1) end
     if fields.rxAlert.suffix then fields.rxAlert:suffix("V") end
+  end
+
+  -- The ESC temperature levels: the alert itself is switched on in Audio > Events, its levels are
+  -- the model's own (issue #2880). Warning speaks; Critical speaks and vibrates.
+  local function shownTemperature(celsius)
+    if fahrenheit then return math.floor(celsiusToFahrenheit(celsius) + 0.5) end
+    return celsius
+  end
+  -- Stored to one decimal, as lib/model_preferences.lua keeps it.
+  local function storedTemperature(value)
+    if fahrenheit then return math.floor(fahrenheitToCelsius(value) * 10 + 0.5) / 10 end
+    return value
+  end
+
+  line = form.addLine("@i18n(app.modules.power.esc_temp_warning)@")
+  local tempMin = shownTemperature(60)
+  local tempMax = shownTemperature(300)
+  fields.escTempWarn = form.addNumberField(line, nil, tempMin, tempMax, function()
+    return shownTemperature(alerts and alerts.escTempWarn or 90)
+  end, function(value)
+    if not alerts then return end
+    alerts.escTempWarn = storedTemperature(value or shownTemperature(90))
+    updateEnabled()
+  end)
+  if fields.escTempWarn and fields.escTempWarn.suffix then
+    fields.escTempWarn:suffix(fahrenheit and "°F" or "°C")
+  end
+
+  line = form.addLine("@i18n(app.modules.power.esc_temp_critical)@")
+  fields.escTempCritical = form.addNumberField(line, nil, tempMin, tempMax, function()
+    return shownTemperature(alerts and alerts.escTempCritical or 110)
+  end, function(value)
+    if not alerts then return end
+    alerts.escTempCritical = storedTemperature(value or shownTemperature(110))
+    updateEnabled()
+  end)
+  if fields.escTempCritical and fields.escTempCritical.suffix then
+    fields.escTempCritical:suffix(fahrenheit and "°F" or "°C")
   end
 
   sessionHandler = bus.subscribe("session.update", onSessionUpdate)
