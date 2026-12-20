@@ -172,6 +172,8 @@ local session = {
   escSignature = nil,
   tempMcu = nil,
   becVoltage = nil,
+  rescueSensor = nil,
+  telemetryCellCount = nil,
   smartfuelMode = nil, -- 0 = FC not computing it (run the local fallback), 1/2/3 = mirror the FC's own value
   smartfuelVoltageFallPerSecond = nil,
   smartfuelChargeDropPerSecond = nil,
@@ -524,6 +526,9 @@ local function flush()
     escSignature = session.escSignature,
     tempMcu = session.tempMcu,
     becVoltage = session.becVoltage,
+    -- The rescue sensor (0 off, else a phase). The audio task reads the System Status word first.
+    rescueSensor = session.rescueSensor,
+    telemetryCellCount = session.telemetryCellCount,
     fuelPercent = session.fuelPercent,
     governorMode = session.governorMode,
     governorModeKnown = session.governorModeKnown,
@@ -549,6 +554,8 @@ local function flush()
     smartfuelModelType = session.smartfuelModelType,
     -- The speed controller's current limit in amps, or nil where none is on file (#2355).
     escCurrentLimit = session.escCurrentLimit,
+    -- The BEC and RX voltage alerts of this model (Setup > Power > Alerts), or nil with no model.
+    powerAlerts = session.powerAlerts,
     modelStats = copyStats(session.modelStats),
     bblFlags = session.bblFlags,
     bblSize = session.bblSize,
@@ -570,11 +577,13 @@ local function updateModelSnapshots()
     session.timerTarget = ensureModelPreferences().timerTarget(session.modelPreferences)
     session.smartfuelModelType = ensureModelPreferences().smartfuelModelType(session.modelPreferences)
     session.escCurrentLimit = ensureModelPreferences().escCurrentLimit(session.modelPreferences)
+    session.powerAlerts = ensureModelPreferences().powerAlerts(session.modelPreferences)
   else
     session.modelStats = nil
     session.timerTarget = 300
     session.smartfuelModelType = 0
     session.escCurrentLimit = nil
+    session.powerAlerts = nil
   end
 end
 
@@ -1058,6 +1067,7 @@ local function clearAircraftIdentity()
   session.modelPreferencesFile = nil
   session.modelPreferencesMcuId = nil
   session.modelStats = nil
+  session.powerAlerts = nil
 end
 
 -- The flight controller has stopped sending while the RF link is up (#2664). The
@@ -1173,7 +1183,10 @@ local function setConnected(value, mspQueue, protocol)
     session.escStatusWord = nil
     session.escSignature = nil
     session.tempMcu = nil
+    session.voltage = nil
     session.becVoltage = nil
+    session.rescueSensor = nil
+    session.telemetryCellCount = nil
     session.mainPowerLost = false
     session.mainPowerFalling = false
     session.mainPowerBackAbove = mainPower.THRESHOLD_VOLTS
@@ -1257,7 +1270,10 @@ end
 
 local function updateVoltage(protocol)
   if not telemetrySensors then return end
-  local value = telemetrySensors.getValue(protocol, "voltage")
+  -- Read only while the link is up: a sensor can still answer with the last pack's reading after
+  -- the link drops, and the next connection must not judge that pack (audio_events announcePackNotFull).
+  local value = nil
+  if session.connected then value = telemetrySensors.getValue(protocol, "voltage") end
   if value ~= session.voltage then
     session.voltage = value
     publish()
@@ -1572,6 +1588,27 @@ local function updateBecVoltage(protocol)
   end
 end
 
+-- The rescue sensor, for a flight controller that sends no System Status word (#2880).
+local function updateRescueSensor(protocol)
+  if not telemetrySensors then return end
+  local value = telemetrySensors.getValue(protocol, "rescue")
+  if value ~= session.rescueSensor then
+    session.rescueSensor = value
+    publish()
+  end
+end
+
+-- The pack's cell count from telemetry, used by the On Connect pack check when the battery
+-- configuration says auto-detect (#2880).
+local function updateCellCount(protocol)
+  if not telemetrySensors then return end
+  local value = telemetrySensors.getValue(protocol, "cell_count")
+  if value ~= session.telemetryCellCount then
+    session.telemetryCellCount = value
+    publish()
+  end
+end
+
 -- The governor sensor when it is selected, otherwise the governor state field
 -- of system_status.
 local function updateGovernor(protocol)
@@ -1790,6 +1827,19 @@ local function onModelEscCurrentLimitUpdate(payload)
 end
 
 bus.subscribe("model.esc_current_limit.update", onModelEscCurrentLimitUpdate)
+
+-- Setup > Power > Alerts writes the model file itself. The cache here must take the same values,
+-- or the next save from this task would write the old BEC/RX alerts back.
+local function onModelPowerAlertsUpdate(payload)
+  if type(payload) ~= "table" or type(payload.alerts) ~= "table" then return end
+  if not session.mcuId or payload.mcuId ~= session.mcuId then return end
+  loadModelPreferences()
+  session.modelPreferences = modelPreferences.setPowerAlerts(session.modelPreferences, payload.alerts)
+  updateModelSnapshots()
+  publish()
+end
+
+bus.subscribe("model.power_alerts.update", onModelPowerAlertsUpdate)
 
 -- Setup > Power > Battery / SmartFuel each write straight to the FC (see
 -- app/pages/power_battery.lua and app/pages/power_smartfuel.lua's own
@@ -2051,6 +2101,8 @@ local function wakeup(mspQueue, protocol, transport, simSensors)
       updateMcuTemp(sensorProtocol)
       updateBecVoltage(sensorProtocol)
       updateMainPower(now)
+      updateRescueSensor(sensorProtocol)
+      updateCellCount(sensorProtocol)
       updateFuel(sensorProtocol)
     end
 

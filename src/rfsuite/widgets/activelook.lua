@@ -552,6 +552,9 @@ end
 local function update(widget, snapshot)
   snapshot = snapshot or {}
   widget.connected = snapshot.connected == true
+  -- The model's power alerts arrive with the session; the last known values are kept while disconnected.
+  widget.powerAlerts = snapshot.powerAlerts or widget.powerAlerts
+  widget.escTempLimit = activeConfig.escTempLimit(widget.settings, widget.powerAlerts)
   widget.isArmed = snapshot.isArmed
   widget.rxMap = snapshot.rxMap
   widget.voltage = snapshot.voltage
@@ -604,7 +607,7 @@ local function create()
     lastDraw = 0,
     lastValues = {},
   }
-  widget.escTempLimit = activeConfig.escTempLimit(widget.settings, settingsSnapshot.events)
+  widget.escTempLimit = activeConfig.escTempLimit(widget.settings, widget.powerAlerts)
   widget.lowFuelRepeats = activeConfig.alertRepeats(widget.settings, settingsSnapshot.events, "low_fuel")
   widget.escTempRepeats = activeConfig.alertRepeats(widget.settings, settingsSnapshot.events, "esc_temp")
   widget.alertState = ensureAlerts().new(widget.settings)
@@ -612,7 +615,7 @@ local function create()
   widget.settingsHandler = bus.subscribe("settings.update", function(snapshot)
     widget.settings = settingsStore.activelook(snapshot)
     widget.temperatureUnit = temperatureUnit(snapshot)
-    widget.escTempLimit = activeConfig.escTempLimit(widget.settings, snapshot.events)
+    widget.escTempLimit = activeConfig.escTempLimit(widget.settings, widget.powerAlerts)
     widget.lowFuelRepeats = activeConfig.alertRepeats(widget.settings, snapshot.events, "low_fuel")
     widget.escTempRepeats = activeConfig.alertRepeats(widget.settings, snapshot.events, "esc_temp")
     ensureAlerts().configure(widget.alertState, widget.settings)

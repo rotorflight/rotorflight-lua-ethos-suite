@@ -101,6 +101,8 @@ local link = {armed = nil, connected = false, mcuId = nil, mcuIdReady = false, a
 local lastSaved = {}              -- by mcuId: the last flight saved (heldOf), until a clear for it is answered
 local held = {}                   -- by mcuId: the last flight saved (heldOf), until a clear for it is answered or a new link
 local state = nil                 -- last "tune_history.state" published
+local pendingVersion = nil        -- firmware version whose advisor support is not resolved yet
+local versionPending = false
 
 local function publishState()
   local now
@@ -557,6 +559,18 @@ local function advance()
   end
 end
 
+-- Resolves advisor support for the version seen in the last session update.
+-- Kept separate from onSessionUpdate so wakeup() can retry if the lazy load
+-- raises before the version is committed.
+local function resolveSupport()
+  if not versionPending then return end
+  local version = pendingVersion
+  local support = ensureTuneAdvisor().supportFor(version)
+  link.fcVersion = version
+  link.support = support
+  versionPending = false
+end
+
 local function onSessionUpdate(snapshot)
   if not snapshot then return end
   local armed = snapshot.isArmed
@@ -591,13 +605,13 @@ local function onSessionUpdate(snapshot)
   link.apiVersionSupported = snapshot.apiVersionSupported
   link.craftName = snapshot.craftName
   if snapshot.fcVersion ~= link.fcVersion then
-    -- Resolve support before committing either field: if the lazy load raises,
-    -- the next snapshot with the same version retries rather than leaving
-    -- support nil and capture blocked until the firmware version changes.
-    local support = ensureTuneAdvisor().supportFor(snapshot.fcVersion)
-    link.fcVersion = snapshot.fcVersion
-    link.support = support
+    -- Resolve support before committing either field, keeping the version
+    -- until it does: if the lazy load raises, wakeup() retries rather than
+    -- capture staying blocked until another session update arrives.
+    pendingVersion = snapshot.fcVersion
+    versionPending = true
   end
+  resolveSupport()
 
   advance()
   publishState()
@@ -605,6 +619,7 @@ end
 
 -- tasks/background.lua's scheduler, every 0.5 s
 local function wakeup()
+  resolveSupport()
   advance()
   publishState()
 end

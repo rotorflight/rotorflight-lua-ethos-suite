@@ -239,9 +239,10 @@ function config.clampGovernorStatusSeconds(value)
   return clamp(tonumber(value) or 2, 1, 5)
 end
 
-function config.escTempLimit(values, events)
+-- With the audio limit on, the ESC limit is the model's ESC temperature warning (Setup > Power > Alerts).
+function config.escTempLimit(values, alerts)
   if values.esc_temp_use_audio_limit then
-    return config.clampEscTempLimit(events and events.escalertvalue)
+    return config.clampEscTempLimit(alerts and alerts.escTempWarn)
   end
   return config.clampEscTempLimit(values.esc_temp_limit)
 end

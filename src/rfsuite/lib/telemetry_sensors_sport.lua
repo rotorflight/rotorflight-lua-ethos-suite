@@ -42,6 +42,17 @@ return {
     {category = CATEGORY_TELEMETRY_SENSOR, appId = 0x0901},
     {category = CATEGORY_TELEMETRY_SENSOR, appId = 0x0219},
   },
+  -- The rescue phase: 0 when no rescue runs (#2880). Rotorflight's RESCUE_STATE (smartport.c:236).
+  -- See telemetry_sensors_crsf.lua for the CRSF id.
+  rescue = {
+    {category = CATEGORY_TELEMETRY_SENSOR, appId = 0x5124},
+  },
+  -- The pack's cell count (Rotorflight's BATTERY_CELL_COUNT, smartport.c:167, value from
+  -- getBatteryCellCount() in sensors.c:140). Read like the CRSF cell_count sensor (#2880): only
+  -- sent when the sensor is selected in telemetry.
+  cell_count = {
+    {category = CATEGORY_TELEMETRY_SENSOR, appId = 0x5260},
+  },
   throttle_percent = {
     {category = CATEGORY_TELEMETRY_SENSOR, appId = 0x5440},
     {category = CATEGORY_TELEMETRY_SENSOR, appId = 0x51A4},

@@ -126,6 +126,7 @@ local function loadSession(opts)
           modelSaves[#modelSaves + 1] = {path = path, stats = prefs.stats}
         end,
         setSmartfuelModelType = function() end,
+        powerAlerts = function() return {} end,
         escCurrentLimit = function() return nil end,
         setStats = function(prefs, stats) prefs.stats = stats; return prefs end,
         setTimerTarget = function() end,
