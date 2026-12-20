@@ -25,7 +25,10 @@
 --     with edits, nothing is reloaded and Save waits for a manual Reload;
 --   * the board comes back while a dialog holds the reload: no reload runs;
 --   * an editor built from data stays with its board: another board is refused, and
---     nothing reloads it.
+--     nothing reloads it. Reload works only while that board answers; an editor read
+--     before any board was identified gets Reload once one is confirmed;
+--   * a page that builds its fields once (bindsControls, app/pages/configuration.lua)
+--     is held to its board the same way.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -306,6 +309,25 @@ local function edit(rt)
   rt:markDirty()
 end
 
+-- A header that records the Reload button's state, for a runtime built without buildChrome().
+local function stubHeader(rt)
+  local header = {}
+  rt.headerHandle = {
+    setReloadEnabled = function(on) header.reload = on end,
+    setSaveEnabled = function(on) header.save = on end,
+    setToolEnabled = function() end,
+    setTitle = function() end,
+  }
+  return header
+end
+
+local function readSource(path)
+  local f = assert(io.open(SUITE_PREFIX .. path, "rb"))
+  local s = f:read("a")
+  f:close()
+  return (s:gsub("\r\n", "\n"))
+end
+
 local function save(rt, opts)
   rt:performSave(function() end)
   return pump(nil, opts.wakeup)
@@ -447,15 +469,84 @@ do
     opts = { onBack = function() end, setEventHandler = function() end, setWakeupHandler = function() end,
       setPaintHandler = function() end, setCleanupHandler = function() end },
   })
+  local header = stubHeader(rt)
   rt:loadInitial()
   check("the editor is bound to the board its data was read from", rt.loaded == true and rt.loadedMcuId == A_MCU)
+  setLink(A_MCU, true, true)
+  rt:onSessionUpdate(session)
+  check("Reload is on while board A answers", header.reload == true and rt:canReload() == true,
+    tostring(header.reload))
   rt:markDirty()
   setLink(B_MCU, true, true)
   rt:onSessionUpdate(session)
   check("another board is seen", rt.mcuId == B_MCU)
   check("Save is refused for board B", rt:canSave() == false)
   check("no reload is asked for", rt.pendingReload == false and rt.pendingBoardReload == false)
+  check("Reload is off for board B", header.reload == false and rt:canReload() == false,
+    tostring(header.reload))
   check("the page's data is kept", rt.dirty == true)
+  setLink(nil, false, false)
+  rt:onSessionUpdate(session)
+  check("Reload is off with no board answering", header.reload == false and rt:canReload() == false,
+    tostring(header.reload))
+  setLink(A_MCU, true, true)
+  rt:onSessionUpdate(session)
+  check("Reload is on again once board A answers", header.reload == true and rt:canReload() == true,
+    tostring(header.reload))
+end
+
+out("An editor read before any board was identified")
+do
+  -- Its data carries no board: the first board confirmed is the one a Reload reads.
+  queue, sessionHandlers = {}, {}
+  local rt = PageRuntime.new({
+    pageTitle = "Test",
+    mspModule = codecs[PID_READ],
+    initialData = codecs[PID_READ].decode(fixture(PID_READ)),
+    initialMcuId = nil,
+    opts = { onBack = function() end, setEventHandler = function() end, setWakeupHandler = function() end,
+      setPaintHandler = function() end, setCleanupHandler = function() end },
+  })
+  local header = stubHeader(rt)
+  rt:loadInitial()
+  setLink(nil, false, true)
+  rt:onSessionUpdate(session)
+  check("Reload is off until a board is confirmed", header.reload == false, tostring(header.reload))
+  setLink(B_MCU, true, true)
+  rt:onSessionUpdate(session)
+  check("Reload is on once a board is confirmed", header.reload == true and rt:canReload() == true,
+    tostring(header.reload))
+end
+
+out("A page that builds its fields once from its first read (bindsControls)")
+do
+  -- app/pages/configuration.lua: its fields come from the first read, so another
+  -- board neither reloads it nor lets Save or Reload reach it.
+  queue, sessionHandlers = {}, {}
+  local rt = PageRuntime.new({
+    pageTitle = "Test",
+    mspModule = codecs[PID_READ],
+    bindsControls = true,
+    opts = { onBack = function() end, setEventHandler = function() end, setWakeupHandler = function() end,
+      setPaintHandler = function() end, setCleanupHandler = function() end },
+  })
+  local header = stubHeader(rt)
+  rt.loaded, rt.data = true, codecs[PID_READ].decode(fixture(PID_READ))
+  rt.loadedMcuId = A_MCU
+  setLink(A_MCU, true, true)
+  rt:onSessionUpdate(session)
+  rt:setBusy(false)
+  check("the page binds its controls", rt.bindsControls == true)
+  check("Reload is on for the board it was read from", header.reload == true, tostring(header.reload))
+  rt:markDirty()
+  setLink(B_MCU, true, true)
+  rt:onSessionUpdate(session)
+  check("no reload from board B is asked for", rt.pendingReload == false and rt.pendingBoardReload == false)
+  check("Save is refused for board B", rt:canSave() == false)
+  check("Reload is off for board B", header.reload == false and rt:canReload() == false,
+    tostring(header.reload))
+  local src = readSource("app/pages/configuration.lua")
+  check("Configuration opts in to bindsControls", src:find("\n%s*bindsControls = true,") ~= nil)
 end
 
 out("A local-settings page is not bound to a board")

@@ -39,6 +39,9 @@ The editor rows, what Save writes and how the ESC is chosen are those of the
 - Every read is checked against the AM32 signature, Reload included: a reply that is not an
   AM32 one (or that carries no signature at all) is refused, the editor is not loaded and
   the page cannot be saved.
+- Reload works only while the board this editor was read from answers. With another
+  board, or with none, Reload is off. The first read waits for that board's UID, and if
+  no board confirms it within 10 seconds, the page shows *No ESC response.* instead.
 - Changes are written to the ESC upon Save.
 
 ## Related

@@ -78,9 +78,14 @@ the page does not save those values to it:
 - A page whose data was read before any board had confirmed its identity: once a board confirms, a page
   without edits reads it again. A page with edits keeps them, and Save stays disabled until Reload is pressed;
   Reload asks first.
-- An ESC editor built from data read for one board stays with that board. Another board does not reload it,
-  Save is disabled for it, and Reload is off, because the editor's controls were built for that board's data.
-  Leave the page and open it again to use the other board.
+- An ESC editor, and the Configuration page, is built from data read for one board, so it stays with that
+  board. Another board does not reload it, Save is disabled for it, and Reload is off, because the controls
+  were built for that board's data. Reload comes back when that board answers again. Leave the page and open
+  it again to use the other board. The first read of an ESC editor waits up to 10 seconds for a board's UID;
+  if none confirms in time, the page shows *No ESC response.*
+- Ports, Modes, Failsafe, Beepers, Blackbox and Adjustments keep their edits when another board answers, and
+  Save is disabled for a board other than the one the page was read from. Pressing Reload reads the board that
+  answers then. A page read before any board had confirmed its identity keeps Save off until Reload.
 
 The check runs from the identity the session reports, not before each write. A board swapped in the moment
 before the radio notices the lost link can still receive a Save.

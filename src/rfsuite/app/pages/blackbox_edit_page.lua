@@ -6,6 +6,7 @@ end
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 local bus = requireModule("lib/bus.lua")
+local boardId = requireModule("lib/board_id.lua")
 local closeKey = requireModule("app/close_key.lua")
 local header = requireModule("app/header.lua")
 local progressDialog = requireModule("app/progress_dialog.lua")
@@ -104,6 +105,12 @@ function blackbox_edit_page.new(pageConfig)
     local needsRender = false
     local renderFocus = "menu"
     local isArmed = nil
+    -- The board answering now, the board the reads went out for, and the board the shown
+    -- configuration was read from (#2869, lib/board_id.lua): it is saved only to that board.
+    local mcuId = nil
+    local readMcuId = nil
+    local loadedMcuId = nil
+    local function sameBoard() return boardId.same(loadedMcuId, mcuId) end
     local sessionHandler = nil
 
     local function closeDialog(focusFn)
@@ -135,7 +142,7 @@ function blackbox_edit_page.new(pageConfig)
 
     local function updateSaveEnabled()
       if headerHandle then
-        headerHandle.setSaveEnabled(canEdit() and not blackboxConfig.same(current, original))
+        headerHandle.setSaveEnabled(canEdit() and not blackboxConfig.same(current, original) and sameBoard())
       end
     end
 
@@ -180,6 +187,7 @@ function blackbox_edit_page.new(pageConfig)
       if pendingReads > 0 or disposed then return end
       original = blackboxConfig.clone(current)
       loaded = true
+      loadedMcuId = readMcuId
       busy = false
       needsRender = true
       renderFocus = focusTarget or "menu"
@@ -192,6 +200,8 @@ function blackbox_edit_page.new(pageConfig)
       loaded = false
       busy = true
       pendingReads = pageConfig.kind == "config" and 3 or 2
+      -- The board as the reads go out: another one may answer before they return.
+      readMcuId = mcuId
       showProgress(MSG_LOADING_TITLE, MSG_LOADING_BODY)
       updateEnabled()
 
@@ -234,7 +244,7 @@ function blackbox_edit_page.new(pageConfig)
     end
 
     local function saveData(focusFn)
-      if disposed or not canEdit() then return end
+      if disposed or not canEdit() or not sameBoard() then return end
       busy = true
       updateEnabled()
       showProgress(MSG_SAVING_TITLE, MSG_SAVING_BODY)
@@ -293,7 +303,7 @@ function blackbox_edit_page.new(pageConfig)
     end
 
     local function canSaveNow()
-      return hasUnsavedChanges() and not busy and dialog == nil and isArmed ~= true
+      return hasUnsavedChanges() and not busy and dialog == nil and isArmed ~= true and sameBoard()
     end
 
     local function goBack()
@@ -433,6 +443,11 @@ function blackbox_edit_page.new(pageConfig)
     sessionHandler = function(update)
       if disposed then return end
       isArmed = update and update.isArmed
+      local board = boardId.confirmed(update)
+      if board ~= mcuId then
+        mcuId = board
+        updateSaveEnabled()
+      end
     end
     bus.subscribe("session.update", sessionHandler)
 

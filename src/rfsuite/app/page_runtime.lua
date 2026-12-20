@@ -234,6 +234,9 @@ end
 --                               -- it was built for (bindsControls below).
 --   initialMcuId,               -- optional; the board initialData was read from (#2869), nil if none
 --                               -- was confirmed when the read was issued.
+--   bindsControls,              -- optional; true for a page that builds controls from its first read
+--                               -- and cannot rebuild them (app/pages/configuration.lua). Implied by
+--                               -- initialData. Such a page stays with the board it was read from (#2869).
 --   onLoaded,                   -- optional; called every time loadData() succeeds (first load, manual
 --                               -- Reload, and the automatic profile-switch reload alike) -- for a page's
 --                               -- own UI that needs to react to freshly-loaded data beyond what a
@@ -351,11 +354,13 @@ function PageRuntime.new(config)
   self.localSettings = config.localSettings == true
   self.initialData = config.initialData
   self.initialMcuId = config.initialMcuId
-  -- An editor built from data read for one board (initialData, the vendor ESC editors) has its
-  -- controls built from that data: fields, visibility and limits. Replacing the data after a board
-  -- change would keep those controls, so such a page never reloads for another board. It stays with
-  -- the board it was built for, Save is refused for any other board, and Reload is off.
-  self.bindsControls = config.initialData ~= nil
+  -- An editor built from data read for one board (initialData, the vendor ESC editors, or a page
+  -- that builds its fields once from its first read and says so with bindsControls) has its
+  -- controls built from that data: fields, visibility, limits and choices. Replacing the data after
+  -- a board change would keep those controls, so such a page never reloads for another board. It
+  -- stays with the board it was built for: Save is refused for any other board, and Reload works
+  -- only while that board answers (see updateReloadEnabled()).
+  self.bindsControls = config.bindsControls == true or config.initialData ~= nil
   -- Kept in sync from every "session.update" (see onSessionUpdate()
   -- below) purely for rebootAfterSave's own safety gate -- nil until the
   -- first update arrives (or if the "armflags" telemetry sensor has never
@@ -655,9 +660,7 @@ function PageRuntime:setBusy(busy)
   if not self.headerHandle then return end
   self:updateSaveEnabled()
   self:updateToolEnabled()
-  -- A page built from data (bindsControls) keeps its controls: a Reload would
-  -- replace the data under them, so it stays off. Leave and open the page again.
-  self.headerHandle.setReloadEnabled(not busy and not self.bindsControls)
+  self:updateReloadEnabled()
 end
 
 -- #2548: a nil isArmed means "not known yet", not "disarmed". After a disconnect
@@ -695,6 +698,25 @@ local function flightControllerMismatch(runtime)
   if runtime.localSettings then return false end
   return runtime.loadedMcuId == nil or runtime.mcuId == nil
     or runtime.loadedMcuId ~= runtime.mcuId
+end
+
+-- Reload is off while busy. A page that binds its controls to its data (bindsControls)
+-- keeps Reload only for the board it was read from (#2869): another board's data would
+-- land under controls built for the first one, so a change of board means leaving and
+-- opening the page again. With no board answering there is nothing to reload from, and
+-- a read sent then could be answered by another board. Data read before any board was
+-- identified may be reloaded once one is: that read binds it.
+function PageRuntime:canReload()
+  if self.busy then return false end
+  if self.bindsControls and not self.localSettings then
+    return self.mcuId ~= nil and (self.loadedMcuId == nil or self.loadedMcuId == self.mcuId)
+  end
+  return true
+end
+
+function PageRuntime:updateReloadEnabled()
+  if self.disposed or not self.headerHandle then return end
+  self.headerHandle.setReloadEnabled(self:canReload())
 end
 
 -- Bounded page save predicate: saving is only permitted when data has been
@@ -1519,6 +1541,8 @@ function PageRuntime:confirmReload(focusFn)
       {label = BTN_OK, action = function()
         local runtime = controlRef and controlRef.runtime
         if not runtime or runtime.disposed then return true end
+        -- The board can change while this dialog is open (canReload()).
+        if runtime.bindsControls and not runtime:canReload() then return true end
         runtime:loadData(focusFn)
         return true
       end},
@@ -1574,12 +1598,17 @@ function PageRuntime:onSessionUpdate(update)
   self.handshakeApiVersion = (type(handshake) == "table") and (handshake.apiVersion == true) or false
   -- Only an id this connection's handshake has read: the snapshot's mcuId can
   -- still be the one from before a reconnect (tasks/session.lua).
+  local previousMcuId = self.mcuId
   if type(handshake) == "table" and handshake.mcuId == true then
     self.mcuId = update.mcuId
   else
     self.mcuId = nil
   end
   self:updateSaveEnabled()
+  -- Reload of a page bound to its board follows the board answering (updateReloadEnabled()).
+  if self.bindsControls and self.mcuId ~= previousMcuId then
+    self:updateReloadEnabled()
+  end
 
   local previous = self.lastProfile
   self.lastProfile = update[self.profileField]
@@ -1833,7 +1862,7 @@ function PageRuntime:buildChrome()
     end,
     onReload = function()
       local runtime = controlRef.runtime
-      if runtime and not runtime.busy and not runtime.activeDialog then
+      if runtime and runtime:canReload() and not runtime.activeDialog then
         runtime:confirmReload(runtime.headerHandle.focusReload)
       end
     end,

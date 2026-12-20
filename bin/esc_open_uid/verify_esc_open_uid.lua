@@ -16,7 +16,11 @@
 --   * a confirmed handshake without an mcuId does not start the read;
 --   * a board that confirms after the read went out does not replace the bound id;
 --   * leaving the editor before any board confirms sends no read and drops the
---     session subscription.
+--     session subscription;
+--   * no board confirming within the bound (BOARD_WAIT_SECONDS): the wait ends with
+--     the "no response" error screen in place of the loading dialog, which the pilot
+--     cannot close, and a board confirming later starts no read;
+--   * a board confirming within the bound: no error screen once the bound has passed.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -48,9 +52,16 @@ local ESC_SIGNATURE = 7
 -- ── module stubs ───────────────────────────────────────────────────────
 
 local subscribers, lastUpdate, queue, built
+-- Error screens shown (esc_error.addLines reasons) and loading dialogs closed
+local errors, dialogsClosed = {}, 0
+
+-- The editor's wait for the board is measured with os.clock(); the cases move it on.
+local fakeClock = 0
+os.clock = function() return fakeClock end
 
 local function resetRadio()
   subscribers, lastUpdate, queue, built = {}, nil, {}, {}
+  errors, dialogsClosed, fakeClock = {}, 0, 0
 end
 
 -- lib/bus.lua: subscribe replays the last retained session.update at once.
@@ -87,6 +98,8 @@ local function sessionCount()
 end
 
 package.loaded["rfsuite.lib.bus"] = bus
+-- The real helper: which session.update confirms a board is part of what is pinned.
+local boardId = dofile(SUITE_PREFIX .. "lib/board_id.lua")
 package.loaded["rfsuite.lib.require"] = function(path)
   local modules = {
     ["app/page_runtime.lua"] = {
@@ -103,12 +116,21 @@ package.loaded["rfsuite.lib.require"] = function(path)
     ["app/field_layout.lua"] = { buildSingle = function() end },
     ["lib/msp_4wif_esc_fwd_prog.lua"] = { buildWriteMessage = function() return {} end },
     ["lib/bus.lua"] = bus,
+    ["lib/board_id.lua"] = boardId,
     ["app/close_key.lua"] = { shouldHandleClose = function() return false end },
     ["app/header.lua"] = { build = function() end },
-    ["app/esc_error.lua"] = { addLines = function() end, addTextLine = function() end },
+    ["app/esc_error.lua"] = {
+      addLines = function(reason) errors[#errors + 1] = reason end,
+      addTextLine = function() end,
+    },
     ["app/progress_dialog.lua"] = {
       SPEED = { DEFAULT = 1.0, SLOW = 0.5 },
-      open = function() return { value = function() end, close = function() end } end,
+      open = function()
+        return {
+          value = function() end,
+          close = function() dialogsClosed = dialogsClosed + 1 end,
+        }
+      end,
     },
   }
   local m = modules[path]
@@ -210,6 +232,52 @@ do
     "subscriptions " .. sessionCount())
   bus.publish("session.update", session(true, A_MCU))
   check("no read is sent after the editor was left", #queue == 0, "queued " .. #queue)
+end
+
+out("No board confirms within the bound: the wait ends with the error screen")
+do
+  resetRadio()
+  bus.publish("session.update", session(false, nil))
+  local opts = openEditor()
+  opts.wakeup()
+  fakeClock = 9.9
+  opts.wakeup()
+  opts.wakeup()
+  check("no error screen before the bound", #errors == 0, "errors " .. #errors)
+  check("the loading dialog stays open before the bound", dialogsClosed == 0,
+    "closed " .. dialogsClosed)
+  fakeClock = 10
+  opts.wakeup()
+  opts.wakeup()
+  check("the error screen is shown once the bound is reached", #errors == 1, "errors " .. #errors)
+  check("it reads as an unanswered read (timeout)", errors[1] == "timeout", tostring(errors[1]))
+  check("the loading dialog is closed", dialogsClosed == 1, "closed " .. dialogsClosed)
+  check("the session subscription is dropped", sessionCount() == 0,
+    "subscriptions " .. sessionCount())
+  check("no read was sent", #queue == 0, "queued " .. #queue)
+  bus.publish("session.update", session(true, A_MCU))
+  opts.wakeup()
+  check("a board confirming later starts no read", #queue == 0, "queued " .. #queue)
+  check("and shows no second error screen", #errors == 1, "errors " .. #errors)
+  if opts.cleanup then opts.cleanup() end
+end
+
+out("A board confirming within the bound: no error screen afterwards")
+do
+  resetRadio()
+  bus.publish("session.update", session(false, nil))
+  local opts = openEditor()
+  fakeClock = 5
+  bus.publish("session.update", session(true, A_MCU))
+  check("the read goes out when the board confirms", #queue == 1, "queued " .. #queue)
+  fakeClock = 30
+  opts.wakeup()
+  opts.wakeup()
+  check("the bound passing with the read out shows no error", #errors == 0, "errors " .. #errors)
+  answerRead()
+  opts.wakeup()
+  check("the editor is built from that read", #built == 1)
+  if opts.cleanup then opts.cleanup() end
 end
 
 out(string.format("\n%d checks, %d failed", checks, failures))

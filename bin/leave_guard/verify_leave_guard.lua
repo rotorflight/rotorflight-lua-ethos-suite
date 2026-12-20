@@ -332,6 +332,20 @@ do
     #dialogs == 1 and table.concat(buttonLabels(lastDialog()), ",") == "SAVE,DISCARD,STAY")
 
   pressButton(lastDialog(), "STAY")
+  -- #2869: the ports were read from board A1; another board answering must not be offered Save.
+  dialogs = {}
+  bus.publish("session.update", {isArmed = false, mcuId = "B2", handshake = {mcuId = true, apiVersion = true}})
+  headerOpts.onBack()
+  check("ports page with another board answering offers Discard and Stay, not Save",
+    #dialogs == 1 and table.concat(buttonLabels(lastDialog()), ",") == "DISCARD,STAY")
+  pressButton(lastDialog(), "STAY")
+  dialogs = {}
+  bus.publish("session.update", {isArmed = false, mcuId = "A1", handshake = {mcuId = true, apiVersion = true}})
+  headerOpts.onBack()
+  check("ports page with its own board back offers Save again",
+    #dialogs == 1 and table.concat(buttonLabels(lastDialog()), ",") == "SAVE,DISCARD,STAY")
+  pressButton(lastDialog(), "STAY")
+
   dialogs = {}
   bus.publish("session.update", {isArmed = true, mcuId = "A1", handshake = {mcuId = true, apiVersion = true}})
   headerOpts.onBack()

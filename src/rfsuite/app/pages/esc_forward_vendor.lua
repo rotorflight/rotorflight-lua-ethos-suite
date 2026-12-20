@@ -13,12 +13,17 @@ local closeKey = requireModule("app/close_key.lua")
 local header = requireModule("app/header.lua")
 local escError = requireModule("app/esc_error.lua")
 local progressDialog = requireModule("app/progress_dialog.lua")
+local boardId = requireModule("lib/board_id.lua")
 
 local esc_forward_vendor = {}
 
 local MSG_LOADING_TITLE = "@i18n(app.msg_loading)@"
 local MSG_LOADING_BODY = "@i18n(app.msg_loading_from_fbl)@"
 local RESET_TARGET = 100
+-- How long the editor waits for the board to confirm its UID before its read (#2869).
+-- The handshake reads the UID right after the API version and the FC variant
+-- (tasks/session.lua); this bound only ends a wait that cannot succeed.
+local BOARD_WAIT_SECONDS = 10
 
 -- A field entry may carry a plain value or a function of `data` for anything
 -- that depends on which ESC answered -- `fieldLabel` below already resolves its
@@ -97,6 +102,11 @@ function esc_forward_vendor.open(opts, config)
   local readMcuId = nil
   -- The session subscription that waits for that board's UID; see open().
   local trackSession = nil
+  -- Whether the read went out, and since when the page has waited for a board to
+  -- confirm its UID (os.clock(); nil once the wait is over). The wakeup gives up after
+  -- BOARD_WAIT_SECONDS, because the loading dialog cannot be closed by the pilot.
+  local readSent = false
+  local boardWaitStartedAt = nil
   local dialog = nil
   local goBack
 
@@ -300,6 +310,13 @@ function esc_forward_vendor.open(opts, config)
         form.clear()
         header.build(pageTitle, {onBack = goBack})
         escError.addLines(err)
+      elseif not readSent and boardWaitStartedAt
+          and (os.clock() - boardWaitStartedAt) >= BOARD_WAIT_SECONDS then
+        -- No board confirmed its UID in time (link down, UID read failing): end the wait
+        -- like an unanswered read, so the error screen and its Back replace the dialog.
+        stopWaitingForBoard()
+        boardWaitStartedAt = nil
+        pendingError = "timeout"
       end
     end)
   end
@@ -320,11 +337,10 @@ function esc_forward_vendor.open(opts, config)
   -- only once a board has confirmed its UID. bus.subscribe() replays the last
   -- session.update at once: a board confirmed already starts the read straight away.
   -- Otherwise the read waits for the first confirmed session update, and the editor
-  -- then keeps that board's id.
-  local readSent = false
-
+  -- then keeps that board's id. The wait is bounded (BOARD_WAIT_SECONDS, see the wakeup).
   local function sendRead()
     readSent = true
+    boardWaitStartedAt = nil
     stopWaitingForBoard()
     bus.publish("msp.request", mspModule.buildReadMessage(function(data)
       if disposed then return end
@@ -345,12 +361,12 @@ function esc_forward_vendor.open(opts, config)
 
   trackSession = function(update)
     if readSent or disposed then return end
-    local confirmed = type(update) == "table" and type(update.handshake) == "table"
-      and update.handshake.mcuId == true
-    if not confirmed or update.mcuId == nil then return end
-    readMcuId = update.mcuId
+    local board = boardId.confirmed(update)
+    if board == nil then return end
+    readMcuId = board
     sendRead()
   end
+  boardWaitStartedAt = os.clock()
   bus.subscribe("session.update", trackSession)
 end
 
