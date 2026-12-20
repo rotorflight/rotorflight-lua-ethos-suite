@@ -1304,6 +1304,16 @@ end
 -- The timeout is a give-up bound so a board that never comes back cannot leave
 -- the dialog standing for the rest of the session; it is not how long a normal
 -- reboot takes.
+--
+-- Accepted residual risk (#2875): the reconnect proves that the board is
+-- reachable and is the same board, not that it restarted. A reboot whose frame
+-- was handed to the transport but never acted on, followed by a link drop and
+-- a same-board reconnect inside the wait, settles the owed restart here, and the
+-- page reloads with the new settings still inactive. Nothing closes that gap
+-- yet: the firmware offers no value that changes only across a reboot (MSP_STATUS
+-- has no boot or uptime counter), and the MSP_REBOOT reply is routinely lost on
+-- a real restart (lib/msp_reboot.lua), so neither can serve as evidence. Revisit
+-- when the firmware reports such a counter.
 function PageRuntime:updateRebootWait()
   local wait = self.rebootWait
   if not wait or self.disposed then return end
