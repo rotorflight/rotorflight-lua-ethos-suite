@@ -22,6 +22,8 @@ local preparedConfig = nil
 local preparedW = nil
 local preparedH = nil
 local preparedObjectsLoaded = false
+-- Whether the prepared layout reserved a header row (buildRects()); read by engine.headerDrawn().
+local preparedHeaderDrawn = false
 local wakeCursor = 1
 local wakePassCount = 0
 local wakeCursorFailCount = 0
@@ -310,7 +312,8 @@ local function buildRects(config, screenW, screenH)
     rectCount = addBoxRect(rectCount, box, x, y, bw, bh, false)
   end
 
-  if isFullScreen and headerH > 0 and #headerBoxes > 0 then
+  local headerDrawn = isFullScreen and headerH > 0 and #headerBoxes > 0
+  if headerDrawn then
     local hCols = headerLayout.cols or 1
     local hRows = headerLayout.rows or 1
     local hPad = headerLayout.padding or 0
@@ -326,7 +329,7 @@ local function buildRects(config, screenW, screenH)
   end
 
   for i = rectCount + 1, #boxRects do boxRects[i] = nil end
-  return boxes, headerBoxes
+  return boxes, headerBoxes, headerDrawn
 end
 
 -- maxTypesToLoad paces the *loadfile* step the same way wakeObjects() paces
@@ -338,7 +341,8 @@ local function prepareLayout(config, screenW, screenH, skipObjectLoad, maxTypesT
   config = config or {}
   local sameLayout = preparedConfig == config and preparedW == screenW and preparedH == screenH
   if not sameLayout then
-    local boxes, headerBoxes = buildRects(config, screenW, screenH)
+    local boxes, headerBoxes, headerDrawn = buildRects(config, screenW, screenH)
+    preparedHeaderDrawn = headerDrawn == true
     -- Queued up front regardless of skipObjectLoad, so a later call that
     -- flips skipObjectLoad off (dashboard.lua's shell-only overlay phase
     -- handing off to the real startup warm-up the moment it connects) can
@@ -667,10 +671,18 @@ function engine.wakeup(widget, stateDef, screenW, screenH, options)
   return wakeObjects(maxObjects, stateDef), true
 end
 
+-- True when the prepared layout reserves a header row at the top (full screen, and
+-- the header has boxes after header_boxes is resolved). dashboard.lua places the
+-- Armed label by this, so both come from the same decision.
+function engine.headerDrawn()
+  return preparedConfig ~= nil and preparedHeaderDrawn
+end
+
 function engine.reset()
   preparedConfig = nil
   preparedW = nil
   preparedH = nil
+  preparedHeaderDrawn = false
   preparedObjectsLoaded = false
   wakeCursor = 1
   wakePassCount = 0
