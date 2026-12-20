@@ -9,6 +9,9 @@
 --     session.update snapshot it publishes. A disconnect sets isArmed to nil;
 --     the latch armedUnconfirmed must carry "the model was armed" across that
 --     window and clear only on a fresh "disarmed" answer.
+--     A6 covers the pack voltage the same way: a disconnect drops it, and it is
+--     read only while the link is up, so the next connection cannot judge the
+--     previous pack (the pack-not-full check, #2880).
 --   * The real src/rfsuite/app/page_runtime.lua, through PageRuntime.canSave().
 --     The reboot-after-save gate in performSave() uses the same predicate, but
 --     performSave() is not driven here: it needs the whole save flow. That gate
@@ -139,6 +142,7 @@ local function loadSession(source)
     clear = function() end,
   }
   local armflags = nil
+  local voltage = nil
   local telemetryActive = false
   -- session.wakeup() reads the link through system.getSource(...):state(), and
   -- resolves that source when it loads, so the stub must exist before the load.
@@ -153,6 +157,7 @@ local function loadSession(source)
   session.setTelemetrySensors({
     getValue = function(_, name)
       if name == "armflags" then return armflags end
+      if name == "voltage" then return voltage end
       return nil
     end,
     reset = function() end,
@@ -167,6 +172,7 @@ local function loadSession(source)
 
   return {
     setArmflags = function(value) armflags = value end,
+    setVoltage = function(value) voltage = value end,
     tick = function(active)
       telemetryActive = active
       session.wakeup(spyQueue, "sport", nil, { telemetryState = function() return active end })
@@ -207,6 +213,22 @@ local function runSessionChecks(source)
     check("A4 a fresh disarmed answer clears the latch",
       s and s.isArmed == false and s.armedUnconfirmed == false,
       s and ("isArmed=" .. tostring(s.isArmed) .. " latch=" .. tostring(s.armedUnconfirmed)) or "no snapshot")
+  end
+
+  -- A6: a disconnect drops the pack voltage. The next connection must not judge the old pack
+  -- (tasks/audio_events.lua announcePackNotFull), so the voltage reads nil until it is read again.
+  do
+    local rig = loadSession(source)
+    rig.setArmflags(nil)
+    rig.setVoltage(25.2)
+    rig.tick(true)
+    local before = rig.snapshot()
+    check("A6 precondition: the connected pack voltage is published",
+      before and before.voltage == 25.2, before and ("voltage=" .. tostring(before.voltage)) or "no snapshot")
+    rig.tick(false)
+    local s = rig.snapshot()
+    check("A6 a disconnect drops the pack voltage",
+      s and s.voltage == nil, s and ("voltage=" .. tostring(s.voltage)) or "no snapshot")
   end
 
   -- A5 control: an FC that never reports arm flags is never latched, so a

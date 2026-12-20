@@ -67,7 +67,7 @@ end
 -- ---------------------------------------------------------------------------
 -- 1. Menu: which Diagnostics entries open offline
 -- ---------------------------------------------------------------------------
-local toolSource = io.open(SUITE .. "/app/tool.lua", "r"):read("a")
+local toolSource = io.open(SUITE .. "/app/menu_data.lua", "r"):read("a")
 
 local function entryLine(scriptName)
   for line in toolSource:gmatch("[^\n]+") do

@@ -108,6 +108,10 @@ form = {
     fieldSetters[line.label] = lastFunction(...)
     return permissive()
   end,
+  addBooleanField = function(line, _, ...)
+    fieldSetters[line.label] = lastFunction(...)
+    return permissive()
+  end,
   addChoiceField = function(line, _, ...)
     fieldSetters[line.label] = lastFunction(...)
     return permissive()
@@ -136,7 +140,7 @@ local prefsStore = {saveCalls = 0, saveResult = true}
 local mp = {}
 function mp.pathFor() return "model.ini" end
 function mp.load() return {}, "model.ini" end
-function mp.powerAlerts() return {flighttime = 300, alert_type = 0, becalertvalue = 6.5, rxalertvalue = 7.5} end
+function mp.powerAlerts() return {flighttime = 300, becAlert = false, rxAlert = false, becalertvalue = 6.5, rxalertvalue = 7.5, escTempWarn = 90, escTempCritical = 110} end
 function mp.setPowerAlerts(prefs) return prefs end
 function mp.stats() return {flightcount = 1, lastflighttime = 60, totalflighttime = 600} end
 function mp.setStats(prefs) return prefs end
@@ -151,6 +155,7 @@ package.loaded["rfsuite.lib.model_preferences"] = mp
 package.loaded["rfsuite.lib.settings_store"] = {
   load = function() return {} end,
   saveConfirmEnabled = function() return false end,
+  temperatureUnit = function() return 0 end,
 }
 package.loaded["rfsuite.lib.memstats"] = {print = noop}
 package.loaded["rfsuite.lib.debug_log"] = {print = noop, msp = noop, mspEnabled = function() return false end}
@@ -204,7 +209,7 @@ end
 -- 1. power_alerts
 -- ---------------------------------------------------------------------------
 
-local ALERT_LABEL = "@i18n(app.modules.power.alert_type)@"
+local ALERT_LABEL = "@i18n(app.modules.settings.bec_voltage_alert)@"
 
 local function runAlerts(saveResult)
   resetScenario(saveResult)
@@ -213,7 +218,7 @@ local function runAlerts(saveResult)
   assert(loadfile("lib/bus.lua"))().publish("session.update", {connected = true, mcuId = "A1", handshake = {mcuId = true, apiVersion = true}})
   page.open({onBack = noop})
   bus.publish("session.update", {mcuId = "A1", handshake = {mcuId = true, apiVersion = true}})      -- select a model
-  fieldSetters[ALERT_LABEL](1)                        -- a real edit: now dirty
+  fieldSetters[ALERT_LABEL](true)                     -- a real edit: now dirty
   pressSaveAndConfirm()
 end
 

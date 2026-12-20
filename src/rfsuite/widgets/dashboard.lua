@@ -5,17 +5,40 @@
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 local bus = requireModule("lib/bus.lua")
-local modelPreferences = requireModule("lib/model_preferences.lua")
+local modelPreferences = nil
 local settingsStore = requireModule("lib/settings_store.lua")
 local flightStats = requireModule("lib/flight_stats.lua")
-local dataflashErase = requireModule("lib/msp_dataflash_erase.lua")
-local dataflashSummary = requireModule("lib/msp_dataflash_summary.lua")
-local batteryProfileMsp = requireModule("lib/msp_battery_profile.lua")
+local dataflashErase = nil
+local dataflashSummary = nil
+local batteryProfileMsp = nil
 local batteryProfileIndex = requireModule("lib/battery_profile_index.lua")
 local ethosVersion = requireModule("lib/ethos_version.lua")
 local mspApiVersion = requireModule("lib/msp_api_version.lua")
 local toolbarTargets = requireModule("lib/toolbar_targets.lua")
 local toolTarget = requireModule("lib/tool_target.lua")
+
+-- Connect- and toolbar-action-only codecs: loaded on first use rather than at
+-- boot, so a dashboard that never connects or never presses Erase/Battery
+-- does not carry them (docs/memory-and-module-lifecycle.md section 10).
+local function ensureModelPreferences()
+  if not modelPreferences then modelPreferences = requireModule("lib/model_preferences.lua") end
+  return modelPreferences
+end
+
+local function ensureDataflashErase()
+  if not dataflashErase then dataflashErase = requireModule("lib/msp_dataflash_erase.lua") end
+  return dataflashErase
+end
+
+local function ensureDataflashSummary()
+  if not dataflashSummary then dataflashSummary = requireModule("lib/msp_dataflash_summary.lua") end
+  return dataflashSummary
+end
+
+local function ensureBatteryProfileMsp()
+  if not batteryProfileMsp then batteryProfileMsp = requireModule("lib/msp_battery_profile.lua") end
+  return batteryProfileMsp
+end
 
 -- Only needed once the FC's system_status telemetry has arrived, so it is
 -- loaded on first use rather than with the widget.
@@ -192,6 +215,10 @@ end
 local function ensureDashboardContext()
   if not dashboardContext then
     dashboardContext = requireModule("widgets/dashboard/context.lua")
+    -- This widget keeps the reference in `dashboardContext` for the rest of
+    -- the session, so the settings page must not release the module from
+    -- package.loaded (a second copy would split the preference state).
+    dashboardContext.widgetOwned = true
   end
   return dashboardContext
 end
@@ -340,7 +367,7 @@ local function loadModelDashboard(widget)
     return
   end
 
-  local prefs = modelPreferences.load(widget.mcuId)
+  local prefs = ensureModelPreferences().load(widget.mcuId)
   widget.modelDashboard = normalizeModelDashboard(prefs and prefs.dashboard)
   widget.smartfuelModelType = tonumber(prefs and prefs.battery and prefs.battery.smartfuel_model_type) or 0
 end
@@ -1214,7 +1241,7 @@ local function readBlackboxSummaryAfterErase(widget)
   -- A reply that arrives after its erase has ended, or after a newer erase has started,
   -- must not touch the newer erase.
   local generation = widget.eraseGeneration
-  bus.publish("msp.request", dataflashSummary.buildReadMessage(function(data)
+  bus.publish("msp.request", ensureDataflashSummary().buildReadMessage(function(data)
     if widget.eraseGeneration ~= generation then return end
     widget.eraseReadInFlight = false
     if data then
@@ -1259,7 +1286,7 @@ local function doEraseBlackbox(widget)
     end
   end
 
-  bus.publish("msp.request", dataflashErase.buildWriteMessage(function()
+  bus.publish("msp.request", ensureDataflashErase().buildWriteMessage(function()
     if widget.eraseGeneration ~= generation then return end
     widget.eraseReadPending = true
     widget.eraseNextReadAt = nil
@@ -1399,7 +1426,7 @@ local function writeBatteryProfile(widget, profileIndex, profileName)
     end
   end
 
-  local message = batteryProfileMsp.buildWriteMessage({batteryProfile = profileIndex}, function()
+  local message = ensureBatteryProfileMsp().buildWriteMessage({batteryProfile = profileIndex}, function()
     widget.batteryProfile = profileIndex
     widget.batteryDone = true
   end, function()

@@ -38,6 +38,17 @@ return {
     {category = CATEGORY_TELEMETRY_SENSOR, appId = 0x1081},
     {category = CATEGORY_TELEMETRY_SENSOR, appId = 0x1049},
   },
+  -- The rescue phase: 0 when no rescue runs (#2880). Read by tasks/audio_events.lua when the
+  -- System Status word is not there.
+  rescue = {
+    {category = CATEGORY_TELEMETRY_SENSOR, appId = 0x1204},
+  },
+  -- The pack's cell count as the flight controller reports it (Rotorflight's Cel#, the id the ELRS
+  -- table calls Cell Count). The On Connect pack check reads it where the battery configuration says
+  -- auto-detect (0), as the EdgeTX suite does. Only sent when the sensor is selected in telemetry.
+  cell_count = {
+    {category = CATEGORY_TELEMETRY_SENSOR, appId = 0x1020},
+  },
   throttle_percent = {
     {category = CATEGORY_TELEMETRY_SENSOR, appId = 0x1035},
   },

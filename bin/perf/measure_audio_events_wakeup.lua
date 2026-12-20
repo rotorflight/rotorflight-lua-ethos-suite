@@ -65,8 +65,8 @@ local function makePrototype(source)
     "  if session.connected ~= true then return end\n",
     "")
   remove("announceEscTemp",
-    "  if session.connected ~= true then return end\n",
-    "")
+    "  if not events.temp_esc or session.connected ~= true then\n",
+    "  if not events.temp_esc then\n")
   remove("announceBecRxVoltage",
     "  if session.connected ~= true then return end\n",
     "")

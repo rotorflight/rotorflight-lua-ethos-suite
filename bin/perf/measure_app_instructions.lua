@@ -122,6 +122,8 @@ local task = assert(H.registered.tasks[1], "background task did not register")
 local tool = assert(H.registered.tools[1], "system tool did not register")
 
 -- ROOT_ENTRIES and MENUS are tool.lua locals; create() holds both as upvalues.
+-- They are filled by create() (app/menu_data.lua loads lazily), so they are
+-- read after the tool.create measurement below.
 local function upvalue(fn, name)
   for i = 1, math.huge do
     local n, v = debug.getupvalue(fn, i)
@@ -129,8 +131,6 @@ local function upvalue(fn, name)
     if n == name then return v end
   end
 end
-local ROOT_ENTRIES = assert(upvalue(tool.create, "ROOT_ENTRIES"), "ROOT_ENTRIES not found")
-local MENUS = assert(upvalue(tool.create, "MENUS"), "MENUS not found")
 
 local bus = package.loaded["rfsuite.lib.bus"]
 local connected = false
@@ -175,6 +175,8 @@ if not connected then H.print("ERROR: session never connected") end
 local root = slot("tool.create")
 root.open = H.measure(tool.create)
 root.opened = true
+local ROOT_ENTRIES = assert(upvalue(tool.create, "ROOT_ENTRIES"), "ROOT_ENTRIES not found")
+local MENUS = assert(upvalue(tool.create, "MENUS"), "MENUS not found")
 for _ = 1, 10 do tick(root) end
 
 local function visibleEntries(entries)

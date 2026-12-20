@@ -6613,6 +6613,20 @@
           "reverse_text": false,
           "translation": "ESC Current Limit"
         },
+        "esc_temp_critical": {
+          "english": "ESC temp. critical",
+          "max_length": 18,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "ESC temp. critical"
+        },
+        "esc_temp_warning": {
+          "english": "ESC temp. warning",
+          "max_length": 17,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "ESC temp. warning"
+        },
         "full_cell_voltage": {
           "english": "Full Cell Voltage",
           "max_length": 17,
@@ -8042,19 +8056,40 @@
           "reverse_text": false,
           "translation": "Innstill"
         },
+        "esc_load": {
+          "english": "ESC load",
+          "max_length": 8,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "ESC load"
+        },
+        "esc_load_critical": {
+          "english": "Load critical",
+          "max_length": 13,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "Load critical"
+        },
+        "esc_load_hold": {
+          "english": "Load hold",
+          "max_length": 9,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "Load hold"
+        },
+        "esc_load_warn": {
+          "english": "Load warning",
+          "max_length": 12,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "Load warning"
+        },
         "esc_temperature": {
           "english": "ESC temp",
           "max_length": 8,
           "needs_translation": false,
           "reverse_text": false,
           "translation": "ESC temperatur"
-        },
-        "esc_threshold": {
-          "english": "ESC threshold",
-          "max_length": 13,
-          "needs_translation": false,
-          "reverse_text": false,
-          "translation": "Grense ()"
         },
         "feature_activelook": {
           "english": "Rotorflight ActiveLook",
@@ -8119,6 +8154,27 @@
           "reverse_text": false,
           "translation": "Varsel %"
         },
+        "fuel_finer_below": {
+          "english": "Finer below",
+          "max_length": 11,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "Finer below"
+        },
+        "fuel_finer_off": {
+          "english": "Off",
+          "max_length": 3,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "Off"
+        },
+        "fuel_finer_step": {
+          "english": "Finer step",
+          "max_length": 10,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "Finer step"
+        },
         "fuel_haptic_below": {
           "english": "Low fuel haptic",
           "max_length": 15,
@@ -8139,6 +8195,83 @@
           "needs_translation": false,
           "reverse_text": false,
           "translation": "Governor status"
+        },
+        "governor_state_active": {
+          "english": "Active",
+          "max_length": 6,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "Active"
+        },
+        "governor_state_autorot": {
+          "english": "Autorotation",
+          "max_length": 12,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "Autorotation"
+        },
+        "governor_state_bailout": {
+          "english": "Bailout",
+          "max_length": 7,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "Bailout"
+        },
+        "governor_state_bypass": {
+          "english": "Bypass",
+          "max_length": 6,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Bypass"
+        },
+        "governor_state_idle": {
+          "english": "Idle",
+          "max_length": 4,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "Idle"
+        },
+        "governor_state_lost_hs": {
+          "english": "Lost headspeed",
+          "max_length": 14,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "Lost headspeed"
+        },
+        "governor_state_off": {
+          "english": "Off",
+          "max_length": 3,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "Off"
+        },
+        "governor_state_recovery": {
+          "english": "Recovery",
+          "max_length": 8,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "Recovery"
+        },
+        "governor_state_spoolup": {
+          "english": "Spool-up",
+          "max_length": 8,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "Spool-up"
+        },
+        "governor_state_thr_off": {
+          "english": "Throttle off",
+          "max_length": 12,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "Throttle off"
+        },
+        "initial_fuel": {
+          "english": "SmartFuel start",
+          "max_length": 15,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "SmartFuel-start"
         },
         "link": {
           "english": "Link",
@@ -8168,6 +8301,27 @@
           "reverse_text": false,
           "translation": "Main power lost"
         },
+        "mcu_critical": {
+          "english": "MCU critical",
+          "max_length": 12,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "MCU critical"
+        },
+        "mcu_temperature": {
+          "english": "MCU temp",
+          "max_length": 8,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "MCU temp"
+        },
+        "mcu_threshold": {
+          "english": "MCU warning",
+          "max_length": 11,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "MCU warning"
+        },
         "memory_logs": {
           "english": "Memory logs",
           "max_length": 11,
@@ -8196,6 +8350,27 @@
           "reverse_text": false,
           "translation": "Ingen konfigurerbare temaer er installert på denne enheten"
         },
+        "on_connect": {
+          "english": "On Connect",
+          "max_length": 10,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "Ved tilkobling"
+        },
+        "pack_not_full": {
+          "english": "Pack not full",
+          "max_length": 13,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "Batteri ikke fullt"
+        },
+        "pack_not_full_margin": {
+          "english": "Margin (mV/cell)",
+          "max_length": 16,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "Margin (mV/celle)"
+        },
         "panel_integration": {
           "english": "Integration",
           "max_length": 11,
@@ -8223,6 +8398,27 @@
           "needs_translation": false,
           "reverse_text": false,
           "translation": "Rate Profil"
+        },
+        "rescue_active": {
+          "english": "Rescue on",
+          "max_length": 9,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "Redning på"
+        },
+        "rescue_alerts": {
+          "english": "Rescue",
+          "max_length": 6,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "Redning"
+        },
+        "rescue_off": {
+          "english": "Rescue off",
+          "max_length": 10,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "Redning av"
         },
         "rx_voltage_alert": {
           "english": "RX voltage alert",
@@ -8567,6 +8763,13 @@
           "needs_translation": true,
           "reverse_text": false,
           "translation": "Hold time"
+        },
+        "voltage_reset": {
+          "english": "Reset margin",
+          "max_length": 12,
+          "needs_translation": true,
+          "reverse_text": false,
+          "translation": "Reset margin"
         }
       },
       "setup_wizard": {
