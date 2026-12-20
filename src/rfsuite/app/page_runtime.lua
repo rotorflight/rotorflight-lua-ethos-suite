@@ -287,6 +287,8 @@ end
 --                               true/false for pages whose reboot need is data-dependent.
 --                               A withheld restart, or one that is not seen, stays owed: the
 --                               page's next save restarts even with no change (see owedRestarts).
+--                               That save on a clean page sends the restart alone, with no page
+--                               write and no EEPROM write (see performSave()).
 --                               When a reboot DOES happen the page no longer closes its dialog and
 --                               reports the save done: it holds a "Restarting..." dialog until the
 --                               link drops and the FC answers a fresh handshake, then re-reads
@@ -1260,6 +1262,15 @@ function PageRuntime:performSave(focusFn)
     end)
   end
 
+  -- A clean page's Save only retries the restart it owes (#2874). canSave() enables
+  -- Save on a clean page for that alone, and writing the page again would commit to
+  -- EEPROM whatever other pages have changed in RAM since. So no page values are
+  -- written and MSP_EEPROM_WRITE is not sent; the restart goes out on its own.
+  if self.dirty ~= true then
+    if not restartIfRequested() then closeSave() end
+    return
+  end
+
   writeSource(1)
 end
 
@@ -1293,6 +1304,16 @@ end
 -- The timeout is a give-up bound so a board that never comes back cannot leave
 -- the dialog standing for the rest of the session; it is not how long a normal
 -- reboot takes.
+--
+-- Accepted residual risk (#2875): the reconnect proves that the board is
+-- reachable and is the same board, not that it restarted. A reboot whose frame
+-- was handed to the transport but never acted on, followed by a link drop and
+-- a same-board reconnect inside the wait, settles the owed restart here, and the
+-- page reloads with the new settings still inactive. Nothing closes that gap
+-- yet: the firmware offers no value that changes only across a reboot (MSP_STATUS
+-- has no boot or uptime counter), and the MSP_REBOOT reply is routinely lost on
+-- a real restart (lib/msp_reboot.lua), so neither can serve as evidence. Revisit
+-- when the firmware reports such a counter.
 function PageRuntime:updateRebootWait()
   local wait = self.rebootWait
   if not wait or self.disposed then return end

@@ -2183,6 +2183,13 @@
           "reverse_text": false,
           "max_length": 8
         },
+        "dashboard_theme_not_installed_fmt": {
+          "english": "%s (not installed)",
+          "translation": "%s (fehlt)",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 24
+        },
         "dashboard_theme_use_same": {
           "english": "Use same theme",
           "translation": "Benutze dasselbe Design",

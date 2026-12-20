@@ -1876,6 +1876,12 @@
           "needs_translation": false,
           "max_length": 8
         },
+        "dashboard_theme_not_installed_fmt": {
+          "english": "%s (not installed)",
+          "translation": "%s (not installed)",
+          "needs_translation": false,
+          "max_length": 24
+        },
         "dashboard_theme_use_same": {
           "english": "Use same theme",
           "translation": "Use same theme",

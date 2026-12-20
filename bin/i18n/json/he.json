@@ -2183,6 +2183,13 @@
           "translation": "מנוטרל",
           "reverse_text": true
         },
+        "dashboard_theme_not_installed_fmt": {
+          "english": "%s (not installed)",
+          "max_length": 24,
+          "needs_translation": false,
+          "translation": "%s (לא מותקן)",
+          "reverse_text": true
+        },
         "dashboard_theme_use_same": {
           "english": "Use same theme",
           "translation": "השתמש באותו נושא",

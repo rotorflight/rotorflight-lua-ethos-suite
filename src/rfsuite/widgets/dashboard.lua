@@ -700,7 +700,8 @@ local function drawToolbar(widget, w, h)
 
   local x, y, barW, barH = toolbarBounds(widget, w, h)
   local colors = toolbarColors()
-  local slots = 6
+  -- One slot per item: the items share the full width, so the row is centred.
+  local slots = #TOOLBAR_ITEMS
   local itemW = barW / slots
   local lowRes = barW <= 640
   local slotPad = lowRes and 6 or 12
@@ -2090,6 +2091,22 @@ local function drawFooterAlert(widget, w, h)
   if widget.connected == true then drawStatusBanner(widget, w, h) end
 end
 
+-- Focus frame: shows which widget receives the rotary and PAGE keys. paint()
+-- reads lcd.hasFocus(); event() invalidates on key input so the frame follows
+-- a focus change without waiting for an unrelated repaint.
+local FOCUS_FRAME = lcd.RGB(255, 170, 0, 1) -- yellow accent, as tune_advisor uses in dark mode
+local FOCUS_FRAME_T = 3
+
+local function drawFocusFrame(w, h)
+  if not (lcd.hasFocus and lcd.hasFocus()) then return end
+  local t = FOCUS_FRAME_T
+  lcd.color(FOCUS_FRAME)
+  lcd.drawFilledRectangle(0, 0, w, t)
+  lcd.drawFilledRectangle(0, h - t, w, t)
+  lcd.drawFilledRectangle(0, 0, t, h)
+  lcd.drawFilledRectangle(w - t, 0, t, h)
+end
+
 local function paint(widget)
   sampleStackFromPaint()
   local w, h = lcd.getWindowSize()
@@ -2100,6 +2117,7 @@ local function paint(widget)
   -- (bin/perf/measure_dashboard_instructions.lua). Boxes not yet woken paint
   -- their placeholder shell until wakeup() reaches them.
   if paintDashboard(widget, w, h) == false then
+    drawFocusFrame(w, h)
     requestPaint(widget)
     invalidateWidgetGlobal(widget)
     return
@@ -2123,6 +2141,7 @@ local function paint(widget)
     if not ok then
       if isInstructionBudgetError(err) then
         widget.dashboardPaintRetryPending = true
+        drawFocusFrame(w, h)
         requestPaint(widget)
         return
       end
@@ -2130,6 +2149,9 @@ local function paint(widget)
       setInfoPanelVisible(widget, false)
     end
   end
+  -- After the toolbar and the info panel, which both paint opaque areas that
+  -- would hide the frame edges, and before the armed bar and footer alert.
+  drawFocusFrame(w, h)
   -- Last, so the armed bar stays on top of the info panel and the toolbar dim.
   drawArmedWarning(widget, w, h)
   drawFooterAlert(widget, w, h)
@@ -2143,6 +2165,7 @@ local function consumeTouchEvents()
 end
 
 local function event(widget, category, value, x, y)
+  if category == EVT_KEY then invalidateWidget(widget) end
   if widget.gestureConsumeUntilTouchEnd and category == EVT_TOUCH then
     local now = clock()
     local staleConsume = widget.gestureConsumeStartedAt > 0 and (now - widget.gestureConsumeStartedAt) >= GESTURE_CONSUME_TIMEOUT
