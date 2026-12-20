@@ -11,6 +11,8 @@ Choose what each of the five tiles of the dashboard toolbar opens, under
 the dashboard, or with a long press of PAGE while the widget has focus (see
 [dashboard controls](../../../dashboard/controls.md)).
 
+![Toolbar settings with PIDs at Position 5](../../../dashboard/screenshots/toolbar-settings-pids.png)
+
 The page has one choice per position, *Position 1* to *Position 5*, from left to
 right. The default is the layout the toolbar has always shown:
 
