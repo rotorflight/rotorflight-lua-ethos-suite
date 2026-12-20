@@ -44,6 +44,8 @@ comes from the rotary: a short press on it selects the widget. The frame is the
 sign that the long PAGE press and the Exit key reach the toolbar and the info
 panel. Without it, a long PAGE press does nothing.
 
+![Dashboard with the focus frame](screenshots/focus-frame-2-focused.png)
+
 ## Armed warning
 
 While the model is armed, the dashboard shows a red bar across the top edge with an
