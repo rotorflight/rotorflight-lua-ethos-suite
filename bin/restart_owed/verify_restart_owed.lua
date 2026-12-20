@@ -24,7 +24,11 @@
 --     * another board and another page do not take it over;
 --     * a board that has not given its MCU id keeps nothing;
 --     * control: a restart that was seen owes nothing, so the next unchanged
---       page keeps Save disabled.
+--       page keeps Save disabled;
+--     * a Save on a clean page whose only debt is the restart sends MSP_REBOOT
+--       alone: no page write and no MSP_EEPROM_WRITE, so values another page
+--       changed in RAM are not committed (#2874). A changed save still writes
+--       the page and commits, as control.
 --   The queue half loads the real tasks/msp/queue.lua and common.lua with a
 --   transport that can refuse a frame: msg.sent must mean a frame was handed
 --   to the transport, not merely that mspSendRequest() armed mspTxBuf. A reboot
@@ -36,7 +40,8 @@
 --   for the owed restart, and the "an unchanged save restarts" checks go red when
 --   performSave() does not add it to its decision. --self-test loads copies with
 --   one of those lines spliced back to its pre-fix form and requires the gates to
---   go red; the queue splice reintroduces msg.sent at buffer-arm time.
+--   go red. The clean-page splice writes a clean page's values and EEPROM again,
+--   and the queue splice reintroduces msg.sent at buffer-arm time.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -137,6 +142,8 @@ _G.lcd = {
 
 local sessionHandlers = {}
 local reboots = 0
+-- Page value writes and MSP_EEPROM_WRITE frames the bus has seen (#2874)
+local pageWrites, eepromWrites = 0, 0
 local onRebootPublish = nil
 -- What the page last told its header's Save button
 local saveButtonEnabled = nil
@@ -186,6 +193,8 @@ package.loaded["rfsuite.lib.bus"] = {
       message.processReply(message, STATUS_BYTES)
       return
     end
+    if message.pageWrite then pageWrites = pageWrites + 1 end
+    if message.isEeprom then eepromWrites = eepromWrites + 1 end
     if message.isReboot then
       -- A board that restarts does not answer the command that restarts it.
       reboots = reboots + 1
@@ -214,7 +223,7 @@ package.loaded["rfsuite.lib.settings_store"] = {
 }
 package.loaded["rfsuite.lib.msp_eeprom"] = {
   buildWriteMessage = function(onWritten, onError)
-    return { onData = onWritten, onError = onError }
+    return { isEeprom = true, onData = onWritten, onError = onError }
   end,
 }
 package.loaded["rfsuite.lib.msp_reboot"] = {
@@ -288,7 +297,7 @@ local function openPage(class, config)
         return { onData = onData, onError = onError }
       end,
       buildWriteMessage = function(_, onData, onError)
-        return { onData = onData, onError = onError }
+        return { pageWrite = true, onData = onData, onError = onError }
       end,
     },
     opts = opts,
@@ -359,6 +368,7 @@ end
 local function reset()
   sessionHandlers = {}
   reboots = 0
+  pageWrites, eepromWrites = 0, 0
   onRebootPublish = nil
   saveButtonEnabled = nil
   fakeClock = 0
@@ -573,6 +583,40 @@ local function otherBoardDuringWait(class)
   return r
 end
 
+-- A Save on a clean page whose only debt is the restart (#2874). It retries the
+-- restart and writes nothing: no page values, no MSP_EEPROM_WRITE, so the values
+-- another page changed in RAM are not committed to EEPROM.
+local function cleanSaveRestartsOnly(class)
+  reset()
+  local page = openPage(class, { rebootIfChanged = true })
+  page.load()
+  page.saveChanged()
+  restartNotSeen(page)
+  local r = { canSaveOwed = page.canSave() }
+  local rebootsBefore, pagesBefore, eepromBefore = reboots, pageWrites, eepromWrites
+  page.saveUnchanged()
+  r.rebootsDelta = reboots - rebootsBefore
+  r.pageWritesDelta = pageWrites - pagesBefore
+  r.eepromDelta = eepromWrites - eepromBefore
+  r.waiting = page.waiting()
+  restartSeen(page)
+  r.canSaveAfterSeen = page.canSave()
+  return r
+end
+
+-- Control: a changed save still writes the page and commits EEPROM.
+local function changedSaveWrites(class)
+  reset()
+  local page = openPage(class, { rebootIfChanged = true })
+  page.load()
+  local pagesBefore, eepromBefore = pageWrites, eepromWrites
+  page.saveChanged()
+  local r = { pageWrites = pageWrites - pagesBefore, eepromWrites = eepromWrites - eepromBefore }
+  -- The restart is seen, so no debt outlives this scenario (owedRestarts is shared by the run)
+  restartSeen(page)
+  return r
+end
+
 -- ── run ────────────────────────────────────────────────────────────────────
 
 -- Returns the number of failed gate checks for the class
@@ -616,6 +660,19 @@ local function run(class)
   gate("still owed when the first board is back", o.owedBackOnA == true)
   check("another page does not owe it", o.canSaveOtherPage == false)
   check("a seen restart sent by another page settles it", o.owedAfterOtherPageRestart == false)
+
+  if not quiet then out("a clean page's save with an owed restart only restarts") end
+  local w = cleanSaveRestartsOnly(class)
+  gate("Save on the clean page with the restart owed is available", w.canSaveOwed == true)
+  gate("that save sends MSP_REBOOT", w.rebootsDelta == 1, "reboots=" .. w.rebootsDelta)
+  gate("that save writes no page values", w.pageWritesDelta == 0, "page writes=" .. w.pageWritesDelta)
+  gate("that save sends no MSP_EEPROM_WRITE", w.eepromDelta == 0, "EEPROM writes=" .. w.eepromDelta)
+  check("and waits for that restart", w.waiting == true)
+  check("a seen restart settles it", w.canSaveAfterSeen == false)
+  local cw = changedSaveWrites(class)
+  check("control: a changed save writes the page values", cw.pageWrites >= 1, "page writes=" .. cw.pageWrites)
+  check("control: a changed save sends MSP_EEPROM_WRITE once", cw.eepromWrites == 1,
+    "EEPROM writes=" .. cw.eepromWrites)
 
   if not quiet then out("a board without an MCU id keeps nothing") end
   local n = noBoardId(class)
@@ -729,6 +786,11 @@ if selfTest then
   out("")
   out("--self-test: the gates must go red on the pre-fix lines")
   local splices = {
+    {
+      label = "performSave() writing a clean page again",
+      from = "  if self.dirty ~= true then\n    if not restartIfRequested() then closeSave() end\n    return\n  end\n\n  writeSource(1)",
+      to = "  writeSource(1)",
+    },
     {
       label = "canSave() without the owed restart",
       from = "and (self.dirty == true or self:restartOwed())",
