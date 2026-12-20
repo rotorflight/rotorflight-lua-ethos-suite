@@ -178,6 +178,14 @@ local function reopenAndSmallRadio()
   r.open(); r.pick()
   check("two switches: idle up and the profile share one",
     r.get("arm") ~= r.get("idle_up") and r.get("profile") == r.get("idle_up") and r.get("profile") >= 1)
+  -- Arm takes switch 2: idle up moves to 1, and the profile shares it with idle up.
+  r.set("arm", 2)
+  check("two switches: arm takes idle up's switch and idle up and the profile move together",
+    r.get("arm") == 2 and r.get("idle_up") == 1 and r.get("profile") == 1)
+
+  r = radio(1)
+  r.open(); r.pick(); r.next()
+  check("one switch: required functions without a switch make no mixes", #r.mixes == 0)
 end
 
 local cases = {defaults, chosenSwitchReachesModel, sharing, optional, reopenAndSmallRadio}
@@ -207,6 +215,10 @@ if arg and arg[1] == "--self-test" then
   broken("switches stay locked for a new model", "app/model_wizard.lua", "rebuild = rebuild or created", "")
   broken("arm may share a switch", "app/model_wizard.lua", "and not mayShare(key, row.key)", "and false")
   broken("arm left without a switch", "app/model_wizard.lua", "if number == 0 and not row.optional then", "if false then")
+  broken("idle up moves without the profile", "app/model_wizard.lua",
+    "if partner and selected[partner] == value then selected[partner] = number end", "")
+  broken("required function without a switch makes mixes", "app/model_wizard.lua",
+    "if not row.optional and selected[row.key] == 0 then return end", "")
   broken("two sticks swapped", "app/model_wizard.lua", "ANALOG_STICK_THROTTLE", "ANALOG_STICK_ELEVATOR")
 end
 

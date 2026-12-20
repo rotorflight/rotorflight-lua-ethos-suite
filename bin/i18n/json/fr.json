@@ -9206,8 +9206,8 @@
         },
         "profile": {
           "english": "Profile and rates",
-          "translation": "Profile and rates",
-          "needs_translation": true,
+          "translation": "Profil et rates",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 17
         },
@@ -9227,92 +9227,92 @@
         },
         "backup": {
           "english": "Backup battery",
-          "translation": "Backup battery",
-          "needs_translation": true,
+          "translation": "Pile secours",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 14
         },
         "none": {
           "english": "None",
-          "translation": "None",
-          "needs_translation": true,
+          "translation": "Non",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 4
         },
         "next_steps": {
           "english": "After the model is created:",
-          "translation": "After the model is created:",
-          "needs_translation": true,
+          "translation": "Une fois le mod\u00e8le cr\u00e9\u00e9 :",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 27
         },
         "next_module": {
           "english": "1. Model > RF system: turn the module on and bind.",
-          "translation": "1. Model > RF system: turn the module on and bind.",
-          "needs_translation": true,
+          "translation": "1. Mod\u00e8le > Syst\u00e8me RF : allumez et liez.",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 50
         },
         "next_task": {
           "english": "2. Model > Lua: turn on Rotorflight [Background].",
-          "translation": "2. Model > Lua: turn on Rotorflight [Background].",
-          "needs_translation": true,
+          "translation": "2. Mod\u00e8le > Lua : lancer Rotorflight [Background]",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 49
         },
         "next_setup": {
           "english": "3. Rotorflight > Wizards > Model setup: set up the helicopter.",
-          "translation": "3. Rotorflight > Wizards > Model setup: set up the helicopter.",
-          "needs_translation": true,
+          "translation": "3. Rotorflight > Assistants > Mod\u00e8le : configurez l'h\u00e9lico.",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 62
         },
         "sticks_title": {
           "english": "Before you start",
-          "translation": "Before you start",
-          "needs_translation": true,
+          "translation": "Avant de d\u00e9buter",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 16
         },
         "sticks_message": {
           "english": "System > Sticks > First four channels fixed must be OFF while the model is made. If you change it, start this wizard again.",
-          "translation": "System > Sticks > First four channels fixed must be OFF while the model is made. If you change it, start this wizard again.",
-          "needs_translation": true,
+          "translation": "Syst\u00e8me > Sticks > First four channels fixed doit \u00eatre OFF \u00e0 la cr\u00e9ation du mod\u00e8le. Si vous changez, relancez l'assistant.",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 123
         },
         "sticks_open": {
           "english": "Open Sticks",
-          "translation": "Open Sticks",
-          "needs_translation": true,
+          "translation": "Ouvrir",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 11
         },
         "sticks_off": {
           "english": "It is OFF",
-          "translation": "It is OFF",
-          "needs_translation": true,
+          "translation": "C'est OFF",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 9
         },
         "locked": {
           "english": "The model has these switches now. To change them, go back once more and pick Rotorflight again.",
-          "translation": "The model has these switches now. To change them, go back once more and pick Rotorflight again.",
-          "needs_translation": true,
+          "translation": "Le mod\u00e8le a ces interrupteurs. Pour les changer, revenez d'une \u00e9tape et reprenez Rotorflight.",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 95
         },
         "tuning": {
           "english": "Knob and trims",
-          "translation": "Knob and trims",
-          "needs_translation": true,
+          "translation": "Molette, trims",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 14
         },
         "next_sticks": {
           "english": "4. First four channels fixed can go back ON.",
-          "translation": "4. First four channels fixed can go back ON.",
-          "needs_translation": true,
+          "translation": "4. First four channels fixed : remettre ON.",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 44
         }

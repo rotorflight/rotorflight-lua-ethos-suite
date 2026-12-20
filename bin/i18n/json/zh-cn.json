@@ -9192,127 +9192,127 @@
       "model_wizard": {
         "arm": {
           "english": "Arm",
-          "translation": "Arm",
-          "needs_translation": true,
+          "translation": "\u89e3\u9501",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 3
         },
         "idle_up": {
           "english": "Idle up",
-          "translation": "Idle up",
-          "needs_translation": true,
+          "translation": "\u6020\u901f\u63d0\u5347",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 7
         },
         "profile": {
           "english": "Profile and rates",
-          "translation": "Profile and rates",
-          "needs_translation": true,
+          "translation": "\u914d\u7f6e\u4e0e\u901f\u7387",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 17
         },
         "rescue": {
           "english": "Rescue",
-          "translation": "Rescue",
-          "needs_translation": true,
+          "translation": "\u6551\u63f4",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 6
         },
         "blackbox": {
           "english": "Blackbox",
-          "translation": "Blackbox",
-          "needs_translation": true,
+          "translation": "\u9ed1\u5323\u5b50",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 8
         },
         "backup": {
           "english": "Backup battery",
-          "translation": "Backup battery",
-          "needs_translation": true,
+          "translation": "\u5907\u7528\u7535\u6c60",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 14
         },
         "none": {
           "english": "None",
-          "translation": "None",
-          "needs_translation": true,
+          "translation": "\u65e0",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 4
         },
         "next_steps": {
           "english": "After the model is created:",
-          "translation": "After the model is created:",
-          "needs_translation": true,
+          "translation": "\u521b\u5efa\u6a21\u578b\u540e\uff1a",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 27
         },
         "next_module": {
           "english": "1. Model > RF system: turn the module on and bind.",
-          "translation": "1. Model > RF system: turn the module on and bind.",
-          "needs_translation": true,
+          "translation": "1. \u6a21\u578b > RF \u7cfb\u7edf\uff1a\u5f00\u542f\u6a21\u5757\u5e76\u5bf9\u9891\u3002",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 50
         },
         "next_task": {
           "english": "2. Model > Lua: turn on Rotorflight [Background].",
-          "translation": "2. Model > Lua: turn on Rotorflight [Background].",
-          "needs_translation": true,
+          "translation": "2. \u6a21\u578b > Lua\uff1a\u5f00\u542f Rotorflight [Background]\u3002",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 49
         },
         "next_setup": {
           "english": "3. Rotorflight > Wizards > Model setup: set up the helicopter.",
-          "translation": "3. Rotorflight > Wizards > Model setup: set up the helicopter.",
-          "needs_translation": true,
+          "translation": "3. Rotorflight > \u5411\u5bfc > \u6a21\u578b\u8bbe\u7f6e\uff1a\u8bbe\u7f6e\u76f4\u5347\u673a\u3002",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 62
         },
         "sticks_title": {
           "english": "Before you start",
-          "translation": "Before you start",
-          "needs_translation": true,
+          "translation": "\u5f00\u59cb\u4e4b\u524d",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 16
         },
         "sticks_message": {
           "english": "System > Sticks > First four channels fixed must be OFF while the model is made. If you change it, start this wizard again.",
-          "translation": "System > Sticks > First four channels fixed must be OFF while the model is made. If you change it, start this wizard again.",
-          "needs_translation": true,
+          "translation": "\u7cfb\u7edf > Sticks > First four channels fixed \u987b\u4e3a\u5173\u95ed\u72b6\u6001\uff0c\u76f4\u5230\u6a21\u578b\u521b\u5efa\u5b8c\u6210\u3002\u5982\u679c\u66f4\u6539\u4e86\u5b83\uff0c\u8bf7\u91cd\u65b0\u542f\u52a8\u6b64\u5411\u5bfc\u3002",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 123
         },
         "sticks_open": {
           "english": "Open Sticks",
-          "translation": "Open Sticks",
-          "needs_translation": true,
+          "translation": "\u6253\u5f00",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 11
         },
         "sticks_off": {
           "english": "It is OFF",
-          "translation": "It is OFF",
-          "needs_translation": true,
+          "translation": "\u5df2\u5173\u95ed",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 9
         },
         "locked": {
           "english": "The model has these switches now. To change them, go back once more and pick Rotorflight again.",
-          "translation": "The model has these switches now. To change them, go back once more and pick Rotorflight again.",
-          "needs_translation": true,
+          "translation": "\u6a21\u578b\u73b0\u5728\u6709\u4e86\u8fd9\u4e9b\u5f00\u5173\u3002\u8981\u66f4\u6539\uff0c\u8bf7\u8fd4\u56de\u4e00\u6b21\u5e76\u91cd\u65b0\u9009\u62e9 Rotorflight\u3002",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 95
         },
         "tuning": {
           "english": "Knob and trims",
-          "translation": "Knob and trims",
-          "needs_translation": true,
+          "translation": "\u65cb\u94ae\u4e0e\u5fae\u8c03",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 14
         },
         "next_sticks": {
           "english": "4. First four channels fixed can go back ON.",
-          "translation": "4. First four channels fixed can go back ON.",
-          "needs_translation": true,
+          "translation": "4. First four channels fixed \u53ef\u4ee5\u91cd\u65b0\u5f00\u542f\u3002",
+          "needs_translation": false,
           "reverse_text": false,
           "max_length": 44
         }

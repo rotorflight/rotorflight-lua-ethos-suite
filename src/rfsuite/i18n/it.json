@@ -5832,9 +5832,9 @@
         "backup": {
           "english": "Backup battery",
           "max_length": 14,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Backup battery"
+          "translation": "Batt. backup"
         },
         "blackbox": {
           "english": "Blackbox",
@@ -5853,58 +5853,58 @@
         "locked": {
           "english": "The model has these switches now. To change them, go back once more and pick Rotorflight again.",
           "max_length": 95,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "The model has these switches now. To change them, go back once more and pick Rotorflight again."
+          "translation": "Il modello ha questi interruttori. Per cambiarli, torna indietro e scegli di nuovo Rotorflight."
         },
         "next_module": {
           "english": "1. Model > RF system: turn the module on and bind.",
           "max_length": 50,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "1. Model > RF system: turn the module on and bind."
+          "translation": "1. Modello > Sistema RF: accendere e bindare."
         },
         "next_setup": {
           "english": "3. Rotorflight > Wizards > Model setup: set up the helicopter.",
           "max_length": 62,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "3. Rotorflight > Wizards > Model setup: set up the helicopter."
+          "translation": "3. Rotorflight > Config. guidata: configurare l'elicottero."
         },
         "next_steps": {
           "english": "After the model is created:",
           "max_length": 27,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "After the model is created:"
+          "translation": "Dopo la creazione:"
         },
         "next_sticks": {
           "english": "4. First four channels fixed can go back ON.",
           "max_length": 44,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "4. First four channels fixed can go back ON."
+          "translation": "4. First four channels fixed: di nuovo ON."
         },
         "next_task": {
           "english": "2. Model > Lua: turn on Rotorflight [Background].",
           "max_length": 49,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "2. Model > Lua: turn on Rotorflight [Background]."
+          "translation": "2. Modello > Lua: avvia Rotorflight [Background]."
         },
         "none": {
           "english": "None",
           "max_length": 4,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "None"
+          "translation": "No"
         },
         "profile": {
           "english": "Profile and rates",
           "max_length": 17,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Profile and rates"
+          "translation": "Profilo e rate"
         },
         "rescue": {
           "english": "Rescue",
@@ -5916,37 +5916,37 @@
         "sticks_message": {
           "english": "System > Sticks > First four channels fixed must be OFF while the model is made. If you change it, start this wizard again.",
           "max_length": 123,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "System > Sticks > First four channels fixed must be OFF while the model is made. If you change it, start this wizard again."
+          "translation": "Sistema > Sticks > First four channels fixed deve essere OFF durante la creazione. Se lo cambi, riavvia la config. guidata."
         },
         "sticks_off": {
           "english": "It is OFF",
           "max_length": 9,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "It is OFF"
+          "translation": "È OFF"
         },
         "sticks_open": {
           "english": "Open Sticks",
           "max_length": 11,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Open Sticks"
+          "translation": "Apri"
         },
         "sticks_title": {
           "english": "Before you start",
           "max_length": 16,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Before you start"
+          "translation": "Attenzione"
         },
         "tuning": {
           "english": "Knob and trims",
           "max_length": 14,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Knob and trims"
+          "translation": "Manopola, trim"
         }
       },
       "modes": {

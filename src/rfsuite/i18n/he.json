@@ -5832,121 +5832,121 @@
         "backup": {
           "english": "Backup battery",
           "max_length": 14,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Backup battery"
+          "translation": "סוללת גיבוי"
         },
         "blackbox": {
           "english": "Blackbox",
           "max_length": 8,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Blackbox"
+          "translation": "בלקבוקס"
         },
         "idle_up": {
           "english": "Idle up",
           "max_length": 7,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Idle up"
+          "translation": "אידל אפ"
         },
         "locked": {
           "english": "The model has these switches now. To change them, go back once more and pick Rotorflight again.",
           "max_length": 95,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "The model has these switches now. To change them, go back once more and pick Rotorflight again."
+          "translation": "למודל יש כעת את המתגים האלה. כדי לשנות, חזרו אחורה פעם נוספת ובחרו שוב ב-Rotorflight."
         },
         "next_module": {
           "english": "1. Model > RF system: turn the module on and bind.",
           "max_length": 50,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "1. Model > RF system: turn the module on and bind."
+          "translation": "1. מודל > מערכת RF: הפעילו את המודול וצמדו אותו."
         },
         "next_setup": {
           "english": "3. Rotorflight > Wizards > Model setup: set up the helicopter.",
           "max_length": 62,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "3. Rotorflight > Wizards > Model setup: set up the helicopter."
+          "translation": "3. Rotorflight > אשפים > הגדרת מודל: הגדירו את המסוק."
         },
         "next_steps": {
           "english": "After the model is created:",
           "max_length": 27,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "After the model is created:"
+          "translation": "לאחר יצירת המודל:"
         },
         "next_sticks": {
           "english": "4. First four channels fixed can go back ON.",
           "max_length": 44,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "4. First four channels fixed can go back ON."
+          "translation": "4. First four channels fixed: חזרה ל-ON."
         },
         "next_task": {
           "english": "2. Model > Lua: turn on Rotorflight [Background].",
           "max_length": 49,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "2. Model > Lua: turn on Rotorflight [Background]."
+          "translation": "2. מודל > Lua: הפעל את Rotorflight [Background]."
         },
         "none": {
           "english": "None",
           "max_length": 4,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "None"
+          "translation": "אין"
         },
         "profile": {
           "english": "Profile and rates",
           "max_length": 17,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Profile and rates"
+          "translation": "פרופיל ורייטס"
         },
         "rescue": {
           "english": "Rescue",
           "max_length": 6,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Rescue"
+          "translation": "חילוץ"
         },
         "sticks_message": {
           "english": "System > Sticks > First four channels fixed must be OFF while the model is made. If you change it, start this wizard again.",
           "max_length": 123,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "System > Sticks > First four channels fixed must be OFF while the model is made. If you change it, start this wizard again."
+          "translation": "מערכת > Sticks > First four channels fixed חייב להיות כבוי בזמן יצירת המודל. אם משנים אותו, הפעילו מחדש את האשף."
         },
         "sticks_off": {
           "english": "It is OFF",
           "max_length": 9,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "It is OFF"
+          "translation": "הוא כבוי"
         },
         "sticks_open": {
           "english": "Open Sticks",
           "max_length": 11,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Open Sticks"
+          "translation": "פתח"
         },
         "sticks_title": {
           "english": "Before you start",
           "max_length": 16,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Before you start"
+          "translation": "לפני שמתחילים"
         },
         "tuning": {
           "english": "Knob and trims",
           "max_length": 14,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Knob and trims"
+          "translation": "כפתור, טרימים"
         }
       },
       "modes": {

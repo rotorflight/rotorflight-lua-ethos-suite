@@ -5825,128 +5825,128 @@
         "arm": {
           "english": "Arm",
           "max_length": 3,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Arm"
+          "translation": "解锁"
         },
         "backup": {
           "english": "Backup battery",
           "max_length": 14,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Backup battery"
+          "translation": "备用电池"
         },
         "blackbox": {
           "english": "Blackbox",
           "max_length": 8,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Blackbox"
+          "translation": "黑匣子"
         },
         "idle_up": {
           "english": "Idle up",
           "max_length": 7,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Idle up"
+          "translation": "怠速提升"
         },
         "locked": {
           "english": "The model has these switches now. To change them, go back once more and pick Rotorflight again.",
           "max_length": 95,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "The model has these switches now. To change them, go back once more and pick Rotorflight again."
+          "translation": "模型现在有了这些开关。要更改，请返回一次并重新选择 Rotorflight。"
         },
         "next_module": {
           "english": "1. Model > RF system: turn the module on and bind.",
           "max_length": 50,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "1. Model > RF system: turn the module on and bind."
+          "translation": "1. 模型 > RF 系统：开启模块并对频。"
         },
         "next_setup": {
           "english": "3. Rotorflight > Wizards > Model setup: set up the helicopter.",
           "max_length": 62,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "3. Rotorflight > Wizards > Model setup: set up the helicopter."
+          "translation": "3. Rotorflight > 向导 > 模型设置：设置直升机。"
         },
         "next_steps": {
           "english": "After the model is created:",
           "max_length": 27,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "After the model is created:"
+          "translation": "创建模型后："
         },
         "next_sticks": {
           "english": "4. First four channels fixed can go back ON.",
           "max_length": 44,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "4. First four channels fixed can go back ON."
+          "translation": "4. First four channels fixed 可以重新开启。"
         },
         "next_task": {
           "english": "2. Model > Lua: turn on Rotorflight [Background].",
           "max_length": 49,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "2. Model > Lua: turn on Rotorflight [Background]."
+          "translation": "2. 模型 > Lua：开启 Rotorflight [Background]。"
         },
         "none": {
           "english": "None",
           "max_length": 4,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "None"
+          "translation": "无"
         },
         "profile": {
           "english": "Profile and rates",
           "max_length": 17,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Profile and rates"
+          "translation": "配置与速率"
         },
         "rescue": {
           "english": "Rescue",
           "max_length": 6,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Rescue"
+          "translation": "救援"
         },
         "sticks_message": {
           "english": "System > Sticks > First four channels fixed must be OFF while the model is made. If you change it, start this wizard again.",
           "max_length": 123,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "System > Sticks > First four channels fixed must be OFF while the model is made. If you change it, start this wizard again."
+          "translation": "系统 > Sticks > First four channels fixed 须为关闭状态，直到模型创建完成。如果更改了它，请重新启动此向导。"
         },
         "sticks_off": {
           "english": "It is OFF",
           "max_length": 9,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "It is OFF"
+          "translation": "已关闭"
         },
         "sticks_open": {
           "english": "Open Sticks",
           "max_length": 11,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Open Sticks"
+          "translation": "打开"
         },
         "sticks_title": {
           "english": "Before you start",
           "max_length": 16,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Before you start"
+          "translation": "开始之前"
         },
         "tuning": {
           "english": "Knob and trims",
           "max_length": 14,
-          "needs_translation": true,
+          "needs_translation": false,
           "reverse_text": false,
-          "translation": "Knob and trims"
+          "translation": "旋钮与微调"
         }
       },
       "modes": {

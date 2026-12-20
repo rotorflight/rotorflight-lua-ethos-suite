@@ -103,6 +103,9 @@ local function assign(key, value)
         return
       end
       selected[row.key] = number
+      -- Idle up and the profile share a switch, so the one that moves takes the other along.
+      local partner = (row.key == "idle" and "profile") or (row.key == "profile" and "idle") or nil
+      if partner and selected[partner] == value then selected[partner] = number end
     end
   end
 end
@@ -193,6 +196,11 @@ end
 
 function wizard.createMixes()
   if created then return end
+  -- Arm, idle up and the profile each need a switch. A radio with too few makes no
+  -- mixes, rather than a constant output for one of them.
+  for _, row in ipairs(ROWS) do
+    if not row.optional and selected[row.key] == 0 then return end
+  end
   created = true
   inputMix("ROLL", CATEGORY_ANALOG, ANALOG_STICK_AILERON)
   inputMix("PITCH", CATEGORY_ANALOG, ANALOG_STICK_ELEVATOR)

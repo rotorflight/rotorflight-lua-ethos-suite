@@ -42,9 +42,10 @@ Once the model is made, the setting can go back ON. The model keeps its channels
 
 - A switch sends -100 up, 0 in the middle and +100 down. Up is off.
 - If you pick a switch that another function uses, the other one moves to a free switch, or to none if it
-  is optional. Only *Idle up* and *Profile and rates* can share a switch. If no switch is free for
-  *Arm*, *Idle up* or *Profile and rates*, your choice is not taken.
-- A radio with fewer switches starts with other defaults.
+  is optional. Only *Idle up* and *Profile and rates* can share a switch, and they move together. If no switch
+  is free for *Arm*, *Idle up* or *Profile and rates*, your choice is not taken.
+- A radio with fewer switches starts with other defaults. With fewer than two, *Arm* and *Idle up* cannot both
+  have a switch, so the wizard makes no channels.
 
 *Next* makes the channels. If you go back after that, the switches are greyed out. To change them, go back
 once more and pick **Rotorflight** again. That starts the model over, with the switches you had.
