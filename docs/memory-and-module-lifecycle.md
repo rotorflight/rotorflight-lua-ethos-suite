@@ -81,12 +81,10 @@ return my_module
 
 Living examples: `lib/msp_pid_tuning.lua`, `lib/msp_reboot.lua`,
 `lib/mspcodec.lua`, `lib/settings_store.lua`, `app/page_runtime.lua`,
-`app/field_layout.lua`.
-
-**Known gaps** (loaded repeatedly from many separate page-open call
-sites, no self-cache guard — candidates for the same treatment):
-`lib/msp_eeprom.lua` and `lib/model_preferences.lua` (the latter has a
-real module-level `DEFAULTS` table, making the rebuild cost non-trivial).
+`app/field_layout.lua`, `lib/msp_eeprom.lua`, `lib/model_preferences.lua`
+and `lib/smartfuel_reserve.lua`. The last three were previously listed as
+known gaps (loaded repeatedly from many page-open call sites without a guard,
+with `model_preferences.lua` owning a real module-level `DEFAULTS` table).
 
 ## 4. The subscription-leak trap
 
@@ -406,8 +404,25 @@ decompose, the missing ingredient is usually a third measurement, not a
 better explanation.** Compare `bmpRamAvail` between the runs — if it differs,
 the screen state differs and the comparison is void.
 
-The `collectgarbage()` dead end in §9 is unaffected: nothing here is a cache
-problem. Fewer modules are loaded.
+The same deferral pattern now covers a few more boot-only consumers:
+
+- `app/menu_data.lua` holds `ROOT_ENTRIES` and `MENUS`, loaded on the first
+  `create()` instead of at module scope in `app/tool.lua`. That keeps every
+  menu entry table and its `lcd.loadMask()` tile icons (~38 kB on the simulator)
+  off a session that never opens the tool; `tool.lua` still owns the guards.
+- `tasks/session.lua` and `widgets/dashboard.lua` load connect- and
+  feature-only codecs (`msp_handshake`, `msp_battery`, `msp_flight_stats`,
+  `msp_eeprom`, the dataflash codecs, SmartFuel, etc.) through `ensureX()`
+  helpers on first use.
+- `tasks/tune_history.lua` defers `msp_tune_advisor.lua` and
+  `tune_history.lua`, and `widgets/activelook.lua` defers
+  `activelook_alerts.lua` until the widget is created.
+
+Measured on the X20PRO_EU simulator: boot heap before connection fell from
+about 765 KB to about 676 KB; connected resting heap fell from about
+750–762 KB to about 718–728 KB. As with the tool subtree, the saving is
+boot/resting memory for sessions that do not use those features, not a
+reduction in peak once every feature has been opened.
 
 ### 10.1 Cold-open instruction budget
 

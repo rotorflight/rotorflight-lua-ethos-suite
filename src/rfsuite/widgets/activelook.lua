@@ -4,9 +4,17 @@ local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("
 local bus = requireModule("lib/bus.lua")
 local settingsStore = requireModule("lib/settings_store.lua")
 local activeConfig = requireModule("lib/activelook_config.lua")
-local alerts = requireModule("lib/activelook_alerts.lua")
 local engineType = requireModule("lib/engine_type.lua")
 local flightStats = requireModule("lib/flight_stats.lua")
+
+-- The alert state machine is only touched once the glasses widget is created
+-- (init() only registers widgetDef), so it stays off the boot floor.
+local alerts = nil
+
+local function ensureAlerts()
+  if not alerts then alerts = requireModule("lib/activelook_alerts.lua") end
+  return alerts
+end
 
 local os_clock = os.clock
 local floor = math.floor
@@ -572,7 +580,7 @@ local function update(widget, snapshot)
   if currentMode == "inflight" and previousMode ~= "inflight" and previousMode ~= "postflight" then
     clearStats(widget.stats)
   end
-  alerts.update(widget.alertState, widget, currentMode, os_clock())
+  ensureAlerts().update(widget.alertState, widget, currentMode, os_clock())
   if currentMode == "inflight" then
     recordStat(widget, "fuel", widget.fuelPercent)
     recordStat(widget, "current", widget.current)
@@ -599,7 +607,7 @@ local function create()
   widget.escTempLimit = activeConfig.escTempLimit(widget.settings, settingsSnapshot.events)
   widget.lowFuelRepeats = activeConfig.alertRepeats(widget.settings, settingsSnapshot.events, "low_fuel")
   widget.escTempRepeats = activeConfig.alertRepeats(widget.settings, settingsSnapshot.events, "esc_temp")
-  widget.alertState = alerts.new(widget.settings)
+  widget.alertState = ensureAlerts().new(widget.settings)
   widget.sessionHandler = bus.subscribe("session.update", function(snapshot) update(widget, snapshot) end)
   widget.settingsHandler = bus.subscribe("settings.update", function(snapshot)
     widget.settings = settingsStore.activelook(snapshot)
@@ -607,14 +615,14 @@ local function create()
     widget.escTempLimit = activeConfig.escTempLimit(widget.settings, snapshot.events)
     widget.lowFuelRepeats = activeConfig.alertRepeats(widget.settings, snapshot.events, "low_fuel")
     widget.escTempRepeats = activeConfig.alertRepeats(widget.settings, snapshot.events, "esc_temp")
-    alerts.configure(widget.alertState, widget.settings)
+    ensureAlerts().configure(widget.alertState, widget.settings)
     resetRuntime(widget)
   end)
   widget.controlHandler = bus.subscribe("activelook.control", function(action)
     if type(action) ~= "table" then return end
     if not action.reset then
       widget.previewMode = action.previewMode
-      alerts.setPreview(widget.alertState, widget.previewMode, os_clock())
+      ensureAlerts().setPreview(widget.alertState, widget.previewMode, os_clock())
     end
     if action.reset then resetRuntime(widget) end
   end)
@@ -639,7 +647,7 @@ local function wakeup(widget)
   widget.lastDraw = now
 
   local modeKey = layoutPhase(widget)
-  local overlay = alerts.current(widget.alertState, now)
+  local overlay = ensureAlerts().current(widget.alertState, now)
   local configKey, slots, values
   if overlay then
     configKey = overlay.kind
@@ -698,7 +706,7 @@ local function close(widget)
     widget.controlHandler = nil
   end
   resetRuntime(widget)
-  alerts.reset(widget.alertState)
+  ensureAlerts().reset(widget.alertState)
   widget.alertSlots = nil
   widget.overlayValues = nil
   widget.overlayCache = nil

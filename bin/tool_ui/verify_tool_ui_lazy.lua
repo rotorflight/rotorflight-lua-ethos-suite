@@ -216,6 +216,7 @@ _G.KEY_EXIT_BREAK = 0x07
 -- i18n tags: the sources contain @i18n(... )@ placeholders, translated at
 -- runtime. Irrelevant here, and empty strings are harmless.
 local UNDER_TEST = {
+  "app/menu_data.lua",
   "app/menu_container.lua",
   "app/navigation.lua",
   "app/header.lua",
