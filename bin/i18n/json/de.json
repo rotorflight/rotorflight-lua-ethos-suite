@@ -9190,6 +9190,13 @@
         }
       },
       "model_wizard": {
+        "intro": {
+          "english": "The wizard puts Roll, Pitch, Collective and Yaw on CH1 to CH4, and Arm, Idle up and Profile from CH5. This works only while \u201cFirst four channels fixed\u201d is OFF: with it ON, the mixes start at CH5. After Next, the switches are locked. Then you can turn the setting back ON.",
+          "translation": "Der Assistent legt Roll, Nick, Collective und Gier auf CH1 bis CH4 an. Arm, Idle up und Profil folgen ab CH5. Das klappt nur, wenn \u201eErste 4 Kan\u00e4le sind festgel.\u201c AUS ist, sonst beginnen die freien Mixe bei CH5. Nach \u201eWeiter\u201c sind die Schalter gesperrt. Danach k\u00f6nnen Sie die Einstellung wieder EIN schalten.",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 310
+        },
         "arm": {
           "english": "Arm",
           "translation": "Arm",
@@ -9276,7 +9283,7 @@
         },
         "sticks_message": {
           "english": "System > Sticks > First four channels fixed must be OFF while the model is made. If you change it, start this wizard again.",
-          "translation": "System > Sticks > First four channels fixed muss AUS sein, bis das Modell steht. Bei \u00c4nderung Assistent neu starten.",
+          "translation": "\u201eErste 4 Kan\u00e4le sind festgel.\u201c (System > Sticks) muss AUS sein, solange das Modell entsteht. Danach wieder EIN.",
           "needs_translation": false,
           "reverse_text": false,
           "max_length": 123
@@ -9311,7 +9318,7 @@
         },
         "next_sticks": {
           "english": "4. First four channels fixed can go back ON.",
-          "translation": "4. First four channels fixed wieder EIN.",
+          "translation": "4. \u201eErste 4 Kan\u00e4le sind festgel.\u201c wieder EIN",
           "needs_translation": false,
           "reverse_text": false,
           "max_length": 44

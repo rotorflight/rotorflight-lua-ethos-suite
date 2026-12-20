@@ -5850,6 +5850,13 @@
           "reverse_text": false,
           "translation": "Idle up"
         },
+        "intro": {
+          "english": "The wizard puts Roll, Pitch, Collective and Yaw on CH1 to CH4, and Arm, Idle up and Profile from CH5. This works only while “First four channels fixed” is OFF: with it ON, the mixes start at CH5. After Next, the switches are locked. Then you can turn the setting back ON.",
+          "max_length": 310,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Průvodce přiřadí Roll, Pitch, Collective a Yaw na CH1 až CH4 a Arm, Idle up a Profil od CH5. Funguje to jen tehdy, když je „First four channels fixed“ VYPNUTO: je-li ZAPNUTO, začínají mixy na CH5. Po Další jsou spínače zamčené. Pak můžete nastavení zase ZAPNOUT."
+        },
         "locked": {
           "english": "The model has these switches now. To change them, go back once more and pick Rotorflight again.",
           "max_length": 95,

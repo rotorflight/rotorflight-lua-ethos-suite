@@ -26,7 +26,7 @@ local function radio(switchCount)
       getVersion = function() return {lcdWidth = 480} end,
       getSource = function(spec)
         if spec.member < switchCount then
-          return {name = function() return "S" .. string.char(65 + spec.member) end}
+          return {name = function() return "S" .. string.char(65 + spec.member) end, member = function() return spec.member end}
         end
       end,
       registerWizard = function(_, _, pages) r.pages = pages end,
@@ -39,7 +39,14 @@ local function radio(switchCount)
   }, {__index = _G})
   env.form = {
     addLine = function(label) return label end,
-    addStaticText = function() end,
+    addStaticText = function(_, _, text) r.heading = r.heading or text end,
+    addSourceField = function(line, _, get, set)
+      local field = {get = get, set = set, enabled = true, source = true}
+      function field:enable(state) self.enabled = state end
+      r.fields[line:match("model_wizard%.([%w_]+)")] = field
+      return field
+    end,
+    getFieldSlots = function() return {{x = 0, y = 0, w = 480, h = 40}} end,
     clear = function() r.cleared = r.cleared + 1; r.fields = {} end,
     openDialog = function(spec) r.dialogs[#r.dialogs + 1] = spec end,
     addChoiceField = function(line, _, choices, get, set)
@@ -66,8 +73,22 @@ local function radio(switchCount)
   end
   function r.next() build(2) end
   function r.back() build(1); r.pages[1].wakeup() end
-  function r.set(key, value) r.fields[key].set(value); r.pages[1].wakeup() end
-  function r.get(key) return r.fields[key].get() end
+  -- A switch field passes a source (nil for none); the harness gives member() like Ethos does.
+  function r.set(key, value)
+    local field = r.fields[key]
+    if field.source then
+      field.set(value == 0 and nil or {member = function() return value - 1 end})
+    else
+      field.set(value)
+    end
+    r.pages[1].wakeup()
+  end
+  function r.get(key)
+    local v = r.fields[key].get()
+    if type(v) == "table" then return v.member() + 1 end
+    if v == nil then return 0 end
+    return v
+  end
   return r
 end
 
@@ -85,12 +106,12 @@ local function defaults()
   check("no mix before the pilot has chosen", #r.mixes == 0)
   check("one alert", #r.dialogs == 1)
   r.next()
-  check("default channels: " .. names(r), names(r) == ESSENTIAL)
+  check("default channels: " .. names(r), names(r) == ESSENTIAL .. " BLACKBOX BACKUP BANK TRIMS")
   check("sticks", r.mixes[1].input.member == 3 and r.mixes[2].input.member == 1
     and r.mixes[3].input.member == 2 and r.mixes[4].input.member == 0)
   check("switches", switchOf(r, 5) == 5 and switchOf(r, 6) == 4 and switchOf(r, 7) == 2 and switchOf(r, 8) == 7)
   r.back(); r.next()
-  check("Back and Next add nothing", #r.mixes == 8)
+  check("Back and Next add nothing", #r.mixes == 12)
   check("the alert is not repeated", #r.dialogs == 1)
 end
 
@@ -107,7 +128,7 @@ local function chosenSwitchReachesModel()
   for key, field in pairs(r.fields) do check("unlocked: " .. key, field.enabled) end
   r.set("arm", 6)
   r.next()
-  check("a second model has only its own mixes", #r.mixes == 8 and switchOf(r, 5) == 5)
+  check("a second model has only its own mixes", #r.mixes == 12 and switchOf(r, 5) == 5)
 end
 
 local function sharing()
@@ -117,6 +138,7 @@ local function sharing()
   check("idle up and profile may share", r.get("idle_up") == 5 and r.get("profile") == 5)
   r.set("arm", 8)
   check("an optional function goes to none", r.get("rescue") == 0)
+  r.set("tuning", 0)
   r.next()
   check("the channels end at the last one used", names(r) == "ROLL PITCH COLLECTIVE YAW ARM THROTTLE PROFILE")
 end
@@ -124,7 +146,7 @@ end
 local function optional()
   local r = radio(8)
   r.open(); r.pick()
-  r.set("rescue", 0); r.set("backup", 1)
+  r.set("rescue", 0); r.set("backup", 1); r.set("tuning", 0)
   r.next()
   check("unused channels keep their place", names(r) == ESSENTIAL .. " BLACKBOX BACKUP")
   for _, channel in ipairs({8, 9}) do
@@ -135,7 +157,7 @@ local function optional()
   r.open(); r.pick()
   r.set("tuning", 1)
   r.next()
-  check("tuning channels", names(r) == ESSENTIAL .. " BLACKBOX BACKUP KNOB TRIMS")
+  check("tuning channels", names(r) == ESSENTIAL .. " BLACKBOX BACKUP BANK TRIMS")
   local seen = {}
   for i, action in ipairs(r.mixes[12].actions) do
     check("trim is momentary", action.inactive == 0 and action.condition.member == i - 1)
@@ -176,6 +198,7 @@ local function reopenAndSmallRadio()
 
   r = radio(2)
   r.open(); r.pick()
+  check("the page starts with the heading", r.heading == "ROTORFLIGHT")
   check("two switches: idle up and the profile share one",
     r.get("arm") ~= r.get("idle_up") and r.get("profile") == r.get("idle_up") and r.get("profile") >= 1)
   -- Arm takes switch 2: idle up moves to 1, and the profile shares it with idle up.

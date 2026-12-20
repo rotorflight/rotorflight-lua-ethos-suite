@@ -9190,6 +9190,13 @@
         }
       },
       "model_wizard": {
+        "intro": {
+          "english": "The wizard puts Roll, Pitch, Collective and Yaw on CH1 to CH4, and Arm, Idle up and Profile from CH5. This works only while \u201cFirst four channels fixed\u201d is OFF: with it ON, the mixes start at CH5. After Next, the switches are locked. Then you can turn the setting back ON.",
+          "translation": "Veiviseren legger Roll, Pitch, Collective og Yaw p\u00e5 CH1 til CH4, og Arm, Idle up og Profil fra CH5. Dette virker bare n\u00e5r \u201cFirst four channels fixed\u201d er AV: er den P\u00c5, starter miksene p\u00e5 CH5. Etter Neste er bryterne l\u00e5st. Deretter kan innstillingen settes P\u00c5 igjen.",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 310
+        },
         "arm": {
           "english": "Arm",
           "translation": "Arm",

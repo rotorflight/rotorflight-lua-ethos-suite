@@ -43,8 +43,8 @@ local STICKS_PAGE = 6
 -- CH12: what each trim button sends while it is held, by CATEGORY_TRIM_POSITION
 -- member (T4, T3, T2, T1, T5, T6, the lower button first).
 local TRIM_VALUES = {-60, 60, -45, 45, -90, 90, -75, 75, -30, 30, -15, 15}
--- The analogs after the four sticks start with the first knob.
-local KNOB_MEMBER = 4
+-- CH11, the bank: each of the six function switches sets its own value while it is on.
+local BANK_VALUES = {-100, -60, -20, 20, 60, 100}
 
 local switchNames = {}
 for member = 0, MAX_SWITCHES - 1 do
@@ -68,7 +68,7 @@ local function freeSwitch()
   return 0
 end
 
-local tuning = 0 -- 1 = the knob on CH11 and the trim buttons on CH12
+local tuning = 1 -- 1 = the bank on CH11 (FS1 to FS6) and the trim buttons on CH12: the inflight adjustments
 
 for _, row in ipairs(ROWS) do
   if row.default <= #switchNames then selected[row.key] = row.default end
@@ -110,36 +110,53 @@ local function assign(key, value)
   end
 end
 
--- Wrapped text, one form row for each line. A line's own label only has half the width.
+-- Wrapped text, one form row for each line. A form row is only as tall as Ethos makes it,
+-- and more than two lines in one row are cut off or sit on the separator line.
 local function addText(text)
   local width = lcd.getWindowSize() - 24
   local _, height = lcd.getTextSize("Ag")
-  local line = ""
-  local function flush()
-    form.addStaticText(form.addLine("", nil, false), {x = 4, y = 2, w = width, h = height + 8}, line)
-  end
+  local lines, line = {}, ""
   for word in text:gmatch("%S+") do
     local longer = line == "" and word or line .. " " .. word
     if line ~= "" and lcd.getTextSize(longer) > width then
-      flush()
+      lines[#lines + 1] = line
       longer = word
     end
     line = longer
   end
-  flush()
+  lines[#lines + 1] = line
+  for _, text_line in ipairs(lines) do
+    form.addStaticText(form.addLine(""), {x = 4, y = 2, w = width, h = height + 8}, text_line)
+  end
 end
 
 function wizard.buildSwitches()
   rebuild = false
+  -- The heading: the name of the type, centred over the page. The form has no alignment
+  -- argument we can rely on, so the text is placed by its measured width.
+  local headLine = form.addLine("")
+  local headSlot = form.getFieldSlots(headLine, {0})[1] or {x = 0, y = 0, w = 0, h = 40}
+  local headW = lcd.getTextSize("ROTORFLIGHT")
+  form.addStaticText(headLine, {x = math.floor((lcd.getWindowSize() - headW) / 2), y = headSlot.y or 0, w = headW, h = headSlot.h or 40}, "ROTORFLIGHT")
+  addText("@i18n(app.modules.model_wizard.intro)@")
   if created then addText("@i18n(app.modules.model_wizard.locked)@") end
   for _, row in ipairs(ROWS) do
-    local choices = {}
-    if row.optional then choices[1] = {"@i18n(app.modules.model_wizard.none)@", 0} end
-    for number, name in ipairs(switchNames) do choices[#choices + 1] = {name, number} end
-    local field = form.addChoiceField(form.addLine(row.label), nil, choices,
-      function() return selected[row.key] end,
-      function(value) assign(row.key, value) end)
-    if created then field:enable(false) end
+    -- A source field: operating the switch on the radio picks it.
+    local field = form.addSourceField(form.addLine(row.label), nil,
+      function()
+        local number = selected[row.key]
+        if number == 0 then return nil end
+        return system.getSource({category = CATEGORY_SWITCH, member = number - 1})
+      end,
+      function(src)
+        if src == nil then
+          if row.optional then assign(row.key, 0) end
+          return
+        end
+        local okm, member = pcall(function() return src:member() end)
+        if okm and member then assign(row.key, member + 1) end
+      end)
+    if created and field.enable then field:enable(false) end
   end
   local field = form.addChoiceField(form.addLine("@i18n(app.modules.model_wizard.tuning)@"), nil,
     {{"@i18n(app.modules.model_wizard.none)@", 0}, {"CH11, CH12", 1}},
@@ -222,7 +239,15 @@ function wizard.createMixes()
     end
   end
   if tuning ~= 1 then return end
-  inputMix("KNOB", CATEGORY_ANALOG, KNOB_MEMBER)
+  -- The bank: each function switch, while it is on, sets its own value on CH11.
+  local bank = {}
+  for i, value in ipairs(BANK_VALUES) do
+    bank[i] = {
+      action = "offset", active = value, inactive = 0,
+      condition = {category = CATEGORY_FUNCTION_SWITCH, member = i - 1},
+    }
+  end
+  model.createMix("free", {name = "BANK", actions = bank})
   local actions = {}
   for i, value in ipairs(TRIM_VALUES) do
     actions[i] = {

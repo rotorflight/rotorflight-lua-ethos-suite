@@ -5850,6 +5850,13 @@
           "reverse_text": false,
           "translation": "Idle up"
         },
+        "intro": {
+          "english": "The wizard puts Roll, Pitch, Collective and Yaw on CH1 to CH4, and Arm, Idle up and Profile from CH5. This works only while “First four channels fixed” is OFF: with it ON, the mixes start at CH5. After Next, the switches are locked. Then you can turn the setting back ON.",
+          "max_length": 310,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Veiviseren legger Roll, Pitch, Collective og Yaw på CH1 til CH4, og Arm, Idle up og Profil fra CH5. Dette virker bare når “First four channels fixed” er AV: er den PÅ, starter miksene på CH5. Etter Neste er bryterne låst. Deretter kan innstillingen settes PÅ igjen."
+        },
         "locked": {
           "english": "The model has these switches now. To change them, go back once more and pick Rotorflight again.",
           "max_length": 95,

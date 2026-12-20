@@ -5850,6 +5850,13 @@
           "reverse_text": false,
           "translation": "Idle-Up"
         },
+        "intro": {
+          "english": "The wizard puts Roll, Pitch, Collective and Yaw on CH1 to CH4, and Arm, Idle up and Profile from CH5. This works only while “First four channels fixed” is OFF: with it ON, the mixes start at CH5. After Next, the switches are locked. Then you can turn the setting back ON.",
+          "max_length": 310,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Der Assistent legt Roll, Nick, Collective und Gier auf CH1 bis CH4 an. Arm, Idle up und Profil folgen ab CH5. Das klappt nur, wenn „Erste 4 Kanäle sind festgel.“ AUS ist, sonst beginnen die freien Mixe bei CH5. Nach „Weiter“ sind die Schalter gesperrt. Danach können Sie die Einstellung wieder EIN schalten."
+        },
         "locked": {
           "english": "The model has these switches now. To change them, go back once more and pick Rotorflight again.",
           "max_length": 95,
@@ -5883,7 +5890,7 @@
           "max_length": 44,
           "needs_translation": false,
           "reverse_text": false,
-          "translation": "4. First four channels fixed wieder EIN."
+          "translation": "4. „Erste 4 Kanäle sind festgel.“ wieder EIN"
         },
         "next_task": {
           "english": "2. Model > Lua: turn on Rotorflight [Background].",
@@ -5918,7 +5925,7 @@
           "max_length": 123,
           "needs_translation": false,
           "reverse_text": false,
-          "translation": "System > Sticks > First four channels fixed muss AUS sein, bis das Modell steht. Bei Änderung Assistent neu starten."
+          "translation": "„Erste 4 Kanäle sind festgel.“ (System > Sticks) muss AUS sein, solange das Modell entsteht. Danach wieder EIN."
         },
         "sticks_off": {
           "english": "It is OFF",

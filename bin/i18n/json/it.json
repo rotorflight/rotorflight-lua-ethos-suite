@@ -9190,6 +9190,13 @@
         }
       },
       "model_wizard": {
+        "intro": {
+          "english": "The wizard puts Roll, Pitch, Collective and Yaw on CH1 to CH4, and Arm, Idle up and Profile from CH5. This works only while \u201cFirst four channels fixed\u201d is OFF: with it ON, the mixes start at CH5. After Next, the switches are locked. Then you can turn the setting back ON.",
+          "translation": "La procedura guidata assegna Roll, Pitch, Collective e Yaw a CH1-CH4, e Arm, Idle up e Profilo da CH5. Funziona solo se \u201cFirst four channels fixed\u201d \u00e8 OFF: se \u00e8 ON, i mix partono da CH5. Dopo Avanti gli interruttori sono bloccati. Poi puoi rimettere l'impostazione su ON.",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 310
+        },
         "arm": {
           "english": "Arm",
           "translation": "Arm",

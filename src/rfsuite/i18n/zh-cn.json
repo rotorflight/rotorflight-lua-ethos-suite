@@ -5850,6 +5850,13 @@
           "reverse_text": false,
           "translation": "怠速提升"
         },
+        "intro": {
+          "english": "The wizard puts Roll, Pitch, Collective and Yaw on CH1 to CH4, and Arm, Idle up and Profile from CH5. This works only while “First four channels fixed” is OFF: with it ON, the mixes start at CH5. After Next, the switches are locked. Then you can turn the setting back ON.",
+          "max_length": 310,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "向导把 Roll、Pitch、Collective 和 Yaw 放在 CH1 到 CH4，把 Arm、Idle up 和配置放在 CH5 起。只有 “First four channels fixed” 为关闭时才能这样：开启时混控从 CH5 开始。点击下一步后开关会被锁定。之后可以重新开启该设置。"
+        },
         "locked": {
           "english": "The model has these switches now. To change them, go back once more and pick Rotorflight again.",
           "max_length": 95,
