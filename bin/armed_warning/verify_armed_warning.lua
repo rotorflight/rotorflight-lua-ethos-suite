@@ -130,7 +130,9 @@ lcd = setmetatable({
   font = function() end,
   getTextSize = function(text) return #tostring(text) * 7, 14 end,
   getWindowSize = function() return winW, winH end,
-  hasFocus = function() return true end,
+  -- No focus: the dashboard draws its focus frame only with focus, and a focus frame
+  -- drawn on an early warm-up paint would end paintFrame() before the armed bar is drawn.
+  hasFocus = function() return false end,
   isVisible = function() return true end,
   invalidate = function() end,
 }, {__index = function() return function() end end})

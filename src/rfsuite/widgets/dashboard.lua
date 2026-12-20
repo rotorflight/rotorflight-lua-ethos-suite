@@ -2089,12 +2089,12 @@ local function paint(widget)
   -- (bin/perf/measure_dashboard_instructions.lua). Boxes not yet woken paint
   -- their placeholder shell until wakeup() reaches them.
   if paintDashboard(widget, w, h) == false then
+    drawFocusFrame(w, h)
     requestPaint(widget)
     invalidateWidgetGlobal(widget)
     return
   end
   if widget.toolbarVisible then dimDashboard(w, h) end
-  drawFocusFrame(w, h)
   drawToolbar(widget, w, h)
   if widget.batteryPicker then
     -- The picker is modal: nothing is drawn over it. The footer banner would
@@ -2113,6 +2113,7 @@ local function paint(widget)
     if not ok then
       if isInstructionBudgetError(err) then
         widget.dashboardPaintRetryPending = true
+        drawFocusFrame(w, h)
         requestPaint(widget)
         return
       end
@@ -2120,6 +2121,9 @@ local function paint(widget)
       setInfoPanelVisible(widget, false)
     end
   end
+  -- After the toolbar and the info panel, which both paint opaque areas that
+  -- would hide the frame edges, and before the armed bar and footer alert.
+  drawFocusFrame(w, h)
   -- Last, so the armed bar stays on top of the info panel and the toolbar dim.
   drawArmedWarning(widget, w, h)
   drawFooterAlert(widget, w, h)
