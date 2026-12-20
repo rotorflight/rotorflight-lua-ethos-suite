@@ -11,10 +11,10 @@ Source: `src/rfsuite/widgets/dashboard.lua`.
 Open it by sliding up on the dashboard, or with a long press of PAGE. Close it
 by sliding down or pressing the rotary down. It closes by itself after 10
 seconds without a touch or key press. While it is open the dashboard behind it
-is dimmed. The five tiles share the full width of the bar, so the row is centred
+is dimmed. The tiles share the full width of the bar, so the row is centred
 on the screen.
 
-![Toolbar, centred](screenshots/toolbar-centred.png)
+![Toolbar tile row, centred](screenshots/toolbar-centred.png)
 
 | Tile | Does | Greyed out when |
 | --- | --- | --- |

@@ -128,6 +128,8 @@ local TOOLBAR_ITEMS = {
   {name = "Info", icon = "widgets/dashboard/gfx/toolbar_info.png", action = "info_panel"},
   {name = "Setup", icon = "widgets/dashboard/gfx/toolbar_app.png", action = "launch_app", requiresOpenPage = true},
 }
+-- Single source for the tile count: the paint slots and the key navigation both use it.
+local TOOLBAR_COUNT = #TOOLBAR_ITEMS
 
 --- Is this a model that must not be written to? True when the FC says it is armed, and
 --- also when it said so and the answer is currently missing.
@@ -674,7 +676,7 @@ local function drawToolbar(widget, w, h)
   local x, y, barW, barH = toolbarBounds(widget, w, h)
   local colors = toolbarColors()
   -- One slot per item: the items share the full width, so the row is centred.
-  local slots = #TOOLBAR_ITEMS
+  local slots = TOOLBAR_COUNT
   local itemW = barW / slots
   local lowRes = barW <= 640
   local slotPad = lowRes and 6 or 12
@@ -2171,7 +2173,7 @@ local function event(widget, category, value, x, y)
   end
 
   if widget.toolbarVisible and category == EVT_KEY and lcd.hasFocus() then
-    local count = #TOOLBAR_ITEMS
+    local count = TOOLBAR_COUNT
     local idx = widget.selectedToolbarIndex or 1
     if value == ROTARY_LEFT then
       idx = idx - 1
