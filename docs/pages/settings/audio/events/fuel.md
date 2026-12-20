@@ -12,7 +12,7 @@ How often the SmartFuel estimate speaks, how often it repeats, and whether it bu
 
 *System* → *Settings* → *Audio* → *Events* → *Fuel*
 
-Always available offline without an active flight controller connection. Read-only while the model is armed.
+Always available offline without an active flight controller connection. Editable while the model is armed.
 
 ## Settings
 

@@ -12,7 +12,7 @@ What the suite announces when a state changes rather than when a value crosses a
 
 *System* → *Settings* → *Audio* → *Events* → *State callouts*
 
-Always available offline without an active flight controller connection. Read-only while the model is armed.
+Always available offline without an active flight controller connection. Editable while the model is armed.
 
 ## Settings
 

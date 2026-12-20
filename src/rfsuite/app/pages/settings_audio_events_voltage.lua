@@ -57,9 +57,11 @@ local function open(opts)
     -- The BEC and RX alerts (switch and threshold) moved to Setup > Power > Alerts, per model
     -- (issue #2880). The RX repeat and vibration settings stay here, radio-wide: they apply to
     -- the RX alert of whichever model is connected.
-    fields.rxVoltageRepeats = ctx.addNumber("@i18n(app.modules.settings.alert_max_repeats)@", "rx_voltage_repeats",
+    -- The RX switch and threshold are no longer on this page, so the two RX settings below carry
+    -- the [RX] tag in their labels: the pilot can tell them from the pack controls above.
+    fields.rxVoltageRepeats = ctx.addNumber("@i18n(app.modules.ports.rx_tag)@ @i18n(app.modules.settings.alert_max_repeats)@", "rx_voltage_repeats",
       {min = 0, max = 10, default = 0, suffix = "x"})
-    fields.rxVoltageHaptic = ctx.addBool("@i18n(app.modules.settings.alert_vibrate)@", "rx_voltage_haptic")
+    fields.rxVoltageHaptic = ctx.addBool("@i18n(app.modules.ports.rx_tag)@ @i18n(app.modules.settings.alert_vibrate)@", "rx_voltage_haptic")
 
     -- Runs once here and again on every toggle change, so the greyed fields are right from the
     -- first frame rather than after the pilot touches the pack alert above them.

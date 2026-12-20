@@ -8264,7 +8264,7 @@
           "english": "SmartFuel start",
           "max_length": 15,
           "needs_translation": true,
-          "reverse_text": false,
+          "reverse_text": true,
           "translation": "התחלת SmartFuel"
         },
         "link": {
@@ -8348,21 +8348,21 @@
           "english": "On Connect",
           "max_length": 10,
           "needs_translation": true,
-          "reverse_text": false,
+          "reverse_text": true,
           "translation": "בחיבור"
         },
         "pack_not_full": {
           "english": "Pack not full",
           "max_length": 13,
           "needs_translation": true,
-          "reverse_text": false,
+          "reverse_text": true,
           "translation": "הסוללה לא מלאה"
         },
         "pack_not_full_margin": {
           "english": "Margin (mV/cell)",
           "max_length": 16,
           "needs_translation": true,
-          "reverse_text": false,
+          "reverse_text": true,
           "translation": "מרווח (mV/תא)"
         },
         "panel_integration": {
@@ -8397,21 +8397,21 @@
           "english": "Rescue on",
           "max_length": 9,
           "needs_translation": true,
-          "reverse_text": false,
+          "reverse_text": true,
           "translation": "חילוץ פעיל"
         },
         "rescue_alerts": {
           "english": "Rescue",
           "max_length": 6,
           "needs_translation": true,
-          "reverse_text": false,
+          "reverse_text": true,
           "translation": "חילוץ"
         },
         "rescue_off": {
           "english": "Rescue off",
           "max_length": 10,
           "needs_translation": true,
-          "reverse_text": false,
+          "reverse_text": true,
           "translation": "חילוץ כבוי"
         },
         "rx_voltage_alert": {

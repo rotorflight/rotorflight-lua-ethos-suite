@@ -51,6 +51,7 @@ end
 local store = {general = {temperature_unit = 0}}
 local levels = {warn = 90, critical = 110}
 local lastSaved = nil
+local published = {}
 local fields = {}
 local handlers = {}
 local dialog = nil
@@ -58,7 +59,7 @@ local headerOpts = nil
 
 local stubs = {
   ["lib/bus.lua"] = {
-    publish = function() end,
+    publish = function(topic) published[#published + 1] = topic end,
     subscribe = function(topic, fn) handlers[topic] = fn end,
     unsubscribe = function(topic) handlers[topic] = nil end,
   },
@@ -85,7 +86,8 @@ local stubs = {
     setPowerAlerts = function(prefs, alerts)
       lastSaved = deepcopy(alerts)
       levels.warn = alerts.escTempWarn
-      levels.critical = alerts.escTempCritical
+      -- As lib/model_preferences.lua: a critical level below the warning level is raised to it.
+      levels.critical = math.max(alerts.escTempCritical, alerts.escTempWarn)
       return prefs
     end,
     save = function() return true end,
@@ -177,10 +179,15 @@ do
   check("and 195 °F reads back as 195 °F", fieldAt(list, "esc_temp_warning").get() == 195,
     "shown=" .. tostring(fieldAt(list, "esc_temp_warning").get()))
 
-  fieldAt(list, "esc_temp_critical").set(230)
+  -- 248 °F is 120 °C, a value the model does not hold yet (its default is 110 °C = 230 °F).
+  -- Saving an unchanged value leaves the page clean and saves nothing, so the check would pass
+  -- even if the critical setter did nothing.
+  fieldAt(list, "esc_temp_critical").set(248)
   saveNow()
+  check("typing 248 °F saves 120 °C", lastSaved and math.abs(lastSaved.escTempCritical - 120) < 1e-9,
+    "saved=" .. tostring(lastSaved and lastSaved.escTempCritical))
   list = openPage(1, levels.warn, levels.critical)
-  check("the critical level round-trips at 230 °F", fieldAt(list, "esc_temp_critical").get() == 230,
+  check("the critical level round-trips at 248 °F", fieldAt(list, "esc_temp_critical").get() == 248,
     "shown=" .. tostring(fieldAt(list, "esc_temp_critical").get()))
 end
 
@@ -209,6 +216,45 @@ end
 -- ---------------------------------------------------------------------------
 -- self-test: without the conversion the Fahrenheit checks must go red.
 -- ---------------------------------------------------------------------------
+-- ---------------------------------------------------------------------------
+-- Save: the page shows what was stored, and the session hears the power alerts before the
+-- timer, so its timer handler saves the new alerts and not the old ones (session.lua).
+-- ---------------------------------------------------------------------------
+print("Save")
+do
+  local list = openPage(0, 90, 110)
+  fieldAt(list, "esc_temp_warning").set(100)
+  fieldAt(list, "esc_temp_critical").set(80)
+  published = {}
+  saveNow()
+  check("a critical level below the warning is stored at the warning level", lastSaved and lastSaved.escTempCritical == 80
+    and levels.critical == 100, "stored critical=" .. tostring(levels.critical))
+  local shown = fieldAt(list, "esc_temp_critical").get()
+  check("after save the page shows the stored critical level, not the typed one", shown == 100,
+    "shown=" .. tostring(shown))
+
+  local alertsAt, timerAt
+  for i, topic in ipairs(published) do
+    if topic == "model.power_alerts.update" and not alertsAt then alertsAt = i end
+    if topic == "model.timer.update" and not timerAt then timerAt = i end
+  end
+  check("the power alerts are published before the timer update",
+    alertsAt ~= nil and timerAt ~= nil and alertsAt < timerAt,
+    "order=" .. table.concat(published, ","))
+end
+
+-- ---------------------------------------------------------------------------
+-- The BEC and RX thresholds go to 15.0 V, as the radio's own Audio > Events range did.
+-- ---------------------------------------------------------------------------
+print("Voltage range")
+do
+  local list = openPage(0, 90, 110)
+  local bec = fieldAt(list, "power.bec_voltage_alert")
+  check("the BEC threshold goes up to 15.0 V", bec and bec.max == 150, "max=" .. tostring(bec and bec.max))
+  local rx = fieldAt(list, "power.rx_voltage_alert")
+  check("the RX threshold goes up to 15.0 V", rx and rx.max == 150, "max=" .. tostring(rx and rx.max))
+end
+
 local selfTest = false
 for _, a in ipairs(arg or {}) do
   if a == "--self-test" then selfTest = true end

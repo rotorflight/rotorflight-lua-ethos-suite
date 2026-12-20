@@ -112,16 +112,22 @@ local function open(opts)
       settingsSave.reportFailure(focusFn)
       return
     end
+    -- Show what was stored: model_preferences raises a critical level below the warning
+    -- level, and the page must not keep the typed value that is no longer on disk.
+    alerts = copyAlerts(modelPreferences.powerAlerts(prefs))
     originalAlerts = copyAlerts(alerts)
-    bus.publish("model.timer.update", {
-      mcuId = mcuId,
-      flighttime = alerts.flighttime,
-    })
+    -- The full alert set goes first. The session's timer handler saves its cached preferences,
+    -- so it must already hold the new alerts; otherwise it writes the old ones back to the file.
     bus.publish("model.power_alerts.update", {
       mcuId = mcuId,
       alerts = copyAlerts(alerts),
     })
+    bus.publish("model.timer.update", {
+      mcuId = mcuId,
+      flighttime = alerts.flighttime,
+    })
     updateEnabled()
+    if form.invalidate then form.invalidate() end
     if focusFn then focusFn() end
   end
 
@@ -245,7 +251,7 @@ local function open(opts)
   end)
 
   line = form.addLine("@i18n(app.modules.power.bec_voltage_alert)@")
-  fields.becAlert = form.addNumberField(line, nil, 30, 140, function()
+  fields.becAlert = form.addNumberField(line, nil, 30, 150, function()
     local value = alerts and alerts.becalertvalue or 6.5
     return math.floor((value * 10) + 0.5)
   end, function(value)
@@ -268,7 +274,7 @@ local function open(opts)
   end)
 
   line = form.addLine("@i18n(app.modules.power.rx_voltage_alert)@")
-  fields.rxAlert = form.addNumberField(line, nil, 30, 140, function()
+  fields.rxAlert = form.addNumberField(line, nil, 30, 150, function()
     local value = alerts and alerts.rxalertvalue or 7.5
     return math.floor((value * 10) + 0.5)
   end, function(value)

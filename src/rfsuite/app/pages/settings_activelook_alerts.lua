@@ -28,6 +28,9 @@ local function open(opts)
       settings.activelook = values
       local fahrenheit = settingsStore.temperatureUnit(settings) == 1
       local fields, enabled = {}, {}
+      -- The model's own alert levels, from the session snapshot. This page does not bind the
+      -- session, so the snapshot is the only route to them.
+      local powerAlerts = nil
       local function enable(key, value)
         if fields[key] and enabled[key] ~= value then
           fields[key]:enable(value)
@@ -89,7 +92,7 @@ local function open(opts)
       fields.esc_limit = form.addNumberField(escPanel:addLine("@i18n(app.modules.settings.activelook_esc_temp_limit)@"), nil,
         fahrenheit and 140 or 60, fahrenheit and 572 or 300,
         function()
-          local limit = activeConfig.escTempLimit(values, rfsuite and rfsuite.session and rfsuite.session.powerAlerts)
+          local limit = activeConfig.escTempLimit(values, powerAlerts)
           return fahrenheit and math.floor(limit * 1.8 + 32 + 0.5) or limit
         end,
         function(value)
@@ -161,6 +164,7 @@ local function open(opts)
       })
       local function sessionUpdated(snapshot)
         connected, armed = snapshot.connected == true, snapshot.isArmed == true
+        powerAlerts = snapshot.powerAlerts
         local protocol = connected and escStatus.familyName(snapshot.escSignature) or nil
         local availability = escStatus.availability(connected, snapshot.escSignature, snapshot.escStatusWord)
         if protocol ~= lastProtocol or availability ~= lastAvailability then

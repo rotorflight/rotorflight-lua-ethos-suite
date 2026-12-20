@@ -13,7 +13,7 @@ telemetry values cross a threshold.
 
 *System* → *Settings* → *Audio* → *Events* → *FC status*
 
-Always available offline without an active flight controller connection. Read-only while the model is armed.
+Always available offline without an active flight controller connection. Editable while the model is armed.
 
 ## Settings
 

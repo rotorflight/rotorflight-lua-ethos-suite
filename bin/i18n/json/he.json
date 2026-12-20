@@ -2572,28 +2572,28 @@
           "english": "On Connect",
           "translation": "בחיבור",
           "needs_translation": true,
-          "reverse_text": false,
+          "reverse_text": true,
           "max_length": 10
         },
         "pack_not_full": {
           "english": "Pack not full",
           "translation": "הסוללה לא מלאה",
           "needs_translation": true,
-          "reverse_text": false,
+          "reverse_text": true,
           "max_length": 13
         },
         "pack_not_full_margin": {
           "english": "Margin (mV/cell)",
           "translation": "מרווח (mV/תא)",
           "needs_translation": true,
-          "reverse_text": false,
+          "reverse_text": true,
           "max_length": 16
         },
         "initial_fuel": {
           "english": "SmartFuel start",
           "translation": "התחלת SmartFuel",
           "needs_translation": true,
-          "reverse_text": false,
+          "reverse_text": true,
           "max_length": 15
         },
         "timer_alerting": {
@@ -3182,21 +3182,21 @@
           "translation": "חילוץ",
           "needs_translation": true,
           "max_length": 6,
-          "reverse_text": false
+          "reverse_text": true
         },
         "rescue_active": {
           "english": "Rescue on",
           "translation": "חילוץ פעיל",
           "needs_translation": true,
           "max_length": 9,
-          "reverse_text": false
+          "reverse_text": true
         },
         "rescue_off": {
           "english": "Rescue off",
           "translation": "חילוץ כבוי",
           "needs_translation": true,
           "max_length": 10,
-          "reverse_text": false
+          "reverse_text": true
         }
       },
       "telemetry": {

@@ -973,19 +973,27 @@ end
 local ESC_LOAD_CLEAR_MARGIN = 5
 local ESC_LOAD_NONE, ESC_LOAD_WARN, ESC_LOAD_CRITICAL = 0, 1, 2
 local escLoadLevel = ESC_LOAD_NONE
+-- The level a rise is waiting to reach, and when that wait began. A rise to another level starts
+-- its own hold: time spent above the warning line does not count toward the critical one.
+local escLoadPending = nil
 local escLoadRiseAt = nil
+
+local function resetEscLoadRise()
+  escLoadPending = nil
+  escLoadRiseAt = nil
+end
 
 local function announceEscLoad(now)
   if not events.esc_load or session.connected ~= true or session.isArmed ~= true then
     escLoadLevel = ESC_LOAD_NONE
-    escLoadRiseAt = nil
+    resetEscLoadRise()
     return
   end
 
   local current = tonumber(session.current)
   local limit = tonumber(session.escCurrentLimit)
   if current == nil or limit == nil or limit <= 0 then
-    escLoadRiseAt = nil
+    resetEscLoadRise()
     return
   end
   local load = current / limit * 100
@@ -997,6 +1005,9 @@ local function announceEscLoad(now)
   local target
   if load >= critical then
     target = ESC_LOAD_CRITICAL
+  elseif escLoadLevel == ESC_LOAD_CRITICAL and load >= critical - ESC_LOAD_CLEAR_MARGIN then
+    -- Critical clears only ESC_LOAD_CLEAR_MARGIN below its own line, not at the warning line.
+    target = ESC_LOAD_CRITICAL
   elseif load >= warn then
     target = ESC_LOAD_WARN
   elseif load < warn - ESC_LOAD_CLEAR_MARGIN then
@@ -1007,17 +1018,20 @@ local function announceEscLoad(now)
 
   if target <= escLoadLevel then
     escLoadLevel = target
-    escLoadRiseAt = nil
+    resetEscLoadRise()
     return
   end
 
-  if not escLoadRiseAt then escLoadRiseAt = now end
+  if escLoadPending ~= target or not escLoadRiseAt then
+    escLoadPending = target
+    escLoadRiseAt = now
+  end
   local hold = tonumber(events.esc_load_hold) or 5
   if (now - escLoadRiseAt) < hold then return end
   if not canSpeak(now) then return end
 
   escLoadLevel = target
-  escLoadRiseAt = nil
+  resetEscLoadRise()
   markSpoken(now, SPEAK_WAV_SECONDS + SPEAK_NUM_SECONDS)
   playStatus("esc_load.wav")
   playNumber(math.floor(load + 0.5), UNIT_PERCENT)
@@ -1504,6 +1518,10 @@ function audio_events.wakeup()
     -- model answering.
     for key in pairs(rollingSamples) do rollingSamples[key] = nil end
     for key in pairs(lastAlertAt) do lastAlertAt[key] = nil end
+    -- announceEscLoad() does not run while the link is down, so its state is reset here: a
+    -- connection that comes back at critical load starts its own load episode.
+    escLoadLevel = ESC_LOAD_NONE
+    resetEscLoadRise()
     clearAlertState()
     rememberCurrent()
     return
@@ -1555,7 +1573,7 @@ function audio_events.reset()
   rescueLast = nil
   escTempLevel = ESC_TEMP_NONE
   escLoadLevel = ESC_LOAD_NONE
-  escLoadRiseAt = nil
+  resetEscLoadRise()
   fcSilent = false
   initialized = false
   disconnectApplied = false

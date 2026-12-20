@@ -600,8 +600,8 @@ os.clock = oldClock
 
 -- The new page uses the same persisted settings and converts C/F only at its boundary.
 do
-  -- The audio limit is the model's ESC warning level (Setup > Power > Alerts), read from the session.
-  rfsuite = {session = {powerAlerts = {escTempWarn = 100}}}
+  -- The audio limit is the model's ESC warning level (Setup > Power > Alerts). The page gets it
+  -- from the session.update snapshot, as the real session publishes it; it has no global `rfsuite`.
   local pageSettings = {general = {temperature_unit = 1}, events = {}, activelook = {}}
   local fields, ordered, panels, changes, line, preview = {}, {}, {}, 0, nil, nil
   local pageCleanup, setupButton, destination
@@ -643,6 +643,8 @@ do
     return panel
   end
   assert(loadfile(root .. "app/pages/settings_activelook_alerts.lua"))().open({})
+  -- Disconnected, as before: the snapshot only carries the model's alert levels.
+  handlers["session.update"]({powerAlerts = {escTempWarn = 100}})
   check("six independently expandable alert groups", #panels == 6)
   local availability = staticFields[""]
   local function status(value) return "@i18n(app.modules.settings.activelook_esc_" .. value .. ")@" end
@@ -734,6 +736,9 @@ do
   check("RF symbol setting is stored", pageSettings.activelook.rf_link_icon == false)
   check("RF threshold is enabled and stored", linkLimit.enabled and pageSettings.activelook.rf_link_limit == 45)
   changes = 0
+  -- The session publishes the alert levels with every snapshot (session.lua), so the earlier
+  -- status-only snapshots are followed by one that carries them again.
+  handlers["session.update"]({connected = true, isArmed = false, powerAlerts = {escTempWarn = 100}})
   local esc = f("activelook_esc_temp_warning")
   local audio = f("activelook_use_audio_limit")
   local limit = f("activelook_esc_temp_limit")
@@ -743,7 +748,8 @@ do
   check("audio limit shown in Fahrenheit", limit.get() == 212 and limit.unit == "°F")
   esc.set(true)
   check("shared threshold stays read-only and symbol becomes editable", audio.enabled and not limit.enabled and not ordered[9].enabled and ordered[9].get() == 0 and escIcon.enabled)
-  rfsuite.session.powerAlerts.escTempWarn = 110
+  -- The last snapshot before this point was connected and disarmed; keep that state.
+  handlers["session.update"]({connected = true, isArmed = false, powerAlerts = {escTempWarn = 110}})
   pageSettings.events.temp_esc_repeats = 4
   check("locked ESC fields follow changed audio settings", not limit.enabled and not ordered[9].enabled
     and limit.get() == 230 and ordered[9].get() == 4)

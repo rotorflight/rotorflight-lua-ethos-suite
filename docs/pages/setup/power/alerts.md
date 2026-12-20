@@ -22,9 +22,9 @@ Greyed out until the flight controller answers. Read-only while the model is arm
 | --- | --- |
 | *Flight time* | The flight time alarm, in seconds. Range 0 to 3600 s, default 300 s. |
 | *BEC voltage alert* | Calls out when the BEC supply of this model falls below its threshold. Off by default. |
-| *BEC threshold* | The BEC voltage that counts as low, in volts to one decimal. Range 3.0 to 14.0 V, default 6.5 V. Greyed out while *BEC voltage alert* is off. |
+| *BEC threshold* | The BEC voltage that counts as low, in volts to one decimal. Range 3.0 to 15.0 V, default 6.5 V. Greyed out while *BEC voltage alert* is off. |
 | *RX voltage alert* | Calls out when the receiver supply of this model falls below its threshold. Off by default. |
-| *RX threshold* | The receiver voltage that counts as low, in volts to one decimal. Range 3.0 to 14.0 V, default 7.5 V. Greyed out while *RX voltage alert* is off. |
+| *RX threshold* | The receiver voltage that counts as low, in volts to one decimal. Range 3.0 to 15.0 V, default 7.5 V. Greyed out while *RX voltage alert* is off. |
 | *ESC temperature warning* | The ESC temperature that speaks the warning, for this model. Range 60 to 300 °C (140 to 572 °F on a Fahrenheit radio), default 90 °C (194 °F). |
 | *ESC temperature critical* | The ESC temperature that speaks as critical and vibrates the radio, for this model. Range 60 to 300 °C, default 110 °C (230 °F on a Fahrenheit radio). A value below the warning is raised to it. |
 

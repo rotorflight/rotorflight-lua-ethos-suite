@@ -12,7 +12,7 @@ The ESC temperature, the flight controller's own (MCU) temperature, and the ESC 
 
 *System* → *Settings* → *Audio* → *Events* → *ESC temp*
 
-Always available offline without an active flight controller connection. Read-only while the model is armed.
+Always available offline without an active flight controller connection. Editable while the model is armed.
 
 ![ESC temperature audio page](images/esc.png)
 

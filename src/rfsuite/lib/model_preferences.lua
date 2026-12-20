@@ -125,8 +125,8 @@ local function normalize(prefs)
   prefs.battery.smartfuel_model_type = clampNumber(prefs.battery.smartfuel_model_type, DEFAULTS.battery.smartfuel_model_type, 0, 2)
   prefs.battery.flighttime = clampNumber(prefs.battery.flighttime, DEFAULTS.battery.flighttime, 0, 3600)
   prefs.battery.alert_type = clampNumber(prefs.battery.alert_type, DEFAULTS.battery.alert_type, 0, 2)
-  prefs.battery.becalertvalue = clampDecimal(prefs.battery.becalertvalue, DEFAULTS.battery.becalertvalue, 3.0, 14.0)
-  prefs.battery.rxalertvalue = clampDecimal(prefs.battery.rxalertvalue, DEFAULTS.battery.rxalertvalue, 3.0, 14.0)
+  prefs.battery.becalertvalue = clampDecimal(prefs.battery.becalertvalue, DEFAULTS.battery.becalertvalue, 3.0, 15.0)
+  prefs.battery.rxalertvalue = clampDecimal(prefs.battery.rxalertvalue, DEFAULTS.battery.rxalertvalue, 3.0, 15.0)
   prefs.battery.esc_current_limit = clampNumber(prefs.battery.esc_current_limit, DEFAULTS.battery.esc_current_limit, 0, 1000)
   local origin = prefs.battery.esc_current_limit_origin
   if origin ~= "page" and origin ~= "preferences" then origin = "" end
@@ -255,8 +255,8 @@ function model_preferences.powerAlerts(prefs)
     flighttime = clampNumber(prefs.battery.flighttime, DEFAULTS.battery.flighttime, 0, 3600),
     becAlert = prefs.battery.bec_alert == true,
     rxAlert = prefs.battery.rx_alert == true,
-    becalertvalue = clampDecimal(prefs.battery.becalertvalue, DEFAULTS.battery.becalertvalue, 3.0, 14.0),
-    rxalertvalue = clampDecimal(prefs.battery.rxalertvalue, DEFAULTS.battery.rxalertvalue, 3.0, 14.0),
+    becalertvalue = clampDecimal(prefs.battery.becalertvalue, DEFAULTS.battery.becalertvalue, 3.0, 15.0),
+    rxalertvalue = clampDecimal(prefs.battery.rxalertvalue, DEFAULTS.battery.rxalertvalue, 3.0, 15.0),
     escTempWarn = prefs.esc_temp.warn,
     escTempCritical = prefs.esc_temp.critical,
   }
@@ -268,8 +268,8 @@ function model_preferences.setPowerAlerts(prefs, alerts)
   prefs.battery.flighttime = clampNumber(alerts.flighttime, prefs.battery.flighttime, 0, 3600)
   prefs.battery.bec_alert = alerts.becAlert == true
   prefs.battery.rx_alert = alerts.rxAlert == true
-  prefs.battery.becalertvalue = clampDecimal(alerts.becalertvalue, prefs.battery.becalertvalue, 3.0, 14.0)
-  prefs.battery.rxalertvalue = clampDecimal(alerts.rxalertvalue, prefs.battery.rxalertvalue, 3.0, 14.0)
+  prefs.battery.becalertvalue = clampDecimal(alerts.becalertvalue, prefs.battery.becalertvalue, 3.0, 15.0)
+  prefs.battery.rxalertvalue = clampDecimal(alerts.rxalertvalue, prefs.battery.rxalertvalue, 3.0, 15.0)
   prefs.esc_temp.warn = clampDecimal(alerts.escTempWarn, prefs.esc_temp.warn, ESC_TEMP_MIN, ESC_TEMP_MAX)
   prefs.esc_temp.critical = clampDecimal(alerts.escTempCritical, prefs.esc_temp.critical, ESC_TEMP_MIN, ESC_TEMP_MAX)
   return prefs
@@ -287,10 +287,10 @@ function model_preferences.migrateAlerts(prefs, legacy)
   battery.bec_alert = legacy.bec_voltage == true or battery.alert_type == 1
   battery.rx_alert = legacy.rx_voltage == true or battery.alert_type == 2
   if legacy.bec_voltage == true then
-    battery.becalertvalue = clampDecimal(legacy.becalertvalue, battery.becalertvalue, 3.0, 14.0)
+    battery.becalertvalue = clampDecimal(legacy.becalertvalue, battery.becalertvalue, 3.0, 15.0)
   end
   if legacy.rx_voltage == true then
-    battery.rxalertvalue = clampDecimal(legacy.rxalertvalue, battery.rxalertvalue, 3.0, 14.0)
+    battery.rxalertvalue = clampDecimal(legacy.rxalertvalue, battery.rxalertvalue, 3.0, 15.0)
   end
   return prefs
 end

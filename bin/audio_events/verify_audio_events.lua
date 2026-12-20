@@ -167,7 +167,8 @@ end
 local function readPageFields(file)
   local src = readFile(SUITE .. "/app/pages/" .. file)
   local declared = {}
-  for label, key in src:gmatch('"(@i18n%b()@)"%s*,%s*"([%w_]+)"') do
+  -- A label is one i18n tag, or several joined by spaces (the [RX] tag before a setting name).
+  for label, key in src:gmatch('"(@i18n%b()@[^"]*)"%s*,%s*"([%w_]+)"') do
     declared[#declared + 1] = {label = label, key = key}
   end
   return declared, src
@@ -2060,6 +2061,63 @@ local function mcuAndEscLoadLimitChecks()
     check("ESC load warning is spoken when the critical line is below it", countOf(rig, "esc_load.wav") == 1,
       countOf(rig, "esc_load.wav") .. " announcements")
     check("ESC load with a critical line below the warning does not vibrate", haptics == 0, haptics .. " vibrations")
+  end
+
+  local escCfg = {esc_load = true, esc_load_warn = 80, esc_load_critical = 100, esc_load_hold = 5}
+  local function escSnap(current) return {connected = true, isArmed = true, current = current, escCurrentLimit = 100} end
+
+  -- Critical clears only 5 points below its own line: 97 % (inside the margin) keeps the level,
+  -- so the return to 101 % does not speak it again.
+  do
+    local haptics = 0
+    local rig = newVoltageRig(escCfg)
+    _G.system.playHaptic = function() haptics = haptics + 1 end
+    rig.setClock(0); rig.publish(escSnap(50))
+    rig.setClock(1); rig.publish(escSnap(101))
+    rig.setClock(7); rig.publish(escSnap(101))
+    check("ESC load critical is spoken once the hold has run", countOf(rig, "esc_load.wav") == 1 and haptics == 1,
+      countOf(rig, "esc_load.wav") .. " announcements, " .. haptics .. " vibrations")
+    rig.setClock(30); rig.publish(escSnap(97))
+    rig.setClock(40); rig.publish(escSnap(101))
+    rig.setClock(46); rig.publish(escSnap(101))  -- past the hold a re-rise would need
+    check("ESC load critical is not spoken again inside its clearing margin",
+      countOf(rig, "esc_load.wav") == 1 and haptics == 1,
+      countOf(rig, "esc_load.wav") .. " announcements, " .. haptics .. " vibrations")
+  end
+
+  -- The hold belongs to the level it was started for: a warning rise that turns into a critical
+  -- one starts the critical hold again, so critical is not spoken at once after the warning's hold.
+  do
+    local haptics = 0
+    local rig = newVoltageRig(escCfg)
+    _G.system.playHaptic = function() haptics = haptics + 1 end
+    rig.setClock(0); rig.publish(escSnap(50))
+    rig.setClock(1); rig.publish(escSnap(90))
+    rig.setClock(4); rig.publish(escSnap(101))
+    rig.setClock(6); rig.publish(escSnap(101))
+    check("a critical load does not speak on the warning's hold", countOf(rig, "esc_load.wav") == 0 and haptics == 0,
+      countOf(rig, "esc_load.wav") .. " announcements, " .. haptics .. " vibrations")
+    rig.setClock(9); rig.publish(escSnap(101))
+    check("the critical hold runs its own five seconds", countOf(rig, "esc_load.wav") == 1 and haptics == 1,
+      countOf(rig, "esc_load.wav") .. " announcements, " .. haptics .. " vibrations")
+  end
+
+  -- A link that drops while the load is at critical starts the next connection without that
+  -- level: the first load after the reconnect is a new episode with its own hold.
+  do
+    local haptics = 0
+    local rig = newVoltageRig(escCfg)
+    _G.system.playHaptic = function() haptics = haptics + 1 end
+    rig.setClock(0); rig.publish(escSnap(50))
+    rig.setClock(1); rig.publish(escSnap(101))
+    rig.setClock(7); rig.publish(escSnap(101))
+    rig.setClock(10); rig.publish({connected = false})
+    rig.setClock(11); rig.publish(escSnap(101))
+    rig.setClock(12); rig.publish(escSnap(101))
+    rig.setClock(18); rig.publish(escSnap(101))
+    check("after a reconnect at critical load, critical is spoken again after its hold",
+      countOf(rig, "esc_load.wav") == 2 and haptics == 2,
+      countOf(rig, "esc_load.wav") .. " announcements, " .. haptics .. " vibrations")
   end
 end
 

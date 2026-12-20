@@ -12,7 +12,7 @@ Callouts for the flight pack and the main power, and the repeat settings of the 
 
 *System* → *Settings* → *Audio* → *Events* → *Voltage*
 
-Always available offline without an active flight controller connection. Read-only while the model is armed.
+Always available offline without an active flight controller connection. Editable while the model is armed.
 
 ## Settings
 
@@ -26,8 +26,8 @@ Always available offline without an active flight controller connection. Read-on
 | *Vibrate* | Vibrates the radio with the low-voltage callout. Off by default. Greyed out while *Low voltage alert* is off. |
 | *Main power lost* | Calls out a main pack that has gone while the flight controller stays alive on a BEC or a backup battery (a backup guard or a separate receiver pack). Off by default. |
 | *Reset margin* | How far, in millivolts per cell, the pack must come back above the warning cell voltage before a sounding low-voltage alert counts as cleared. Range 50 to 500 mV, default 100 mV (0.1 V per cell). Greyed out while *Low voltage alert* is off. |
-| *RX max repeats* | How many times one receiver-voltage episode may call out, as *Max repeats* above. 0 (default) repeats for as long as the voltage stays low. The RX alert itself is switched on and set per model in *Setup* → *Power* → *Alerts*. |
-| *RX vibrate* | Vibrates the radio with the receiver-voltage callout. On by default. The RX alert itself is switched on per model in *Setup* → *Power* → *Alerts*. |
+| *[RX] Max repeats* | How many times one receiver-voltage episode may call out, as *Max repeats* above. 0 (default) repeats for as long as the voltage stays low. The RX alert itself is switched on and set per model in *Setup* → *Power* → *Alerts*. |
+| *[RX] Vibrate* | Vibrates the radio with the receiver-voltage callout. On by default. The RX alert itself is switched on per model in *Setup* → *Power* → *Alerts*. |
 
 The BEC and RX voltage alerts, with their switches and thresholds, are set per model on the
 [Setup → Power → Alerts](../../../setup/power/alerts.md) page. Before this change they were on this

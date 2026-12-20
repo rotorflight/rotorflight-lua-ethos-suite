@@ -97,6 +97,22 @@ do
     p.esc_temp.warn == 105 and p.esc_temp.critical == 115, p.esc_temp.warn .. " / " .. p.esc_temp.critical)
 end
 
+print("the BEC and RX thresholds keep up to 15.0 V, the range the radio's Audio > Events allowed")
+do
+  local p = mp.setPowerAlerts(mp.withDefaults({}), {flighttime = 300, becalertvalue = 14.5, rxalertvalue = 15.0})
+  check("a BEC threshold of 14.5 V is stored as 14.5", p.battery.becalertvalue == 14.5, p.battery.becalertvalue)
+  check("an RX threshold of 15.0 V is stored as 15.0", p.battery.rxalertvalue == 15.0, p.battery.rxalertvalue)
+  local a = mp.powerAlerts(p)
+  check("powerAlerts reports 14.5 V and 15.0 V", a.becalertvalue == 14.5 and a.rxalertvalue == 15.0,
+    tostring(a.becalertvalue) .. " / " .. tostring(a.rxalertvalue))
+  local m = mp.withDefaults({})
+  mp.migrateAlerts(m, {bec_voltage = true, becalertvalue = 14.5, rx_voltage = true, rxalertvalue = 14.8})
+  check("a legacy BEC alert at 14.5 V migrates at 14.5 V, not 14.0 V", m.battery.becalertvalue == 14.5,
+    tostring(m.battery.becalertvalue))
+  check("a legacy RX alert at 14.8 V migrates at 14.8 V", m.battery.rxalertvalue == 14.8,
+    tostring(m.battery.rxalertvalue))
+end
+
 print("load(): the move happens once, for a model file that has no levels yet")
 do
   legacyEvents = {escalertvalue = 75, bec_voltage = false, becalertvalue = 6.5, rx_voltage = false,

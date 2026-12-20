@@ -12,7 +12,7 @@ Which governor states the suite announces as the governor enters and leaves them
 
 *System* → *Settings* → *Audio* → *Events* → *Governor state*
 
-Always available offline without an active flight controller connection. Read-only while the model is armed.
+Always available offline without an active flight controller connection. Editable while the model is armed.
 
 ## Settings
 
