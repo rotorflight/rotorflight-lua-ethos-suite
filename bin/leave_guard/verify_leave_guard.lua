@@ -233,9 +233,10 @@ end
 -- ---------------------------------------------------------------------------
 
 local headerOpts
+local saveEnabled = nil  -- the Save state the page last gave the header
 package.loaded["rfsuite.app.header"] = {build = function(_, opts)
   headerOpts = opts
-  return {setSaveEnabled = noop, setReloadEnabled = noop, focusSave = noop, focusReload = noop, focusMenu = noop}
+  return {setSaveEnabled = function(on) saveEnabled = on end, setReloadEnabled = noop, focusSave = noop, focusReload = noop, focusMenu = noop}
 end}
 package.loaded["rfsuite.app.close_key"] = {shouldHandleClose = function() return false end}
 package.loaded["rfsuite.lib.model_preferences"] = {
@@ -338,9 +339,14 @@ do
   headerOpts.onBack()
   check("ports page with another board answering offers Discard and Stay, not Save",
     #dialogs == 1 and table.concat(buttonLabels(lastDialog()), ",") == "DISCARD,STAY")
+  -- The wakeup applies the header's Save state again (ports.lua): it must not re-enable Save for B2.
+  if wakeupHandler then wakeupHandler() end
+  check("the wakeup keeps Save off for another board", saveEnabled == false, tostring(saveEnabled))
   pressButton(lastDialog(), "STAY")
   dialogs = {}
   bus.publish("session.update", {isArmed = false, mcuId = "A1", handshake = {mcuId = true, apiVersion = true}})
+  if wakeupHandler then wakeupHandler() end
+  check("the wakeup enables Save again when board A1 answers", saveEnabled == true, tostring(saveEnabled))
   headerOpts.onBack()
   check("ports page with its own board back offers Save again",
     #dialogs == 1 and table.concat(buttonLabels(lastDialog()), ",") == "SAVE,DISCARD,STAY")

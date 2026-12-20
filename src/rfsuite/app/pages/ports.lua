@@ -740,7 +740,8 @@ local function open(opts)
         openSaveDialog()
       end
       if headerHandle then
-        headerHandle.setSaveEnabled(loaded and dirty and not busy)
+        -- The same predicate as setBusy(): a board change must keep Save off here too.
+        headerHandle.setSaveEnabled(loaded and dirty and not busy and sameBoard())
         headerHandle.setReloadEnabled(not busy)
       end
     end)

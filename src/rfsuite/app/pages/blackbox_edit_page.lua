@@ -110,6 +110,8 @@ function blackbox_edit_page.new(pageConfig)
     local mcuId = nil
     local readMcuId = nil
     local loadedMcuId = nil
+    -- Whether the configuration read of the current load succeeded (the page is built from it).
+    local configRead = false
     local function sameBoard() return boardId.same(loadedMcuId, mcuId) end
     local sessionHandler = nil
 
@@ -185,9 +187,13 @@ function blackbox_edit_page.new(pageConfig)
     local function finishLoad(focusTarget)
       pendingReads = pendingReads - 1
       if pendingReads > 0 or disposed then return end
-      original = blackboxConfig.clone(current)
-      loaded = true
-      loadedMcuId = readMcuId
+      -- A failed configuration read leaves `current` with an earlier board's values: the page
+      -- stays unloaded and is bound to no board, so Save and the edits cannot reach another board.
+      if configRead then
+        original = blackboxConfig.clone(current)
+        loaded = true
+        loadedMcuId = readMcuId
+      end
       busy = false
       needsRender = true
       renderFocus = focusTarget or "menu"
@@ -198,6 +204,7 @@ function blackbox_edit_page.new(pageConfig)
     local function loadData(focusTarget)
       if disposed then return end
       loaded = false
+      configRead = false
       busy = true
       pendingReads = pageConfig.kind == "config" and 3 or 2
       -- The board as the reads go out: another one may answer before they return.
@@ -208,6 +215,7 @@ function blackbox_edit_page.new(pageConfig)
       bus.publish("msp.request", blackboxConfig.buildReadMessage(function(data)
         if disposed then return end
         current = blackboxConfig.clone(data)
+        configRead = true
         finishLoad(focusTarget)
       end, function()
         if disposed then return end

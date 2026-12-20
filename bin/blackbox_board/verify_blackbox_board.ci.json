@@ -1,0 +1,7 @@
+{
+  "id": "blackbox-board",
+  "name": "A Blackbox page reloaded from another board does not save to it after a failed read",
+  "step": "Check a failed configuration read after a board change",
+  "script": "bin/blackbox_board/verify_blackbox_board.lua",
+  "rationale": "Review of PR #2876 (CodeRabbit, blackbox_edit_page.lua:212-215, Major): the page binds its data to the board its reads went out for. When the configuration read of a Reload failed, the page kept the previous board's values (current) and still bound them to the new board, so a Save after an edit could send board A's configuration to board B. The page now binds only when the configuration read succeeded; a failed read leaves it unloaded.\n\nThe harness drives the real blackbox_edit_page.lua with the real bus and board_id library and stand-in codecs, header and EEPROM write. It checks a control (a page loaded from board A saves to A), that a failed configuration read from board B leaves Save off and writes nothing, and that a successful reload from B binds the page to B. Checked by mutation: with the guard replaced by 'if true', the write after the failed read fails."
+}
