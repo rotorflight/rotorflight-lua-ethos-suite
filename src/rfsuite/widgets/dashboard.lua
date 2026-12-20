@@ -673,7 +673,8 @@ local function drawToolbar(widget, w, h)
 
   local x, y, barW, barH = toolbarBounds(widget, w, h)
   local colors = toolbarColors()
-  local slots = 6
+  -- One slot per item: the items share the full width, so the row is centred.
+  local slots = #TOOLBAR_ITEMS
   local itemW = barW / slots
   local lowRes = barW <= 640
   local slotPad = lowRes and 6 or 12
