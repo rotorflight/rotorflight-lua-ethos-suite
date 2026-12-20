@@ -1,0 +1,7 @@
+{
+  "id": "esc-open-uid",
+  "name": "ESC editor reads only after its board's UID is confirmed",
+  "step": "Check that an ESC editor opened before its board's UID is confirmed reads once the board confirms, and stays bound to it",
+  "script": "bin/esc_open_uid/verify_esc_open_uid.lua",
+  "rationale": "Issue #2869, review of PR #2876 (CodeRabbit, esc_forward_vendor.lua:317, 19.12.2026). An ESC editor opened before its board's UID was confirmed sent its read with no board id. The editor then stayed bound to no board: Save was refused, Reload was off and no automatic reload ran, so only leaving and reopening the page helped. The read now waits for a session update whose handshake has confirmed the UID (boardId.confirmed, lib/board_id.lua). The bus replays the last session.update on subscribe, so a board that is confirmed already still reads at once. The session subscription is dropped when the editor is left. The wait is bounded (BOARD_WAIT_SECONDS = 10): when no board confirms in time, the page shows \"No ESC response.\" with Back, instead of a loading dialog the pilot cannot close (review of PR #2876, finding 1).\n\nThe harness drives the real esc_forward_vendor.open() with stubs for its modules; the bus stub replays the last session.update as lib/bus.lua does, and os.clock is faked so the bound can be driven. It pins the read after confirmation, the timeout and the stay with a confirmed board. Checked by mutation: with the bound removed, the timeout checks fail (6 failures)."
+}

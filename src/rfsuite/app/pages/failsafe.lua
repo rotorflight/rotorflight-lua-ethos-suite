@@ -6,6 +6,7 @@
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 local bus = requireModule("lib/bus.lua")
+local boardId = requireModule("lib/board_id.lua")
 local closeKey = requireModule("app/close_key.lua")
 local header = requireModule("app/header.lua")
 local progressDialog = requireModule("app/progress_dialog.lua")
@@ -86,6 +87,11 @@ local function open(opts)
   local original = cloneChannels()
   local fields = {}
   local isArmed = nil
+  -- The board answering now and the board the channels were read from (#2869,
+  -- lib/board_id.lua): the channels are saved only to the board they came from.
+  local mcuId = nil
+  local loadedMcuId = nil
+  local function sameBoard() return boardId.same(loadedMcuId, mcuId) end
   local sessionHandler = nil
   -- The read's reply, kept until the page's own wakeup applies it (see applyReply()).
   local pendingReply = nil
@@ -114,7 +120,7 @@ local function open(opts)
   -- markDirty() below, called from both field setters.
   local function updateSaveEnabled()
     if not headerHandle then return end
-    headerHandle.setSaveEnabled(not busy and loaded and dirty)
+    headerHandle.setSaveEnabled(not busy and loaded and dirty and sameBoard())
   end
 
   local function markDirty()
@@ -183,11 +189,13 @@ local function open(opts)
     loaded = false
     applyBusy(true)
     showProgress(MSG_LOADING_TITLE, MSG_LOADING_BODY)
+    -- The board as the read goes out: another one may answer before it returns.
+    local readMcuId = mcuId
     bus.publish("msp.request", rxfail.buildReadMessage(function(data)
       if disposed then return end
       -- Kept for the page's wakeup: the reply callback runs under the MSP queue, with
       -- the progress dialog open, and form.addLine() returns nil there.
-      pendingReply = {data = data, focusFn = focusFn}
+      pendingReply = {data = data, focusFn = focusFn, mcuId = readMcuId}
     end, function()
       if disposed then return end
       applyBusy(false)
@@ -207,6 +215,7 @@ local function open(opts)
     channels = cloneChannels(data.channels, count)
     original = cloneChannels(data.channels, count)
     loaded = true
+    loadedMcuId = reply.mcuId
     dirty = false
     closeDialog(reply.focusFn)
     if #fields == 0 then buildRows(count) end
@@ -221,7 +230,7 @@ local function open(opts)
   end
 
   local function saveData(focusFn)
-    if disposed or not loaded then return end
+    if disposed or not loaded or not sameBoard() then return end
     applyBusy(true)
     showProgress(MSG_SAVING_TITLE, MSG_SAVING_BODY)
 
@@ -290,7 +299,7 @@ local function open(opts)
   end
 
   local function canSaveNow()
-    return hasUnsavedChanges() and not busy and dialog == nil and isArmed ~= true
+    return hasUnsavedChanges() and not busy and dialog == nil and isArmed ~= true and sameBoard()
   end
 
   local function goBack()
@@ -326,6 +335,11 @@ local function open(opts)
   sessionHandler = function(update)
     if disposed then return end
     isArmed = update and update.isArmed
+    local board = boardId.confirmed(update)
+    if board ~= mcuId then
+      mcuId = board
+      updateSaveEnabled()
+    end
   end
   bus.subscribe("session.update", sessionHandler)
 

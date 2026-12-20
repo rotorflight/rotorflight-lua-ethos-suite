@@ -96,7 +96,7 @@ local function installRequireStub()
     if name == "lib/bus.lua" then
       return {
         publish = function(topic, payload) published[#published + 1] = { topic, payload } end,
-        subscribe = function() end,
+        subscribe = function(topic, handler) if topic == "session.update" and LAST_SESSION_UPDATE then handler(LAST_SESSION_UPDATE) end end,
       }
     elseif name == "lib/debug_log.lua" then
       return { print = function() end, msp = function() end, format = function() end }
@@ -241,6 +241,7 @@ local function runPageChecks(PageRuntime)
   local function page(fields)
     local p = {
       isMspPage = true, localSettings = false,
+      mcuId = "TEST-MCU", loadedMcuId = "TEST-MCU", -- a confirmed board the data was read from (#2869)
       loaded = true, dirty = true, busy = false,
       disposed = false, activeDialog = nil,
     }

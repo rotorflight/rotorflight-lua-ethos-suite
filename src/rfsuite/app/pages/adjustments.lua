@@ -5,6 +5,7 @@
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 local bus = requireModule("lib/bus.lua")
+local boardId = requireModule("lib/board_id.lua")
 local closeKey = requireModule("app/close_key.lua")
 local header = requireModule("app/header.lua")
 local eeprom = requireModule("lib/msp_eeprom.lua")
@@ -278,6 +279,11 @@ local function open(opts)
   local autoAdj = {}
   local saveError = nil
   local isArmed = nil
+  -- The board answering now and the board the ranges were read from (#2869,
+  -- lib/board_id.lua): the ranges are saved only to the board they came from.
+  local mcuId = nil
+  local loadedMcuId = nil
+  local function sameBoard() return boardId.same(loadedMcuId, mcuId) end
   local sessionHandler = nil
 
   local function windowWidth()
@@ -313,13 +319,15 @@ local function open(opts)
 
   local function updateButtons()
     if not headerHandle then return end
-    headerHandle.setSaveEnabled(loaded and dirty and not busy)
+    headerHandle.setSaveEnabled(loaded and dirty and not busy and sameBoard())
     headerHandle.setReloadEnabled(not busy)
   end
 
   local function loadRanges(onData, onError)
     local loadedRanges = {}
     local slot = 1
+    -- The board as the reads go out: another one may answer before they return.
+    local readMcuId = mcuId
 
     local function fail(reason)
       if onError then onError(reason) end
@@ -328,6 +336,7 @@ local function open(opts)
     local function readNext()
       if disposed then return end
       if slot > adjustmentsMsp.RANGE_COUNT then
+        loadedMcuId = readMcuId
         onData({ranges = loadedRanges})
         return
       end
@@ -491,6 +500,7 @@ local function open(opts)
   end
 
   local function performSave(focusFn)
+    if not sameBoard() then return end
     local changed = {}
     for slot, isDirty in pairs(dirtySlots) do
       if isDirty then changed[#changed + 1] = slot end
@@ -537,7 +547,7 @@ local function open(opts)
   end
 
   local function openSaveDialog()
-    if not loaded or not dirty or busy then return end
+    if not loaded or not dirty or busy or not sameBoard() then return end
     if autoEna[selected] or autoAdj[selected] then
       showInfo("@i18n(app.modules.adjustments.msg_auto_detect_lock_save)@")
       return
@@ -576,6 +586,7 @@ local function open(opts)
 
   local function canSaveNow()
     return hasUnsavedChanges() and not busy and dialog == nil and isArmed ~= true and not (autoEna[selected] or autoAdj[selected])
+      and sameBoard()
   end
 
   local function goBack()
@@ -826,6 +837,11 @@ local function open(opts)
   sessionHandler = function(update)
     if disposed then return end
     isArmed = update and update.isArmed
+    local board = boardId.confirmed(update)
+    if board ~= mcuId then
+      mcuId = board
+      updateButtons()
+    end
   end
   bus.subscribe("session.update", sessionHandler)
 

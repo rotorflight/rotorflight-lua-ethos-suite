@@ -182,6 +182,10 @@ local function openAndLoad(firstFunction, apiMinor)
   sent, choiceCalls, dialogs, rxReads = {}, {}, {}, 0
   staticTexts = 0
   headerOpts, wakeupHandler = nil, nil
+  -- The board is identified before the page opens, as it is on the radio: the page binds its
+  -- rows to the board it reads them from and saves only to that board (#2869).
+  require("rfsuite.lib.bus").publish("session.update", {isArmed = false, apiVersionMinor = apiMinor,
+    mcuId = "BOARD-A", handshake = {mcuId = true}})
   page.open({
     onBack = function() end,
     setWakeupHandler = function(fn) wakeupHandler = fn end,
@@ -189,7 +193,8 @@ local function openAndLoad(firstFunction, apiMinor)
   -- The session's snapshot carries the firmware's minor API version (#2497). It is published on
   -- every open, nil included: the bus retains session.update and replays it to a new page, so a
   -- stale version from an earlier open would otherwise stand in for "not known yet".
-  require("rfsuite.lib.bus").publish("session.update", {isArmed = false, apiVersionMinor = apiMinor})
+  require("rfsuite.lib.bus").publish("session.update", {isArmed = false, apiVersionMinor = apiMinor,
+    mcuId = "BOARD-A", handshake = {mcuId = true}})
   lastMessage().processReply({board_design = "", board_name = "", identifier = 0})   -- boardInfo
   lastMessage().processReply(boardPorts(firstFunction))                              -- serialRead
   -- The unpatched page also reads MSP_RX_CONFIG before it renders. The read is counted
@@ -320,7 +325,8 @@ check("a port that already carries CRSF sensors keeps it on a 12.09 board",
 print("function list after the handshake")
 openAndLoad(0, nil)
 choiceCalls = {}
-require("rfsuite.lib.bus").publish("session.update", {isArmed = false, apiVersionMinor = 10})
+require("rfsuite.lib.bus").publish("session.update", {isArmed = false, apiVersionMinor = 10,
+  mcuId = "BOARD-A", handshake = {mcuId = true}})
 if wakeupHandler then wakeupHandler() end
 check("a handshake that lands after the load rebuilds the list with CRSF sensors",
   anyFunctionListHas(CRSF_SENSORS))

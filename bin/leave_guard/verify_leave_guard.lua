@@ -124,6 +124,7 @@ local function newRuntime(extra)
   for k, v in pairs(extra or {}) do config[k] = v end
   local rt = pageRuntime.new(config)
   rt.loaded = true
+  rt.mcuId, rt.loadedMcuId = "A1", "A1" -- a confirmed board the data was read from (#2869)
   rt:markDirty()
   return rt
 end
@@ -232,9 +233,10 @@ end
 -- ---------------------------------------------------------------------------
 
 local headerOpts
+local saveEnabled = nil  -- the Save state the page last gave the header
 package.loaded["rfsuite.app.header"] = {build = function(_, opts)
   headerOpts = opts
-  return {setSaveEnabled = noop, setReloadEnabled = noop, focusSave = noop, focusReload = noop, focusMenu = noop}
+  return {setSaveEnabled = function(on) saveEnabled = on end, setReloadEnabled = noop, focusSave = noop, focusReload = noop, focusMenu = noop}
 end}
 package.loaded["rfsuite.app.close_key"] = {shouldHandleClose = function() return false end}
 package.loaded["rfsuite.lib.model_preferences"] = {
@@ -249,8 +251,10 @@ do
   dialogs = {}
   local left = 0
   local page = requireModule("app/pages/power_alerts.lua")
+  -- A confirmed board is connected (#2869): the page saves only to an identified board.
+  assert(loadfile("lib/bus.lua"))().publish("session.update", {connected = true, mcuId = "A1", handshake = {mcuId = true, apiVersion = true}})
   page.open({onBack = function() left = left + 1 end})
-  bus.publish("session.update", {mcuId = "A1"})
+  bus.publish("session.update", {mcuId = "A1", handshake = {mcuId = true, apiVersion = true}})
   _G.choiceSetter(1)                 -- a real edit: the page is dirty
   headerOpts.onBack()
   check("Back on a dirty alerts page asks first and does not leave",
@@ -264,7 +268,7 @@ do
   local left = 0
   local page = requireModule("app/pages/power_alerts.lua")
   page.open({onBack = function() left = left + 1 end})
-  bus.publish("session.update", {mcuId = "A1"})
+  bus.publish("session.update", {mcuId = "A1", handshake = {mcuId = true, apiVersion = true}})
   headerOpts.onBack()
   check("Back on a clean alerts page leaves at once", left == 1 and #dialogs == 0,
     "left=" .. left .. " dialogs=" .. #dialogs)
@@ -329,8 +333,27 @@ do
     #dialogs == 1 and table.concat(buttonLabels(lastDialog()), ",") == "SAVE,DISCARD,STAY")
 
   pressButton(lastDialog(), "STAY")
+  -- #2869: the ports were read from board A1; another board answering must not be offered Save.
   dialogs = {}
-  bus.publish("session.update", {isArmed = true})
+  bus.publish("session.update", {isArmed = false, mcuId = "B2", handshake = {mcuId = true, apiVersion = true}})
+  headerOpts.onBack()
+  check("ports page with another board answering offers Discard and Stay, not Save",
+    #dialogs == 1 and table.concat(buttonLabels(lastDialog()), ",") == "DISCARD,STAY")
+  -- The wakeup applies the header's Save state again (ports.lua): it must not re-enable Save for B2.
+  if wakeupHandler then wakeupHandler() end
+  check("the wakeup keeps Save off for another board", saveEnabled == false, tostring(saveEnabled))
+  pressButton(lastDialog(), "STAY")
+  dialogs = {}
+  bus.publish("session.update", {isArmed = false, mcuId = "A1", handshake = {mcuId = true, apiVersion = true}})
+  if wakeupHandler then wakeupHandler() end
+  check("the wakeup enables Save again when board A1 answers", saveEnabled == true, tostring(saveEnabled))
+  headerOpts.onBack()
+  check("ports page with its own board back offers Save again",
+    #dialogs == 1 and table.concat(buttonLabels(lastDialog()), ",") == "SAVE,DISCARD,STAY")
+  pressButton(lastDialog(), "STAY")
+
+  dialogs = {}
+  bus.publish("session.update", {isArmed = true, mcuId = "A1", handshake = {mcuId = true, apiVersion = true}})
   headerOpts.onBack()
   check("armed ports page offers Discard and Stay, not Save",
     #dialogs == 1 and table.concat(buttonLabels(lastDialog()), ",") == "DISCARD,STAY")
