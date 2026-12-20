@@ -530,4 +530,42 @@ function menu_container.openRoot(nav, rootEntries, setEventHandler, setWakeupHan
   openScreen(nav, menus or {}, rootEntries, nil, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, taskGuard, armedState)
 end
 
+-- Opens a jump target from the dashboard toolbar instead of the root. The root
+-- goes on the navigation stack first, so Back from the target returns to the
+-- root as it would after a normal open. target is { menuId = ... } or
+-- { script = ... }. A target the menus do not know opens the root, so a stale
+-- slot never leaves the tool blank.
+function menu_container.openTarget(nav, menus, rootEntries, target, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, taskGuard, armedState)
+  menus = menus or {}
+  local function openBack(screen)
+    openScreen(nav, menus, rootEntries, screen, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, taskGuard, armedState)
+  end
+  if target and target.menuId and menus[target.menuId] then
+    nav.push(nil)
+    openBack(target.menuId)
+    return
+  end
+  if target and target.script then
+    nav.push(nil)
+    local function back()
+      local _, parent = nav.pop()
+      openBack(parent)
+    end
+    -- A page can open another one, the same way the menu does (see openScreen).
+    local function openPage(script)
+      loadPage(script).open({
+        onBack = back,
+        setEventHandler = setEventHandler,
+        setWakeupHandler = setWakeupHandler,
+        setPaintHandler = setPaintHandler,
+        setCleanupHandler = setCleanupHandler,
+        openScript = openPage,
+      })
+    end
+    openPage(target.script)
+    return
+  end
+  openBack(nil)
+end
+
 return menu_container

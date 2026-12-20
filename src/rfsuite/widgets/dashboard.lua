@@ -14,6 +14,8 @@ local batteryProfileMsp = requireModule("lib/msp_battery_profile.lua")
 local batteryProfileIndex = requireModule("lib/battery_profile_index.lua")
 local ethosVersion = requireModule("lib/ethos_version.lua")
 local mspApiVersion = requireModule("lib/msp_api_version.lua")
+local toolbarTargets = requireModule("lib/toolbar_targets.lua")
+local toolTarget = requireModule("lib/tool_target.lua")
 
 -- Only needed once the FC's system_status telemetry has arrived, so it is
 -- loaded on first use rather than with the widget.
@@ -121,13 +123,21 @@ local themeStateSignature = nil
 local nextThemeStateCheck = 0
 local INSTRUCTION_BUDGET_ERROR = "Max instructions count reached"
 
-local TOOLBAR_ITEMS = {
-  {name = "Reset", icon = "widgets/dashboard/gfx/toolbar_reset.png", action = "reset_flight"},
-  {name = "Erase", icon = "widgets/dashboard/gfx/toolbar_erase.png", action = "erase_blackbox", isConnected = true, blockedWhileArmed = true},
-  {name = "Battery", icon = "widgets/dashboard/gfx/toolbar_battery.png", action = "battery_profile", isConnected = true, requiresBatteryProfiles = true, blockedWhileArmed = true},
-  {name = "Info", icon = "widgets/dashboard/gfx/toolbar_info.png", action = "info_panel"},
-  {name = "Setup", icon = "widgets/dashboard/gfx/toolbar_app.png", action = "launch_app", requiresOpenPage = true},
-}
+-- The toolbar's five items, from the slot settings (lib/toolbar_targets.lua).
+-- Rebuilt only when the settings table changes, so a paint does not allocate
+-- them again.
+local function toolbarItems(widget)
+  local settings = widget and widget.dashboardSettings
+  if widget and widget.toolbarItemsCache and widget.toolbarItemsSource == settings then
+    return widget.toolbarItemsCache
+  end
+  local items = toolbarTargets.resolve(settings)
+  if widget then
+    widget.toolbarItemsCache = items
+    widget.toolbarItemsSource = settings
+  end
+  return items
+end
 
 --- Is this a model that must not be written to? True when the FC says it is armed, and
 --- also when it said so and the answer is currently missing.
@@ -674,7 +684,8 @@ local function drawToolbar(widget, w, h)
   local x, y, barW, barH = toolbarBounds(widget, w, h)
   local colors = toolbarColors()
   -- One slot per item: the items share the full width, so the row is centred.
-  local slots = #TOOLBAR_ITEMS
+  local items = toolbarItems(widget)
+  local slots = #items
   local itemW = barW / slots
   local lowRes = barW <= 640
   local slotPad = lowRes and 6 or 12
@@ -694,7 +705,7 @@ local function drawToolbar(widget, w, h)
   widget.toolbarRects = widget.toolbarRects or {}
   for key in pairs(widget.toolbarRects) do widget.toolbarRects[key] = nil end
 
-  for i, item in ipairs(TOOLBAR_ITEMS) do
+  for i, item in ipairs(items) do
     local ix = x + (i - 1) * itemW
     local bx = ix + slotPad
     local by = y + slotPad + groupPadTop
@@ -1543,11 +1554,13 @@ local function batteryPickerEvent(widget, category, value, x, y)
   return true
 end
 
-local function launchSystemTool(widget)
+-- target: a jump for the tool to open (see lib/tool_target.lua), or nil for its root.
+local function launchSystemTool(widget, target)
   if not canOpenSystemTool() then return end
   setToolbarVisible(widget, false)
   requestPaint(widget)
   invalidateWidget(widget)
+  toolTarget.set(target)
   system.openPage({system = systemToolHandle})
 end
 
@@ -1564,7 +1577,10 @@ local function activateToolbarItem(widget, item)
     chooseBatteryProfile(widget)
     return true
   elseif item.action == "launch_app" then
-    launchSystemTool(widget)
+    launchSystemTool(widget, nil)
+    return true
+  elseif item.action == "open_target" then
+    launchSystemTool(widget, item.target)
     return true
   elseif item.action == "info_panel" then
     setInfoPanelVisible(widget, true)
@@ -2171,7 +2187,7 @@ local function event(widget, category, value, x, y)
   end
 
   if widget.toolbarVisible and category == EVT_KEY and lcd.hasFocus() then
-    local count = #TOOLBAR_ITEMS
+    local count = #toolbarItems(widget)
     local idx = widget.selectedToolbarIndex or 1
     if value == ROTARY_LEFT then
       idx = idx - 1
@@ -2190,7 +2206,7 @@ local function event(widget, category, value, x, y)
       invalidateWidget(widget)
       return true
     elseif value == KEY_ENTER_BREAK then
-      local item = TOOLBAR_ITEMS[idx]
+      local item = toolbarItems(widget)[idx]
       widget.toolbarLastActive = clock()
       if activateToolbarItem(widget, item) then return true end
       requestPaint(widget)

@@ -649,7 +649,15 @@ local function create()
   -- navigation module lazy in #2421. The ninth argument is this pull
   -- request's armedState getter; menu_container.openRoot takes it
   -- (menu_container.lua:521).
-  ensureMenuContainer().openRoot(ensureNav(), ROOT_ENTRIES, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, MENUS, taskGuard, function() return sessionArmed end)
+  -- A jump from the dashboard toolbar opens its target directly; the root is
+  -- still on the stack, so Back returns to it. Opening the root first would
+  -- build it twice inside create()'s instruction budget.
+  local jumpTarget = requireModule("lib/tool_target.lua").take()
+  if jumpTarget then
+    ensureMenuContainer().openTarget(ensureNav(), MENUS, ROOT_ENTRIES, jumpTarget, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, taskGuard, function() return sessionArmed end)
+  else
+    ensureMenuContainer().openRoot(ensureNav(), ROOT_ENTRIES, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, MENUS, taskGuard, function() return sessionArmed end)
+  end
   -- Lets background-screen widgets (widgets/dashboard.lua) skip their own
   -- wakeup work while this full-screen tool owns the display -- matches
   -- master's rfsuite.tasks.appRunning gate (dashboard.lua's wakeup()).
