@@ -37,6 +37,15 @@ nor the System Status word. A flight controller whose arm-state reading arrives 
 that wait, is still held until the reading is in. A model that is already armed when the link comes up therefore
 gets none of those reads while it is armed, and the connect waits for the disarm.
 
+## Focus frame
+
+While the dashboard widget has focus, a 3 px yellow frame runs around it. Focus
+comes from the rotary: a short press on it selects the widget. The frame is the
+sign that the long PAGE press and the Exit key reach the toolbar and the info
+panel. Without it, a long PAGE press does nothing.
+
+![Dashboard with the focus frame](screenshots/focus-frame-2-focused.png)
+
 ## Armed warning
 
 While the model is armed, the dashboard shows a red bar across the top edge with an
