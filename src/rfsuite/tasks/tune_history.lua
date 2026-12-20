@@ -287,7 +287,7 @@ local EXPO = {"rcExpo_1", "rcExpo_2", "rcExpo_3"}
 
 local function gainsOf(rc, pid, tuning)
   local g, n = {}, 0
-  for axis = 1, tuneAdvisor.AXIS_COUNT do
+  for axis = 1, ensureTuneAdvisor().AXIS_COUNT do
     n = n + 1; g[n] = tuning[GAIN_I[axis]] or 0
     n = n + 1; g[n] = tuning[GAIN_D[axis]] or 0
     n = n + 1; g[n] = tuning[GAIN_O[axis]] or 0
