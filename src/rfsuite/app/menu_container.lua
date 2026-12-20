@@ -126,6 +126,20 @@ local function loadPage(path)
   return assert(loadfile(path))()
 end
 
+-- Opens a leaf page with the menu's handler set and Back. A page can open
+-- another one (a jump out of a wizard, or a toolbar jump): that page takes the
+-- same handlers and the same Back. Menu and toolbar share this one wiring.
+local function openLeafPage(script, onBack, handlers)
+  loadPage(script).open({
+    onBack = onBack,
+    setEventHandler = handlers.setEventHandler,
+    setWakeupHandler = handlers.setWakeupHandler,
+    setPaintHandler = handlers.setPaintHandler,
+    setCleanupHandler = handlers.setCleanupHandler,
+    openScript = function(next) openLeafPage(next, onBack, handlers) end,
+  })
+end
+
 local function canOpenEntry(entry, taskGuard)
   if not taskGuard then return true end
   if not taskGuard.isRunning() then return false end
@@ -401,19 +415,12 @@ local function openScreen(nav, menus, rootEntries, screen, setEventHandler, setW
           if entry.menuId then
             openScreen(nav, menus, rootEntries, entry.menuId, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, taskGuard, armedState)
           elseif entry.script then
-            -- A page can open another one (a jump out of the wizard): that page takes the same handlers
-            -- and the same Back, which returns to this menu.
-            local function openPage(script)
-              loadPage(script).open({
-                onBack = goBack,
-                setEventHandler = setEventHandler,
-                setWakeupHandler = setWakeupHandler,
-                setPaintHandler = setPaintHandler,
-                setCleanupHandler = setCleanupHandler,
-                openScript = openPage,
-              })
-            end
-            openPage(entry.script)
+            openLeafPage(entry.script, goBack, {
+              setEventHandler = setEventHandler,
+              setWakeupHandler = setWakeupHandler,
+              setPaintHandler = setPaintHandler,
+              setCleanupHandler = setCleanupHandler,
+            })
           end
         end,
       })
@@ -594,18 +601,12 @@ function menu_container.openTarget(nav, menus, rootEntries, target, setEventHand
     local _, parent = nav.pop()
     openBack(parent)
   end
-  -- A page can open another one, the same way the menu does (see openScreen).
-  local function openPage(script)
-    loadPage(script).open({
-      onBack = back,
-      setEventHandler = setEventHandler,
-      setWakeupHandler = setWakeupHandler,
-      setPaintHandler = setPaintHandler,
-      setCleanupHandler = setCleanupHandler,
-      openScript = openPage,
-    })
-  end
-  openPage(entry.script)
+  openLeafPage(entry.script, back, {
+    setEventHandler = setEventHandler,
+    setWakeupHandler = setWakeupHandler,
+    setPaintHandler = setPaintHandler,
+    setCleanupHandler = setCleanupHandler,
+  })
 end
 
 return menu_container

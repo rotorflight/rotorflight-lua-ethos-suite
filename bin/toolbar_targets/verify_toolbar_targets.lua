@@ -69,6 +69,26 @@ for _, id in ipairs(targets.ORDER) do
   end
 end
 
+-- 5b. A page tile is greyed out without a connected flight controller, as its menu
+--     entry is (only the settings subtree is offline). A missing flag lets the tile
+--     stay enabled and the tap fall back to the main menu with an alert.
+for _, id in ipairs(targets.ORDER) do
+  local def = targets.TARGETS[id]
+  if def.action == "open_target" then
+    check("'" .. id .. "' is greyed out without a connected flight controller", def.isConnected == true)
+  end
+end
+
+-- 5c. Two tiles must not share a title, or the pilot cannot tell them apart.
+local titles = {}
+local duplicateTitle = nil
+for _, id in ipairs(targets.ORDER) do
+  local t = targets.TARGETS[id].title
+  if titles[t] then duplicateTitle = (titles[t] .. " / " .. id) end
+  titles[t] = id
+end
+check("every tile has its own title", duplicateTitle == nil, duplicateTitle)
+
 -- 6. The hand-off: a set target is taken once, then the slot is empty.
 handoff.set({ script = "app/pages/pids.lua" })
 local taken = handoff.take()

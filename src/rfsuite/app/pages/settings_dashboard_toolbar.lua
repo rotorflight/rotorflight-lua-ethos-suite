@@ -142,6 +142,16 @@ local function open(opts)
       end)
   end
 
+  -- Ethos closing the tool while this page is open drops the page's state, as on
+  -- the other settings pages (settings_general.lua does the same).
+  if opts.setWakeupHandler then opts.setWakeupHandler(nil) end
+  if opts.setCleanupHandler then
+    opts.setCleanupHandler(function()
+      disposed = true
+      settings = nil
+      original = nil
+    end)
+  end
 end
 
 return {open = open}

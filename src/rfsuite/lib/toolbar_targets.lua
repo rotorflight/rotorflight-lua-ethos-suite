@@ -42,38 +42,42 @@ M.TARGETS = {
     choice = "@i18n(app.modules.settings.toolbar_choice_main_menu)@",
     requiresOpenPage = true,
   },
+  -- Page tiles: every menu entry these jump to needs a connected flight controller
+  -- (only the settings subtree is offline), so the tile is greyed out without one,
+  -- the same as the entry in the menu.
   pids = {
     title = "@i18n(app.modules.pids.name)@", icon = "widgets/dashboard/gfx/toolbar_pids.png", action = "open_target",
-    target = { script = "app/pages/pids.lua" }, blockedWhileArmed = true,
+    target = { script = "app/pages/pids.lua" }, isConnected = true, blockedWhileArmed = true,
   },
   rates = {
     title = "@i18n(app.modules.rates.name)@", icon = "widgets/dashboard/gfx/toolbar_rates.png", action = "open_target",
-    target = { script = "app/pages/rates.lua" }, blockedWhileArmed = true,
+    target = { script = "app/pages/rates.lua" }, isConnected = true, blockedWhileArmed = true,
   },
   tune_advisor = {
     title = "@i18n(app.modules.tune_advisor.name)@", icon = "widgets/dashboard/gfx/toolbar_tune_advisor.png", action = "open_target",
-    target = { script = "app/pages/tune_advisor.lua" }, blockedWhileArmed = true,
+    target = { script = "app/pages/tune_advisor.lua" }, isConnected = true, blockedWhileArmed = true,
   },
   governor = {
     title = "@i18n(app.modules.governor.name)@", icon = "widgets/dashboard/gfx/toolbar_governor.png", action = "open_target",
-    target = { menuId = "governor_menu" }, blockedWhileArmed = true,
+    target = { menuId = "governor_menu" }, isConnected = true, blockedWhileArmed = true,
   },
   modes = {
     title = "@i18n(app.modules.modes.name)@", icon = "widgets/dashboard/gfx/toolbar_modes.png", action = "open_target",
-    target = { script = "app/pages/modes.lua" }, blockedWhileArmed = true,
+    target = { script = "app/pages/modes.lua" }, isConnected = true, blockedWhileArmed = true,
   },
   adjustments = {
     title = "@i18n(app.modules.adjustments.name)@", icon = "widgets/dashboard/gfx/toolbar_adjustments.png", action = "open_target",
-    target = { script = "app/pages/adjustments.lua" }, blockedWhileArmed = true,
+    target = { script = "app/pages/adjustments.lua" }, isConnected = true, blockedWhileArmed = true,
   },
+  -- Its tile says "Battery settings", so it does not read as the "Battery" profile tile.
   battery_page = {
-    title = "@i18n(app.modules.power.battery_name)@", icon = "widgets/dashboard/gfx/toolbar_battery_page.png", action = "open_target",
+    title = "@i18n(app.modules.settings.toolbar_choice_battery_page)@", icon = "widgets/dashboard/gfx/toolbar_battery_page.png", action = "open_target",
     choice = "@i18n(app.modules.settings.toolbar_choice_battery_page)@",
-    target = { script = "app/pages/power_battery.lua" }, blockedWhileArmed = true,
+    target = { script = "app/pages/power_battery.lua" }, isConnected = true, blockedWhileArmed = true,
   },
   blackbox_status = {
     title = "@i18n(app.modules.blackbox.menu_status)@", icon = "widgets/dashboard/gfx/toolbar_blackbox_status.png", action = "open_target",
-    target = { script = "app/pages/blackbox_status.lua" }, blockedWhileArmed = true,
+    target = { script = "app/pages/blackbox_status.lua" }, isConnected = true, blockedWhileArmed = true,
   },
 }
 

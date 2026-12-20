@@ -13,6 +13,7 @@ local activelookConfig = requireModule("lib/activelook_config.lua")
 local mspApiVersion = requireModule("lib/msp_api_version.lua")
 local tableClone = requireModule("lib/table_clone.lua")
 local dashboardThemes = requireModule("lib/dashboard_themes.lua")
+local toolbarTargets = requireModule("lib/toolbar_targets.lua")
 
 local SETTINGS_DIR = "SCRIPTS:/rfsuite.user"
 local SETTINGS_PATH = SETTINGS_DIR .. "/settings.ini"
@@ -171,12 +172,13 @@ local DEFAULTS = {
     theme_inflight = "system/default",
     theme_postflight = "system/default",
     -- Toolbar slots (lib/toolbar_targets.lua). Listed here so the save keeps them:
-    -- withDefaults() drops keys that have no default. Same ids as DEFAULT_SLOTS there.
-    toolbar_slot_1 = "reset_flight",
-    toolbar_slot_2 = "erase_blackbox",
-    toolbar_slot_3 = "battery_profile",
-    toolbar_slot_4 = "info_panel",
-    toolbar_slot_5 = "main_menu",
+    -- withDefaults() drops keys that have no default. The ids come from DEFAULT_SLOTS,
+    -- the one place the default layout is written down.
+    toolbar_slot_1 = toolbarTargets.DEFAULT_SLOTS[1],
+    toolbar_slot_2 = toolbarTargets.DEFAULT_SLOTS[2],
+    toolbar_slot_3 = toolbarTargets.DEFAULT_SLOTS[3],
+    toolbar_slot_4 = toolbarTargets.DEFAULT_SLOTS[4],
+    toolbar_slot_5 = toolbarTargets.DEFAULT_SLOTS[5],
   },
   activelook = activelookConfig.DEFAULTS,
 }
