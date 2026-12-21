@@ -546,7 +546,7 @@ end
 
 local function announceGovernor(now)
   if not events.governor then return end
-  if session.connected ~= true or session.isArmed ~= true then return end
+  if session.isArmed ~= true then return end
   local mode = tonumber(session.governorMode)
   if mode == nil or mode == 0 then return end
 
@@ -623,10 +623,6 @@ local function announceVoltage(now)
   if not events.voltage then
     lastAlertAt.voltage = nil
     endEpisode("voltage")
-    lowVoltageHoldStart = nil
-    return
-  end
-  if session.connected ~= true then
     lowVoltageHoldStart = nil
     return
   end
@@ -737,8 +733,6 @@ local function announceMainPowerLost(now)
     mainPowerLostActive = false
     return
   end
-  if session.connected ~= true then return end
-
   local voltage = tonumber(session.voltage)
   if voltage == nil then return end
 
@@ -855,7 +849,7 @@ local function escTempLevels()
 end
 
 local function announceEscTemp(now)
-  if not events.temp_esc or session.connected ~= true then
+  if not events.temp_esc then
     lastAlertAt.temp_esc = nil
     endEpisode("temp_esc")
     escTempLevel = ESC_TEMP_NONE
@@ -1043,8 +1037,6 @@ end
 local function announceBecRxVoltage(now)
   local alerts = session.powerAlerts
   if not alerts or not (alerts.becAlert or alerts.rxAlert) then return end
-  if session.connected ~= true then return end
-
   local voltage = tonumber(session.becVoltage)
   if voltage == nil then return end
   local avgVoltage = updateRollingAverage("bec_voltage", voltage, 5)
@@ -1147,7 +1139,6 @@ end
 -- reconnect or a pack change starts the seeding over.
 local function announceSmartfuel(now)
   if not events.smartfuel then return end
-  if session.connected ~= true then return end
   -- A voltage-based SmartFuel runs down to 0 % while an unplugged pack's capacitors
   -- discharge (#2840). Nothing is recorded while held, so a pack that comes back is
   -- compared against what was last announced, as before.
@@ -1220,8 +1211,6 @@ local function announceAdjustment(now)
     adjChangedAt = nil
     return
   end
-  if session.connected ~= true then return end
-
   local adjFunction = tonumber(session.adjFunction)
   local adjValue = tonumber(session.adjValue)
   local previousFunction = tonumber(previous.adjFunction)
@@ -1267,10 +1256,6 @@ local function announceTimer()
     return
   end
   if not timer.timeraudioenable then
-    resetTimerAudio()
-    return
-  end
-  if session.connected ~= true then
     resetTimerAudio()
     return
   end
