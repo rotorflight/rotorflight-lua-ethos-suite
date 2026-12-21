@@ -1,10 +1,12 @@
 -- FC status alerts: which conditions in the decoded system_status /
 -- system_config telemetry words (lib/system_status.lua, published by
--- tasks/session.lua) get a dashboard footer banner and/or a callout.
+-- tasks/session.lua) get an alert (a system toast, or the dashboard footer
+-- banner on radios without one) and/or a callout.
 --
--- One table of rules so the dashboard (widgets/dashboard.lua) and the
--- callouts (tasks/audio_events.lua's announceSystemAlerts()) always agree on
--- what counts as a problem.
+-- One table of rules so the alert (lib/status_alert.lua, shown by
+-- tasks/status_toasts.lua or widgets/dashboard.lua) and the callouts
+-- (tasks/audio_events.lua's announceSystemAlerts()) always agree on what
+-- counts as a problem.
 --
 -- Rule fields:
 --   id         unique key (audio edge state is tracked per id)

@@ -14,7 +14,6 @@ local dataflashSummary = nil
 local batteryProfileMsp = nil
 local batteryProfileIndex = requireModule("lib/battery_profile_index.lua")
 local ethosVersion = requireModule("lib/ethos_version.lua")
-local mspApiVersion = requireModule("lib/msp_api_version.lua")
 local toolbarTargets = requireModule("lib/toolbar_targets.lua")
 local toolTarget = requireModule("lib/tool_target.lua")
 
@@ -41,15 +40,15 @@ local function ensureBatteryProfileMsp()
   return batteryProfileMsp
 end
 
--- Only needed once the FC's system_status telemetry has arrived, so it is
--- loaded on first use rather than with the widget.
-local systemAlerts = nil
+-- The footer alert (lib/status_alert.lua), which loads the API version
+-- classifier and the FC status rules itself, only when they are needed.
+local statusAlert = nil
 
-local function ensureSystemAlerts()
-  if not systemAlerts then
-    systemAlerts = requireModule("lib/system_alerts.lua")
+local function ensureStatusAlert()
+  if not statusAlert then
+    statusAlert = requireModule("lib/status_alert.lua")
   end
-  return systemAlerts
+  return statusAlert
 end
 
 -- Shipped themes and the pilot's own in SCRIPTS:/rfsuite.user/dashboard/.
@@ -1983,16 +1982,18 @@ local function prewarmDashboardState(widget)
   widget.dashboardPrewarmed[key] = true
 end
 
--- Lightweight dashboard error overlays: "background task not running",
--- "connected to invalid/unsupported firmware", and the FC status alerts from
--- lib/system_alerts.lua (red for critical, amber for warnings). All
+-- Lightweight dashboard error overlays: "background task not running", and
+-- on radios without system.toast the alert from lib/status_alert.lua (main
+-- power lost, invalid/unsupported firmware, the FC status alerts; red for
+-- critical, amber for warnings). With system.toast (Ethos 26.2+) the
+-- background task shows that alert as a toast instead
+-- (tasks/status_toasts.lua). All
 -- share this same single-line strip across the footer (bottom edge) of
 -- the screen, drawn on top of whatever the theme/toolbar already painted
 -- there, not a modal dialog or a restructuring of the normal paint
 -- layout. Footer rather than header: keeps the top of the screen (craft
 -- name/link status, in most themes) clear. Each stays up for as long as
--- its own condition holds, not a timed toast -- the underlying problem
--- doesn't clear itself. Can visually stack with the toolbar (also
+-- its own condition holds -- the underlying problem doesn't clear itself. Can visually stack with the toolbar (also
 -- footer-anchored, see toolbarBounds()) if the pilot manually swipes it
 -- open while one of these is showing -- an intentionally unhandled rare
 -- overlap, not worth the complexity for how lightweight this is meant to
@@ -2013,47 +2014,6 @@ local function drawFooterBanner(w, h, text, bg, fg)
   lcd.drawFilledRectangle(0, bannerY, w, bannerH)
   lcd.color(fg or FOOTER_ALERT_TEXT)
   lcd.drawText(w * 0.5, bannerY + (bannerH - textH) * 0.5, text, CENTERED)
-end
-
--- Highest-priority FC status alert, with "(+N)" when others are active too.
--- The banner text is cached per (rule, count) so paint doesn't build a new
--- string every frame.
-local statusBannerRule, statusBannerCount, statusBannerText = nil, 0, nil
-
-local function drawStatusBanner(widget, w, h)
-  if widget.systemStatus == nil and widget.systemConfig == nil then return end
-  local alerts = ensureSystemAlerts()
-  local rule, count = alerts.topBanner(widget.systemStatus, widget.systemConfig)
-  if rule == nil then return end
-
-  if rule ~= statusBannerRule or count ~= statusBannerCount then
-    statusBannerRule, statusBannerCount = rule, count
-    statusBannerText = count > 1 and (rule.text .. " (+" .. (count - 1) .. ")") or rule.text
-  end
-
-  if rule.level == alerts.LEVEL.CRITICAL then
-    drawFooterBanner(w, h, statusBannerText, FOOTER_ALERT_BG, FOOTER_ALERT_TEXT)
-  else
-    drawFooterBanner(w, h, statusBannerText, FOOTER_WARNING_BG, FOOTER_WARNING_TEXT)
-  end
-end
-
--- See lib/msp_api_version.lua's classifyUnsupported() for the two states
--- this distinguishes ("invalid": a different firmware family entirely,
--- wrong product, not just an old version of this one; "unsupported":
--- right family, minor below this rebuild's own floor, needs a firmware
--- update).
-local function apiVersionWarningText(widget)
-  local reason, familyName = mspApiVersion.classifyUnsupported(widget.apiVersionMajor, widget.apiVersionMinor)
-  if not reason then return nil end
-  local version = tostring(widget.apiVersionMajor) .. "." .. tostring(widget.apiVersionMinor)
-  if reason == "invalid" then
-    if familyName then
-      return "@i18n(widgets.dashboard.startup_invalid_device)@: " .. familyName .. " (MSP " .. version .. ")"
-    end
-    return "@i18n(widgets.dashboard.startup_invalid_device)@ (MSP " .. version .. ")"
-  end
-  return "@i18n(widgets.dashboard.startup_unsupported_version)@ (MSP " .. version .. ")"
 end
 
 -- Mirrors app/tool.lua's own isBackgroundTaskRunning()/TASK_ALERT_GRACE
@@ -2092,22 +2052,20 @@ local function drawFooterAlert(widget, w, h)
     return
   end
 
-  -- Main power lost outranks the firmware warnings and the FC status alerts: the flight
-  -- pack is gone while the receiver still runs on backup power (#2358).
-  if widget.connected == true and widget.mainPowerLost == true then
-    drawFooterBanner(w, h, "@i18n(app.msg_main_power_lost_banner)@", FOOTER_ALERT_BG, FOOTER_ALERT_TEXT)
-    return
+  -- Main power lost, unsupported firmware and the FC status alerts, in that
+  -- order (lib/status_alert.lua). With system.toast (Ethos 26.2+) the
+  -- background task shows them as toasts on every screen
+  -- (tasks/status_toasts.lua), so the banner would only repeat them.
+  if widget.connected ~= true then return end
+  local alerts = ensureStatusAlert()
+  if alerts.toastAvailable() then return end
+  local alert = alerts.current(widget)
+  if alert == nil then return end
+  if alert.critical then
+    drawFooterBanner(w, h, alert.text, FOOTER_ALERT_BG, FOOTER_ALERT_TEXT)
+  else
+    drawFooterBanner(w, h, alert.text, FOOTER_WARNING_BG, FOOTER_WARNING_TEXT)
   end
-
-  if widget.connected == true and widget.apiVersionSupported == false then
-    local text = apiVersionWarningText(widget)
-    if text then
-      drawFooterBanner(w, h, text)
-      return
-    end
-  end
-
-  if widget.connected == true then drawStatusBanner(widget, w, h) end
 end
 
 -- Focus frame: shows which widget receives the rotary and PAGE keys. paint()
