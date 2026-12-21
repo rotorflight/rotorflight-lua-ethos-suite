@@ -1,0 +1,7 @@
+{
+  "id": "toolbar-targets",
+  "name": "Dashboard toolbar target table: order, defaults, gating and titles",
+  "step": "Check the toolbar target table, its defaults and the hand-off to the tool",
+  "script": "bin/toolbar_targets/verify_toolbar_targets.lua",
+  "rationale": "The toolbar slots choose from TARGETS and ORDER. This standalone harness loads the real lib/toolbar_targets.lua and checks that every target is offered, the default layout is the five tiles the toolbar always showed, every page tile is gated by a connected flight controller, tile titles are distinct, and the hand-off to the tool is taken once. Without a .ci.json the harness never ran in CI, so a broken target table could pass the PR checks."
+}

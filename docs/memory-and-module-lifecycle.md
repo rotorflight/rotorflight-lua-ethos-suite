@@ -83,11 +83,6 @@ Living examples: `lib/msp_pid_tuning.lua`, `lib/msp_reboot.lua`,
 `lib/mspcodec.lua`, `lib/settings_store.lua`, `app/page_runtime.lua`,
 `app/field_layout.lua`.
 
-**Known gaps** (loaded repeatedly from many separate page-open call
-sites, no self-cache guard — candidates for the same treatment):
-`lib/msp_eeprom.lua` and `lib/model_preferences.lua` (the latter has a
-real module-level `DEFAULTS` table, making the rebuild cost non-trivial).
-
 ## 4. The subscription-leak trap
 
 This is the sharpest reason to self-cache, and the easiest to miss: a
@@ -406,8 +401,26 @@ decompose, the missing ingredient is usually a third measurement, not a
 better explanation.** Compare `bmpRamAvail` between the runs — if it differs,
 the screen state differs and the comparison is void.
 
-The `collectgarbage()` dead end in §9 is unaffected: nothing here is a cache
-problem. Fewer modules are loaded.
+The same deferral pattern now covers a few more boot-only consumers:
+
+- `app/menu_data.lua` holds `ROOT_ENTRIES` and `MENUS`, loaded on the first
+  `create()` instead of at module scope in `app/tool.lua`. That keeps every
+  menu entry table and its `lcd.loadMask()` tile icons (~38 kB on the simulator)
+  off a session that never opens the tool. `tool.lua` still owns the guards,
+  and releases the tables and their package cache entry again in `close()`.
+- `tasks/session.lua` and `widgets/dashboard.lua` load connect- and
+  feature-only codecs (`msp_handshake`, `msp_battery`, `msp_flight_stats`,
+  `msp_eeprom`, the dataflash codecs, SmartFuel, etc.) through `ensureX()`
+  helpers on first use.
+- `tasks/tune_history.lua` defers `msp_tune_advisor.lua` and
+  `tune_history.lua`, and `widgets/activelook.lua` defers
+  `activelook_alerts.lua` until the widget is created.
+
+Measured on the X20PRO_EU simulator: boot heap before connection fell from
+about 765 KB to about 676 KB; connected resting heap fell from about
+750–762 KB to about 718–728 KB. As with the tool subtree, the saving is
+boot/resting memory for sessions that do not use those features, not a
+reduction in peak once every feature has been opened.
 
 ### 10.1 Cold-open instruction budget
 
@@ -424,6 +437,22 @@ or perform a second settings read during menu construction or close.
 `bin/tool_ui/verify_tool_ui_lazy.lua` checks one settings load per open, no extra
 diagnostic reads, and live logging enable/disable behavior. Cold first and second
 opens were also checked in the X20PRO ETHOS 26.2.0-RC1 simulator with ActiveLook off.
+
+### 10.2 A model switch runs the background task's `init` again
+
+Ethos calls the `init` of a registered task at boot and again on every model
+switch, in the same Lua state. Modules, bus subscriptions and caches are all
+still there, so `init` must do its one-time work once: `taskInit()` in
+`tasks/background.lua` runs `resumeAfterModelSwitch()` on later calls. Loading or
+subscribing again there leaks a full set of handlers per switch (see §4).
+
+The settings file is the other cost. Parsing and normalizing it takes about 40% of
+the 20000 instructions Ethos allows one callback, more with every saved theme
+section, and a connect asks for the settings several times. With a 250-line file a
+model switch or a boot ended in `Max instructions count reached`. Therefore
+`settings_store.load()` parses the file once and returns a copy, and the background
+task reads it in slices with `settings_store.loadStep()`, at boot and after a save.
+`bin/model_switch/verify_model_switch.lua` checks both.
 
 ## 11. The C stack is a second budget, and it has exactly one unbounded term
 

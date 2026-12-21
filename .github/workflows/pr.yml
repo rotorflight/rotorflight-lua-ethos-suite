@@ -38,7 +38,9 @@ jobs:
   harness:
     name: ${{ matrix.name }}
     needs: harness-discover
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moved to 26.04, where the lua5.4 package no longer
+    # provides the lua5.4 interpreter (#2859).
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
 
@@ -114,7 +116,8 @@ jobs:
   # neither one is worth anything without the other.
   fblstatus:
     name: Arming flags readable at any resolution
-    runs-on: ubuntu-latest
+    # Pinned for the same reason as the harness jobs (#2859).
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout code

@@ -556,5 +556,41 @@
     "english": "Telemetry recovered",
     "translation": null,
     "needs_translation": true
+  },
+  {
+    "file": "events/alerts/tunesaved.wav",
+    "english": "Tune data saved",
+    "translation": "调参数据已保存",
+    "needs_translation": false
+  },
+  {
+    "file": "status/alerts/esc_load.wav",
+    "english": "ESC Load",
+    "translation": "ESC 负载",
+    "needs_translation": true
+  },
+  {
+    "file": "status/alerts/notfull.wav",
+    "english": "Pack not full",
+    "translation": "电池未充满",
+    "needs_translation": true
+  },
+  {
+    "file": "events/alerts/rescue_on.wav",
+    "english": "Rescue on",
+    "translation": "救援开启",
+    "needs_translation": true
+  },
+  {
+    "file": "events/alerts/rescue_off.wav",
+    "english": "Rescue off",
+    "translation": "救援关闭",
+    "needs_translation": true
+  },
+  {
+    "file": "events/gov/bypass.wav",
+    "english": "Governor - Bypass",
+    "translation": "调速器 - Bypass",
+    "needs_translation": true
   }
 ]

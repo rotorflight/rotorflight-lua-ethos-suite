@@ -28,6 +28,7 @@ Greyed out until the flight controller answers. Read-only while the model is arm
   every other setting keeps the exact value the flight controller holds, including a roll limit that differs from
   pitch (set in the Configurator). The Cyclic Calibration and Cyclic Pitch Limit you change here are written to both
   pitch and roll.
+- An override switched on with the Tool button ends by itself 3 seconds after the radio stops renewing it, for example when the link is lost or Ethos stops Lua. The page then shows it as off; it is not switched on again by itself. This needs MSP API 12.10; older firmware holds the override until it is switched off or restarted.
 
 ## Related
 

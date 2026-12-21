@@ -24,28 +24,6 @@ local theme_section = "system/kevd"
 
 local THEME_DEFAULTS = {rpm_min = 0, rpm_max = 5500, bec_min = 6.0, bec_warn = 7.0, bec_max = 12.0}
 
-local function estimateCellCountFromVoltage(voltage)
-    voltage = tonumber(voltage) or 0
-    if voltage < 2 then return 0 end
-
-    local fullCell = 4.2
-    local emptyCell = 3.5
-    local minCells = 1
-    local maxCells = 14
-
-    for cells = maxCells, minCells, -1 do
-        local perCell = voltage / cells
-        if perCell >= emptyCell and perCell <= (fullCell + 0.15) then
-            return cells
-        end
-    end
-
-    local estimated = floor((voltage / fullCell) + 0.999)
-    if estimated < minCells then estimated = minCells end
-    if estimated > maxCells then estimated = maxCells end
-    return estimated
-end
-
 local function formatPackVoltage(voltage)
     voltage = tonumber(voltage) or 0
     if voltage <= 0 then return "--.-V" end
@@ -54,8 +32,8 @@ end
 
 local function formatCellVoltageAndCount(voltage)
     voltage = tonumber(voltage) or 0
+    -- No cell count (auto-detect without Cel#): a dash. The count is never guessed from the voltage.
     local cells = utils.getBatteryCellCount(0)
-    if cells <= 0 then cells = estimateCellCountFromVoltage(voltage) end
     if cells <= 0 then return "-" end
     if voltage <= 0 then return "--.--V (--S)" end
     return format("%.2fV (%dS)", voltage / cells, cells)
@@ -400,7 +378,7 @@ local function buildBoxes(W, H)
                 {value = "SPOOLUP", textcolor = colorMode.accentcolor},
                 {value = "RECOVERY", textcolor = colorMode.fillwarncolor},
                 {value = "ACTIVE", textcolor = colorMode.fillcolor},
-                {value = "@i18n(widgets.governor.THROFF)@", textcolor = colorMode.fillcritcolor}
+                {value = "THR OFF", textcolor = colorMode.fillcritcolor}
             }
         },
         {

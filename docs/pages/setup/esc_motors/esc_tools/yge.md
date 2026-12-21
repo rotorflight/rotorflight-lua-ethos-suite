@@ -28,6 +28,9 @@ Greyed out until the flight controller answers. Read-only while the model is arm
   not this vendor's (or that carries no signature at all) is refused, the editor is not
   loaded and the page cannot be saved, so another vendor's block in the slot is never
   written back.
+- Reload works only while the board this editor was read from answers. With another
+  board, or with none, Reload is off. The first read waits for that board's UID, and if
+  no board confirms it within 10 seconds, the page shows *No ESC response.* instead.
 - Changes are written to the flight controller EEPROM upon Save.
 - *Motor Timing* is shown in the ESC's own terms, not as a list position: the
   four automatic modes (*Auto Norm*, *Auto Eff*, *Auto Power*, *Auto Extr*) and

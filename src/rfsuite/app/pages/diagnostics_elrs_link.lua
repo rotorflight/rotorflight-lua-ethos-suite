@@ -37,6 +37,9 @@ local T = {
   notProbed = "@i18n(app.modules.elrs_telemetry.status_not_probed)@",
   modeNative = "@i18n(app.modules.elrs_telemetry.mode_native)@",
   modeCustom = "@i18n(app.modules.elrs_telemetry.mode_custom)@",
+  rateHz = "@i18n(app.modules.elrs_telemetry.rate_hz)@",
+  ratioN = "@i18n(app.modules.elrs_telemetry.ratio_n)@",
+  ratioEffective = "@i18n(app.modules.elrs_telemetry.ratio_effective)@",
   confirmSyncTitle = "@i18n(app.modules.elrs_telemetry.confirm_title)@",
   confirmSyncPrompt = "@i18n(app.modules.elrs_telemetry.confirm_prompt)@",
 }
@@ -61,6 +64,12 @@ local function open(opts)
     return tostring(mode or "?")
   end
 
+  -- A number through a translated format ("%d Hz", "1:%d"); anything else as it is.
+  local function formatNumber(fmt, value)
+    if type(value) == "number" then return string.format(fmt, value) end
+    return tostring(value or "?")
+  end
+
   local function formatRotorflightSummary()
     if not session.connected then return T.connectFirst end
     if session.mspTransport ~= "crsf" then return T.requiresCrsf end
@@ -68,22 +77,25 @@ local function open(opts)
     local fc = elrsTask.getFcSummary()
     if not fc then return T.waitingTelemetryConfig end
 
-    return "mode=" .. telemetryModeLabel(fc.mode) .. ", rate=" .. tostring(fc.linkRate) .. ", ratio=1:" .. tostring(fc.linkRatio)
+    -- "Custom, 500 Hz  1:4": the mode word, then rate and ratio from translated formats (#2844).
+    return telemetryModeLabel(fc.mode) .. ", " .. formatNumber(T.rateHz, fc.linkRate) .. "  " .. formatNumber(T.ratioN, fc.linkRatio)
   end
 
   local function formatElrsSummary()
     local link = elrsTask.getLinkSummary()
     if not link then return T.notProbed end
 
-    local rateText = link.packetRateLabel or (link.packetRate and (tostring(link.packetRate) .. "Hz")) or "?"
+    -- The module's own labels stay as it names them: a DVDA label such as "D250" is not its air
+    -- rate, and Std, Race or Off have no 1:N form.
+    local rateText = link.packetRateLabel or (link.packetRate and formatNumber(T.rateHz, link.packetRate)) or "?"
     local ratioText = link.telemetryRatioLabel or "?"
     local effectiveRatio = link.telemetryRatioEffective
 
     if effectiveRatio and ratioText ~= ("1:" .. tostring(effectiveRatio)) then
-      ratioText = ratioText .. " (effective 1:" .. tostring(effectiveRatio) .. ")"
+      ratioText = ratioText .. " " .. formatNumber(T.ratioEffective, effectiveRatio)
     end
 
-    return "rate=" .. tostring(rateText) .. ", ratio=" .. tostring(ratioText)
+    return tostring(rateText) .. "  " .. tostring(ratioText)
   end
 
   local function setFieldValue(key, value)

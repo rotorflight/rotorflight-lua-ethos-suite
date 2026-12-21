@@ -556,5 +556,41 @@
     "english": "Telemetry recovered",
     "translation": null,
     "needs_translation": true
+  },
+  {
+    "file": "events/alerts/tunesaved.wav",
+    "english": "Tune data saved",
+    "translation": "Dane strojenia zapisane",
+    "needs_translation": false
+  },
+  {
+    "file": "status/alerts/esc_load.wav",
+    "english": "ESC Load",
+    "translation": "Obciążenie ESC",
+    "needs_translation": true
+  },
+  {
+    "file": "status/alerts/notfull.wav",
+    "english": "Pack not full",
+    "translation": "Akumulator nie pełny",
+    "needs_translation": true
+  },
+  {
+    "file": "events/alerts/rescue_on.wav",
+    "english": "Rescue on",
+    "translation": "Ratunek włączony",
+    "needs_translation": true
+  },
+  {
+    "file": "events/alerts/rescue_off.wav",
+    "english": "Rescue off",
+    "translation": "Ratunek wyłączony",
+    "needs_translation": true
+  },
+  {
+    "file": "events/gov/bypass.wav",
+    "english": "Governor - Bypass",
+    "translation": "Governor - Bypass",
+    "needs_translation": true
   }
 ]

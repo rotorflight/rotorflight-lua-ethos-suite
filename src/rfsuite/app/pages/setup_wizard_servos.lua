@@ -1,10 +1,12 @@
 -- Setup Wizard step: Servo direction & centre. Opened by app/pages/setup_wizard.lua.
 --
--- The radio's copy of rotorflight-configurator's StepServos.svelte. The step opens with two kinds of
+-- The radio's copy of rotorflight-configurator's StepServos.svelte. The step opens with these kinds of
 -- page:
 --
 --   arms    the explanation with the servo picture, and the safety question: all blades removed. Start
 --           follows once it is ticked, and the servos move on the following pages.
+--   outputs with bus servo output on (an SBUS or FBUS output port is set) only: a choice, Servos on
+--           Bus (the default) or PWM. Every servo page then works on the chosen output.
 --   servo   one page per servo: the picture on the left, the controls on the right. Every servo the
 --           wizard uses is held at override 0, which puts it exactly at its Mid with nothing from the
 --           mixer on top. The last page (the tail servo, or the last swash servo) has Save and continue
@@ -20,6 +22,10 @@
 --                       move the arm a spline instead.
 --
 -- The tail servo is only centred: its direction is the Tail rotor step's, so it has no move or reverse.
+--
+-- On bus servo output, a bus servo is held, centred and reversed at its bus slot (8 + servo): a PWM
+-- override does not reach it. The pilot chooses the output, because the flight controller cannot tell
+-- which of the two has a servo. Choosing again releases the holds on the other output.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 local ui = requireModule("app/setup_wizard_ui.lua")
@@ -33,6 +39,12 @@ local T = {
   armsTitle = "@i18n(app.modules.setup_wizard.srv_arms_title)@",
   armsSub = "@i18n(app.modules.setup_wizard.srv_arms_sub)@",
   armsText = "@i18n(app.modules.setup_wizard.srv_arms_text)@",
+  outTitle = "@i18n(app.modules.setup_wizard.srv_out_title)@",
+  outText = "@i18n(app.modules.setup_wizard.srv_out_text)@",
+  outRow = "@i18n(app.modules.setup_wizard.srv_out_row)@",
+  outBus = "@i18n(app.modules.setup_wizard.srv_out_bus)@",
+  outPwm = "@i18n(app.modules.setup_wizard.srv_out_pwm)@",
+  outMissing = "@i18n(app.modules.setup_wizard.srv_out_missing)@",
   centreText = "@i18n(app.modules.setup_wizard.srv_centre_text)@",
   tailText = "@i18n(app.modules.setup_wizard.srv_tail_text)@",
   moveUp = "@i18n(app.modules.setup_wizard.srv_move_up)@",
@@ -51,21 +63,30 @@ local T = {
 
 local FAR_US = 100
 local TEST_RAW = heli.servoRaw(20)
--- The pages before the servos: the blades card and the arms.
+-- The pages before the servos: the blades card and the arms. The outputs page comes after them
+-- with bus servo output on.
 local PAGES_BEFORE = 1
+local OUTPUTS_PAGE = 1
 
 local function new(wiz)
   local self = {}
   local scr = ui.new(wiz)
   local picture = art.image("servo-arm", 220, 160)
 
-  -- Only the servos the board has.
-  local list = {}
-  for _, s in ipairs(wiz.servos()) do
-    if not s.missing and wiz.configs[s.servo] then list[#list + 1] = s end
+  -- The output the servo pages work on: bus by default, when bus servo output is on.
+  local onBus = wiz.busOutput() == true
+  local list = {}               -- the servos on show, each at the index it is held and centred at
+  -- Only the servos the board has on the chosen output.
+  local function buildList()
+    local out = {}
+    for _, s in ipairs(heli.outputServos(wiz.servos(), onBus)) do
+      if not s.missing and wiz.configs[s.servo] then out[#out + 1] = s end
+    end
+    list = out
   end
+  buildList()
 
-  local phase = "arms"          -- "arms" | "servo" (no servo left: the empty step below)
+  local phase = "arms"          -- "arms" | "outputs" | "servo" (no servo left: the empty step below)
   local answers = {blades = false}
   local index = 1               -- the servo on show (phase "servo")
   local up = false              -- the test: the servo held 20 degrees up
@@ -73,7 +94,11 @@ local function new(wiz)
   local offsetRow = nil         -- the row that shows the offset from the band centre
   local refused = false         -- the wizard could not move the servo (armed, or no link)
   local shownOffset = nil
-  local total = #list + PAGES_BEFORE
+
+  local function pagesBefore()
+    return PAGES_BEFORE + (wiz.busOutput() and OUTPUTS_PAGE or 0)
+  end
+  local function total() return #list + pagesBefore() end
 
   -- Holds a servo; a refused hold is shown on the page, not dropped silently.
   local function hold(servo, raw)
@@ -107,17 +132,39 @@ local function new(wiz)
     if index < #list then go(index + 1) end
   end
 
-  -- Back from the first servo goes to the arms page, from any other to the servo before it.
+  -- Leaves the servo pages: the servos are let go, as before Start.
+  local function leaveServos(nextPhase)
+    phase, up, offsetRow, shownOffset = nextPhase, false, nil, nil
+    wiz.releaseServos()
+    holding = false
+    wiz.rebuild()
+  end
+
+  local function toArms() leaveServos("arms") end
+  local function toOutputs() leaveServos("outputs") end
+
+  -- Back from the first servo goes to the outputs page (with bus servo output) or the arms page,
+  -- from any other to the servo before it.
   local function back()
     if index > 1 then
       go(index - 1)
+    elseif wiz.busOutput() then
+      toOutputs()
     else
-      phase, up, offsetRow, shownOffset = "arms", false, nil, nil
-      -- Back on the first page the servos are let go, as before Start.
-      wiz.releaseServos()
-      holding = false
-      wiz.rebuild()
+      toArms()
     end
+  end
+
+  -- Servos on Bus or PWM. Another output is another servo: the holds on the old one are let go,
+  -- and the list is built for the new one.
+  local function toggleOutput()
+    if not wiz.busOutput() then return end
+    onBus = not onBus
+    wiz.releaseServos()
+    holding = false
+    buildList()
+    index = 1
+    wiz.rebuild()
   end
 
   local function toggleUp()
@@ -155,7 +202,7 @@ local function new(wiz)
     local ready = answers.blades == true
     scr:text(T.armsTitle, T.armsSub)
     scr:picture(art.pair(picture, art.swashImage(wiz, 220, 160)))
-    scr:step(1, total)
+    scr:step(1, total())
     local field = scr:checks({
       {note = T.armsText, plain = true},
       {label = T.blades, toggle = {
@@ -163,13 +210,38 @@ local function new(wiz)
         function(v) answers.blades = v and true or false; wiz.rebuild() end}},
     })
     local rowField = scr:row(nil, {{text = T.start, primary = ready, disabled = not ready,
-      press = function() go(1) end}})
+      press = function()
+        if wiz.busOutput() then
+          phase = "outputs"
+          wiz.rebuild()
+        else
+          go(1)
+        end
+      end}})
+    return field or rowField
+  end
+
+  -- With bus servo output: the choice of output. With PWM chosen and a servo the helicopter needs
+  -- lacking a PWM output, the page says so and Next waits for Bus.
+  local function buildOutputs()
+    scr:text(T.outTitle, T.outText)
+    scr:picture(art.pair(picture, art.swashImage(wiz, 220, 160)))
+    scr:step(1 + OUTPUTS_PAGE, total())
+    local blocked = not onBus and wiz.pwmMissing()
+    local rows = {}
+    if blocked then rows[#rows + 1] = {note = T.outMissing} end
+    rows[#rows + 1] = {label = T.outRow, answer = onBus and T.outBus or T.outPwm, press = toggleOutput}
+    local field = scr:checks(rows)
+    -- false, not nil, when blocked: a nil forward is the wizard's default (Next, or Save and
+    -- continue), which would finish the step past the servo pages (app/setup_wizard_ui.lua Screen:row).
+    local forward = (not blocked) and {text = T.next, press = function() go(1) end} or false
+    local rowField = scr:row(toArms, nil, forward)
     return field or rowField
   end
 
   local function buildServo(s)
     -- One page per servo: its test and its centring together.
-    scr:step(index + PAGES_BEFORE, total)
+    scr:step(index + pagesBefore(), total())
     local servo = s.servo
     local config = wiz.configs[servo]
     local centre = heli.bandCentre(config)
@@ -209,6 +281,10 @@ local function new(wiz)
     if phase == "arms" then
       offsetRow = nil
       return buildArms()
+    end
+    if phase == "outputs" then
+      offsetRow = nil
+      return buildOutputs()
     end
     local s = list[index]
     if phase ~= "servo" or not s then

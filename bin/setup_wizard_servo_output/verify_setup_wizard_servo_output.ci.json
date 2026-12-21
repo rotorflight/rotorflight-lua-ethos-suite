@@ -1,0 +1,7 @@
+{
+  "id": "setup-wizard-servo-output",
+  "name": "Setup Wizard Servo centre chooses its output when bus servo output is on",
+  "step": "Check the output page, the Bus default, the holds per output and the Next refusal on PWM",
+  "script": "bin/setup_wizard_servo_output/verify_setup_wizard_servo_output.lua",
+  "rationale": "With an SBUS or FBUS output port set, a bus servo takes its override at raw index 8 + servo, and the\nServo centre step held only the PWM indices, so a bus helicopter's servos were never moved. The step now shows an\noutput page (Bus by default, or PWM) between the arms and the servos, and the flight controller cannot tell which\noutput has a servo, so the pilot picks.\n\nThe harness drives the real setup_wizard_servos.lua with the UI and art modules replaced by recording stubs and a\nwizard stub that records holds, and pins: Bus is the default and its holds go to the bus slots and no PWM index;\nBack from the first servo returns to the output page; PWM releases the bus holds and refuses Next when a servo\nlacks a PWM output, and Bus lets it through again; with every PWM output present the holds go to the PWM indices;\nwithout bus servo output there is no output page.\n\n--self-test runs the same checks on a copy whose default output is PWM and requires them to go red."
+}

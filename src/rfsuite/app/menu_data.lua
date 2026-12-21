@@ -1,0 +1,369 @@
+-- Menu tree for the system tool: the root tile list and every submenu.
+--
+-- Data only. app/tool.lua loads this file on the first create(), not at boot:
+-- the tables call lcd.loadMask() once per tile icon and build every menu entry,
+-- which measured ~38 kB of Lua heap on the simulator's boot floor for a tool
+-- most sessions never open (docs/memory-and-module-lifecycle.md section 10;
+-- app/tool.lua already defers its UI subtree the same way).
+--
+-- Parsers read these tables from this file (bin/sim/test_pages.py,
+-- bin/docs/generate_menu_docs.py, bin/i18n/check-fit.py and several harnesses);
+-- keep ROOT_ENTRIES and MENUS spelled as before.
+
+if package.loaded["rfsuite.app.menu_data"] then
+  return package.loaded["rfsuite.app.menu_data"]
+end
+
+-- This tool's top-level tile list, and the submenu tree it opens into.
+-- Both mirror the real menu tree in rotorflight-lua-ethos-suite's own
+-- app/modules/manifest.lua -- reviewed directly rather than re-derived,
+-- so pages land in the same place a pilot already familiar with that
+-- suite would expect, without reusing any of that project's actual
+-- module code. `group` renders as a section label above its tile row
+-- (see app/menu_container.lua) -- matching that suite's own section
+-- labels ("Configuration", "System").
+--
+-- ROOT_ENTRIES is the root screen: "Configuration" (Flight Tuning, Setup,
+-- Wizards) then "System" (Tools, Logs, Settings). Logs opens
+-- app/pages/logs.lua directly; logs_menu below is an empty placeholder kept
+-- for the menu parsers and harnesses. Every other root tile opens a submenu
+-- in MENUS whose entries point at real pages; Developer in tools_menu is
+-- shown only while developer mode is enabled.
+-- Tile titles reuse the exact same i18n tag each page uses for its own
+-- PAGE_TITLE (e.g. app/pages/pids.lua) rather than a separate literal --
+-- i18n tags resolve via build-time text substitution (see
+-- .vscode/scripts/resolve_i18n_tags.py), so every occurrence of the same
+-- tag always resolves identically; two different literals for "the same
+-- name" could silently drift out of sync with each other.
+-- Filled in by app/tool.lua's syncDeveloperMode(): the Developer tile's
+-- visibleWhen reads this table because a separate module cannot see
+-- tool.lua's own local.
+local menu_data = {developerModeEnabled = false}
+
+local ROOT_ENTRIES = {
+  {title = "@i18n(app.menu_section_flight_tuning)@", icon = lcd.loadMask("app/gfx/flight_tuning.png"), menuId = "flight_tuning_menu", group = "@i18n(app.header_configuration)@"},
+  {title = "@i18n(app.modules.hardware_setup.name)@", icon = lcd.loadMask("app/gfx/hardware.png"), menuId = "setup_menu", group = "@i18n(app.header_configuration)@"},
+  -- Wizards, beside Setup as in the EdgeTX suite (app/manifest.lua's wizards_menu).
+  {title = "@i18n(app.modules.wizards.name)@", icon = lcd.loadMask("app/gfx/setup_wizard.png"), menuId = "wizards_menu", group = "@i18n(app.header_configuration)@"},
+  {title = "@i18n(app.menu_section_tools)@", icon = lcd.loadMask("app/gfx/tools.png"), menuId = "tools_menu", group = "@i18n(app.header_system)@", offline = true},
+  {title = "@i18n(app.modules.logs.name)@", icon = lcd.loadMask("app/gfx/logs.png"), script = "app/pages/logs.lua", group = "@i18n(app.header_system)@", offline = true},
+  {title = "@i18n(app.modules.settings.name)@", icon = lcd.loadMask("app/gfx/settings.png"), menuId = "settings_menu", group = "@i18n(app.header_system)@", offline = true},
+}
+
+-- {menuId -> {title=, entries={...}}} -- see app/menu_container.lua's
+-- menuId handling.
+local MENUS = {
+  -- Setup is one screen of tiles sorted under group labels (Board & Radio,
+  -- Sensors, Mixer & Servos, Power & Motors) -- see ROOT_ENTRIES' own comment
+  -- for why the other root tiles stay as they are, and
+  -- app/menu_container.lua for the `group` field's own contract.
+  --
+  -- `lockedWhileArmed = true` marks an entry that leads to a flight-critical
+  -- write path -- an FC or ESC parameter page. Issue #2302 badges those tiles
+  -- and refuses to navigate while the model is armed, so the pilot is warned
+  -- before the form is on screen rather than by PageRuntime:showSaveArmed()
+  -- afterwards. Submenu entries are never marked by hand: app/armed_gating.lua
+  -- derives them from their children.
+  --
+  -- The policy is "mark every page that writes to the flight controller or
+  -- an ESC, leave read-only and radio-local pages alone" -- the two are not
+  -- the same thing here, which is why radio_config is locked despite its name
+  -- (it edits MSP_RC_CONFIG / MSP_SET_RC_CONFIG, cmd 66/67, on the FC) while
+  -- Settings, Logs, Diagnostics and Stats stay open, because a pilot checking
+  -- link quality or flight stats while armed wants those reachable.
+  setup_menu = {
+    title = "@i18n(app.modules.hardware_setup.name)@",
+    entries = {
+      {title = "@i18n(app.modules.configuration.name)@", icon = lcd.loadMask("app/gfx/configuration.png"), script = "app/pages/configuration.lua", group = "@i18n(app.menu_section_board_radio)@", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.ports.name)@", icon = lcd.loadMask("app/gfx/ports.png"), script = "app/pages/ports.lua", group = "@i18n(app.menu_section_board_radio)@", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.radio_config.name)@", icon = lcd.loadMask("app/gfx/radio_config.png"), script = "app/pages/radio_config.lua", group = "@i18n(app.menu_section_board_radio)@", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.telemetry.name)@", icon = lcd.loadMask("app/gfx/telemetry.png"), script = "app/pages/telemetry.lua", group = "@i18n(app.menu_section_board_radio)@", lockedWhileArmed = true},
+      {title = "@i18n(app.menu_section_controls)@", icon = lcd.loadMask("app/gfx/controls.png"), menuId = "controls_menu", group = "@i18n(app.menu_section_board_radio)@"},
+      {title = "@i18n(app.modules.accelerometer.name)@", icon = lcd.loadMask("app/gfx/accelerometer.png"), script = "app/pages/accelerometer.lua", group = "@i18n(app.menu_section_sensors)@", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.alignment.name)@", icon = lcd.loadMask("app/gfx/alignment.png"), script = "app/pages/alignment.lua", group = "@i18n(app.menu_section_sensors)@", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.mixer.name)@", icon = lcd.loadMask("app/gfx/mixer.png"), menuId = "mixer_menu", group = "@i18n(app.menu_section_mixer_servos)@"},
+      {title = "@i18n(app.modules.servos.name)@", icon = lcd.loadMask("app/gfx/servos.png"), menuId = "servos_menu", group = "@i18n(app.menu_section_mixer_servos)@"},
+      {title = "@i18n(app.modules.power.name)@", icon = lcd.loadMask("app/gfx/power.png"), menuId = "power_menu", group = "@i18n(app.menu_section_power_motors)@"},
+      {title = "@i18n(app.modules.esc_motors.name)@", icon = lcd.loadMask("app/gfx/esc_motors.png"), menuId = "esc_motors_menu", group = "@i18n(app.menu_section_power_motors)@"},
+      {title = "@i18n(app.modules.governor.name)@", icon = lcd.loadMask("app/gfx/setup_governor.png"), menuId = "setup_governor_menu", group = "@i18n(app.menu_section_power_motors)@"},
+    },
+  },
+  mixer_menu = {
+    title = "@i18n(app.modules.mixer.name)@",
+    entries = {
+      {title = "@i18n(app.modules.mixer.swash)@", icon = lcd.loadMask("app/gfx/mixer_swash.png"), script = "app/pages/mixer_swash.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.mixer.geometry)@", icon = lcd.loadMask("app/gfx/mixer_geometry.png"), script = "app/pages/mixer_geometry.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.mixer.tail)@", icon = lcd.loadMask("app/gfx/mixer_tail.png"), script = "app/pages/mixer_tail.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.mixer.trims)@", icon = lcd.loadMask("app/gfx/mixer_trims.png"), script = "app/pages/mixer_trims.lua", lockedWhileArmed = true},
+    },
+  },
+  servos_menu = {
+    title = "@i18n(app.modules.servos.name)@",
+    entries = {
+      {title = "@i18n(app.modules.servos.pwm)@", icon = lcd.loadMask("app/gfx/servos_pwm.png"), script = "app/pages/servos_pwm.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.servos.bus)@", icon = lcd.loadMask("app/gfx/servos_bus.png"), script = "app/pages/servos_bus.lua", requiresServoBus = true, lockedWhileArmed = true},
+    },
+  },
+  controls_menu = {
+    title = "@i18n(app.menu_section_controls)@",
+    entries = {
+      {title = "@i18n(app.modules.modes.name)@", icon = lcd.loadMask("app/gfx/modes.png"), script = "app/pages/modes.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.adjustments.name)@", icon = lcd.loadMask("app/gfx/adjustments.png"), script = "app/pages/adjustments.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.failsafe.name)@", icon = lcd.loadMask("app/gfx/failsafe.png"), script = "app/pages/failsafe.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.beepers.name)@", icon = lcd.loadMask("app/gfx/beepers.png"), menuId = "beepers_menu"},
+      {title = "@i18n(app.modules.blackbox.name)@", icon = lcd.loadMask("app/gfx/blackbox.png"), menuId = "blackbox_menu"},
+      -- Deliberately NOT locked: Stats reads the locally stored
+      -- model.stats.update record, never writes the FC. Keeping it
+      -- reachable is also what keeps controls_menu itself unlocked (see
+      -- app/armed_gating.lua's "all children locked" rule), so
+      -- Modes/Adjustments/Failsafe get their own badges instead.
+      {title = "@i18n(app.modules.stats.name)@", icon = lcd.loadMask("app/gfx/stats.png"), script = "app/pages/stats.lua"},
+    },
+  },
+  beepers_menu = {
+    title = "@i18n(app.modules.beepers.name)@",
+    entries = {
+      {title = "@i18n(app.modules.beepers.menu_configuration)@", icon = lcd.loadMask("app/gfx/beepers_configuration.png"), script = "app/pages/beepers_configuration.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.beepers.menu_dshot)@", icon = lcd.loadMask("app/gfx/beepers_dshot.png"), script = "app/pages/beepers_dshot.lua", lockedWhileArmed = true},
+    },
+  },
+  blackbox_menu = {
+    title = "@i18n(app.modules.blackbox.name)@",
+    entries = {
+      {title = "@i18n(app.modules.blackbox.menu_configuration)@", icon = lcd.loadMask("app/gfx/blackbox_configuration.png"), script = "app/pages/blackbox_configuration.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.blackbox.menu_logging)@", icon = lcd.loadMask("app/gfx/blackbox_logging.png"), script = "app/pages/blackbox_logging.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.blackbox.menu_status)@", icon = lcd.loadMask("app/gfx/blackbox_status.png"), script = "app/pages/blackbox_status.lua", lockedWhileArmed = true},
+    },
+  },
+  power_menu = {
+    title = "@i18n(app.modules.power.name)@",
+    entries = {
+      {title = "@i18n(app.modules.power.battery_name)@", icon = lcd.loadMask("app/gfx/power_battery.png"), script = "app/pages/power_battery.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.power.alert_name)@", icon = lcd.loadMask("app/gfx/power.png"), script = "app/pages/power_alerts.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.power.source_name)@", icon = lcd.loadMask("app/gfx/power_source.png"), script = "app/pages/power_source.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.power.smartfuel_name)@", icon = lcd.loadMask("app/gfx/power_smartfuel.png"), script = "app/pages/power_smartfuel.lua", lockedWhileArmed = true},
+      -- Deliberately not marked: this page stores the model's own ESC current limit and asks the
+      -- flight controller for nothing, so it stays open while armed -- the policy above.
+      {title = "@i18n(app.modules.power.preferences_name)@", icon = lcd.loadMask("app/gfx/power.png"), script = "app/pages/power_preferences.lua"},
+    },
+  },
+  esc_motors_menu = {
+    title = "@i18n(app.modules.esc_motors.name)@",
+    entries = {
+      {title = "@i18n(app.modules.esc_motors.motor_override)@", icon = lcd.loadMask("app/gfx/esc_motors_motor_override.png"), script = "app/pages/motor_override.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.esc_motors.throttle)@", icon = lcd.loadMask("app/gfx/esc_motors_throttle.png"), script = "app/pages/esc_motors_throttle.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.esc_motors.telemetry)@", icon = lcd.loadMask("app/gfx/esc_motors_telemetry.png"), script = "app/pages/esc_motors_telemetry.lua", lockedWhileArmed = true},
+      -- Lit only on SRXL2 ESC telemetry (14): the firmware forces that protocol
+      -- whenever a serial port carries the SRXL2 ESC function, which is when
+      -- these settings mean anything.
+      {title = "@i18n(app.modules.esc_motors.srxl2)@", icon = lcd.loadMask("app/gfx/esc_motors_telemetry.png"), script = "app/pages/esc_motors_srxl2.lua", escProtocolId = 14, lockedWhileArmed = true},
+      {title = "@i18n(app.modules.esc_motors.rpm)@", icon = lcd.loadMask("app/gfx/esc_motors_rpm.png"), script = "app/pages/esc_motors_rpm.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.esc_tools.name)@", icon = lcd.loadMask("app/gfx/esc_tools.png"), menuId = "esc_forward_menu"},
+    },
+  },
+  esc_forward_menu = {
+    title = "@i18n(app.modules.esc_tools.name)@",
+    -- All of these flash or write ESC firmware over a serial link -- the
+    -- most destructive thing this tool can do, and the reason #2307 adds
+    -- its own armed gating to the ESC pages themselves.
+    entries = {
+      {title = "@i18n(app.modules.esc_tools.mfg.hw5.name)@", icon = lcd.loadMask("app/gfx/esc_mfg_hw5.png"), script = "app/pages/esc_forward_hw5.lua", escProtocolId = 3, lockedWhileArmed = true},
+      -- Goosky ESCs run AM32 firmware; protocol 16 (Goosky, API 12.10) is the firmware's
+      -- alias of 1 (BLHeli32), so AM32 answers under either and Goosky is the same editor
+      -- under its own brand.
+      {title = "@i18n(app.modules.esc_tools.mfg.am32.name)@", icon = lcd.loadMask("app/gfx/esc_mfg_am32.png"), script = "app/pages/esc_forward_am32.lua", escProtocolIds = {1, 16}, lockedWhileArmed = true},
+      {title = "@i18n(app.modules.esc_tools.mfg.goosky.name)@", icon = lcd.loadMask("app/gfx/esc_mfg_goosky.png"), script = "app/pages/esc_forward_goosky.lua", escProtocolIds = {16, 1}, lockedWhileArmed = true},
+      {title = "@i18n(app.modules.esc_tools.mfg.blheli_s.name)@", icon = lcd.loadMask("app/gfx/esc_mfg_blheli_s.png"), script = "app/pages/esc_forward_blheli_s.lua", escProtocolId = 1, lockedWhileArmed = true},
+      {title = "@i18n(app.modules.esc_tools.mfg.bluejay.name)@", icon = lcd.loadMask("app/gfx/esc_mfg_bluejay.png"), script = "app/pages/esc_forward_bluejay.lua", escProtocolId = 1, lockedWhileArmed = true},
+      {title = "@i18n(app.modules.esc_tools.mfg.flrtr.name)@", icon = lcd.loadMask("app/gfx/esc_mfg_flyrotor.png"), script = "app/pages/esc_forward_flyrotor.lua", escProtocolId = 10, lockedWhileArmed = true},
+      {title = "@i18n(app.modules.esc_tools.mfg.omp.name)@", icon = lcd.loadMask("app/gfx/esc_mfg_omp.png"), script = "app/pages/esc_forward_omp.lua", escProtocolId = 6, lockedWhileArmed = true},
+      {title = "@i18n(app.modules.esc_tools.mfg.scorp.name)@", icon = lcd.loadMask("app/gfx/esc_mfg_scorpion.png"), script = "app/pages/esc_forward_scorpion.lua", escProtocolId = 4, lockedWhileArmed = true},
+      {title = "@i18n(app.modules.esc_tools.mfg.xdfly.name)@", icon = lcd.loadMask("app/gfx/esc_mfg_xdfly.png"), script = "app/pages/esc_forward_xdfly.lua", escProtocolId = 12, lockedWhileArmed = true},
+      {title = "@i18n(app.modules.esc_tools.mfg.yge.name)@", icon = lcd.loadMask("app/gfx/esc_mfg_yge.png"), script = "app/pages/esc_forward_yge.lua", escProtocolId = 9, lockedWhileArmed = true},
+      {title = "@i18n(app.modules.esc_tools.mfg.ztw.name)@", icon = lcd.loadMask("app/gfx/esc_mfg_ztw.png"), script = "app/pages/esc_forward_ztw.lua", escProtocolId = 7, lockedWhileArmed = true},
+    },
+  },
+  setup_governor_menu = {
+    title = "@i18n(app.modules.governor.name)@",
+    entries = {
+      {title = "@i18n(app.modules.governor.menu_general)@", icon = lcd.loadMask("app/gfx/setup_governor_general.png"), script = "app/pages/setup_governor_general.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.governor.menu_time)@", icon = lcd.loadMask("app/gfx/setup_governor_time.png"), script = "app/pages/setup_governor_time.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.governor.menu_filters)@", icon = lcd.loadMask("app/gfx/setup_governor_filters.png"), script = "app/pages/setup_governor_filters.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.governor.menu_curves)@", icon = lcd.loadMask("app/gfx/setup_governor_curves.png"), script = "app/pages/setup_governor_curves.lua", lockedWhileArmed = true},
+    },
+  },
+  -- The guided setups. Model setup (app/pages/setup_wizard.lua) moves servos
+  -- and writes the whole setup, so it is locked while armed.
+  wizards_menu = {
+    title = "@i18n(app.modules.wizards.name)@",
+    entries = {
+      {title = "@i18n(app.modules.wizards.model_setup)@", icon = lcd.loadMask("app/gfx/setup_wizard.png"), script = "app/pages/setup_wizard.lua", lockedWhileArmed = true},
+    },
+  },
+  tools_menu = {
+    title = "@i18n(app.menu_section_tools)@",
+    entries = {
+      -- Both read and write FC profiles (MSP_SET_OTHER_CFG), so both are
+      -- locked. That leaves Diagnostics and Developer unlocked below, which
+      -- is the intent: link/ELRS diagnostics are exactly what a pilot wants
+      -- reachable while armed, so this menu stays open and badges only its
+      -- two write entries.
+      {title = "@i18n(app.modules.copyprofiles.name)@", icon = lcd.loadMask("app/gfx/copy_profiles.png"), script = "app/pages/copy_profiles.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.profile_select.name)@", icon = lcd.loadMask("app/gfx/profile_select.png"), script = "app/pages/profile_select.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.diagnostics.name)@", icon = lcd.loadMask("app/gfx/diagnostics.png"), menuId = "diagnostics_menu", offline = true},
+      {title = "@i18n(app.modules.settings.txt_developer)@", icon = lcd.loadMask("app/gfx/developer.png"), menuId = "developer_menu", visibleWhen = function() return menu_data.developerModeEnabled == true end},
+    },
+  },
+  diagnostics_menu = {
+    title = "@i18n(app.modules.diagnostics.name)@",
+    entries = {
+      {title = "@i18n(app.modules.rfstatus.name)@", icon = lcd.loadMask("app/gfx/diagnostics_rfstatus.png"), script = "app/pages/diagnostics_rfstatus.lua", offline = true},
+      {title = "@i18n(app.modules.elrs_telemetry.name)@", icon = lcd.loadMask("app/gfx/diagnostics_elrs_link.png"), script = "app/pages/diagnostics_elrs_link.lua"},
+      {title = "@i18n(app.modules.fblstatus.name)@", icon = lcd.loadMask("app/gfx/diagnostics_fblstatus.png"), script = "app/pages/diagnostics_fblstatus.lua"},
+      {title = "@i18n(app.modules.info.name)@", icon = lcd.loadMask("app/gfx/diagnostics_info.png"), script = "app/pages/diagnostics_info.lua", offline = true},
+    },
+  },
+  logs_menu = {title = "@i18n(app.modules.logs.name)@", entries = {}},
+  settings_menu = {
+    title = "@i18n(app.modules.settings.name)@",
+    entries = {
+      {title = "@i18n(app.modules.settings.txt_general)@", icon = lcd.loadMask("app/gfx/settings.png"), script = "app/pages/settings_general.lua", offline = true},
+      {title = "@i18n(app.modules.settings.dashboard)@", icon = lcd.loadMask("app/gfx/settings_dashboard.png"), menuId = "settings_dashboard_menu", offline = true},
+      {title = "ActiveLook", icon = lcd.loadMask("app/gfx/settings_activelook.png"), menuId = "settings_activelook_menu", offline = true},
+      {title = "@i18n(app.modules.settings.audio)@", icon = lcd.loadMask("app/gfx/settings_audio.png"), menuId = "settings_audio_menu", offline = true},
+      {title = "@i18n(app.modules.settings.txt_developer)@", icon = lcd.loadMask("app/gfx/developer.png"), script = "app/pages/developer_settings.lua", offline = true},
+    },
+  },
+  settings_dashboard_menu = {
+    title = "@i18n(app.modules.settings.name)@ / @i18n(app.modules.settings.dashboard)@",
+    entries = {
+      {title = "@i18n(app.modules.settings.dashboard_theme)@", icon = lcd.loadMask("app/gfx/settings_dashboard_theme.png"), script = "app/pages/settings_dashboard_theme.lua", offline = true},
+      {title = "@i18n(app.modules.settings.dashboard_settings)@", icon = lcd.loadMask("app/gfx/settings_dashboard_settings.png"), script = "app/pages/settings_dashboard_settings.lua", offline = true},
+      {title = "@i18n(app.modules.settings.dashboard_toolbar)@", icon = lcd.loadMask("app/gfx/settings_dashboard.png"), script = "app/pages/settings_dashboard_toolbar.lua", offline = true},
+    },
+  },
+  settings_activelook_menu = {
+    title = "@i18n(app.modules.settings.name)@ / ActiveLook",
+    entries = {
+      {title = "@i18n(app.modules.settings.activelook_settings)@", icon = lcd.loadMask("app/gfx/settings_activelook_settings.png"), script = "app/pages/settings_activelook_settings.lua", offline = true},
+      {title = "@i18n(app.modules.settings.activelook_preflight)@", icon = lcd.loadMask("app/gfx/settings_activelook_preflight.png"), script = "app/pages/settings_activelook_preflight.lua", offline = true},
+      {title = "@i18n(app.modules.settings.activelook_inflight)@", icon = lcd.loadMask("app/gfx/settings_activelook_inflight.png"), script = "app/pages/settings_activelook_inflight.lua", offline = true},
+      {title = "@i18n(app.modules.settings.activelook_postflight)@", icon = lcd.loadMask("app/gfx/settings_activelook_postflight.png"), script = "app/pages/settings_activelook_postflight.lua", offline = true},
+      {title = "@i18n(app.modules.settings.activelook_alerts)@", icon = lcd.loadMask("app/gfx/settings_audio_events.png"), script = "app/pages/settings_activelook_alerts.lua", offline = true},
+    },
+  },
+  settings_audio_menu = {
+    title = "@i18n(app.modules.settings.name)@ / @i18n(app.modules.settings.audio)@",
+    entries = {
+      {title = "@i18n(app.modules.settings.txt_audio_events)@", icon = lcd.loadMask("app/gfx/settings_audio_events.png"), menuId = "settings_audio_events_menu", offline = true},
+      {title = "@i18n(app.modules.settings.txt_audio_switches)@", icon = lcd.loadMask("app/gfx/settings_audio_switches.png"), script = "app/pages/settings_audio_switches.lua", offline = true},
+      {title = "@i18n(app.modules.settings.txt_audio_timer)@", icon = lcd.loadMask("app/gfx/settings_audio_timer.png"), script = "app/pages/settings_audio_timer.lua", offline = true},
+    },
+  },
+  -- Issue #2308. This was one page, settings_audio_events.lua, holding every
+  -- settings.events key as a run of expansion panels; on a 480x320 radio that
+  -- meant scrolling past every unrelated event to change one, and it built
+  -- every widget for every event at once. It is a menu of category pages now,
+  -- each of which builds only its own fields on open.
+  --
+  -- The FC status entry is PR #2488's "Status alerts" panel, kept as its own
+  -- tile for the reasons on settings_audio_events_status.lua: it is the only
+  -- category that needs a live flight controller, and #2488 drew that boundary
+  -- deliberately.
+  --
+  -- The Link entry is issue #2311's telemetry lost/recovered pair. A Link tile
+  -- used to be offered by nothing on purpose: settings.events had no link key
+  -- and tasks/audio_events.lua answered a down link by clearing its alert state
+  -- and returning -- it announced nothing about the link, so there was nothing
+  -- for a toggle to switch. That is no longer true, and the announcement is
+  -- gated on the model having been armed when the link went, which is what
+  -- keeps a bench power-down silent.
+  --
+  -- Every entry carries offline = true: the whole subtree is local settings
+  -- with no MSP read, which is why it was reachable without a flight
+  -- controller before and must stay reachable now.
+  settings_audio_events_menu = {
+    title = "@i18n(app.modules.settings.name)@ / @i18n(app.modules.settings.audio)@ / @i18n(app.modules.settings.txt_audio_events)@",
+    entries = {
+      {title = "@i18n(app.modules.settings.voltage)@", icon = lcd.loadMask("app/gfx/power_battery.png"), script = "app/pages/settings_audio_events_voltage.lua", offline = true},
+      {title = "@i18n(app.modules.settings.esc_temperature)@", icon = lcd.loadMask("app/gfx/esc_motors.png"), script = "app/pages/settings_audio_events_esc.lua", offline = true},
+      {title = "@i18n(app.modules.settings.fuel)@", icon = lcd.loadMask("app/gfx/power_smartfuel.png"), script = "app/pages/settings_audio_events_fuel.lua", offline = true},
+      {title = "@i18n(app.modules.settings.governor_state)@", icon = lcd.loadMask("app/gfx/governor.png"), script = "app/pages/settings_audio_events_governor.lua", offline = true},
+      {title = "@i18n(app.modules.settings.audio_event_state)@", icon = lcd.loadMask("app/gfx/governor.png"), script = "app/pages/settings_audio_events_state.lua", offline = true},
+      {title = "@i18n(app.modules.settings.status_alerts)@", icon = lcd.loadMask("app/gfx/diagnostics_info.png"), script = "app/pages/settings_audio_events_status.lua", offline = true},
+      {title = "@i18n(app.modules.settings.link)@", icon = lcd.loadMask("app/gfx/diagnostics_elrs_link.png"), script = "app/pages/settings_audio_events_link.lua", offline = true},
+      {title = "@i18n(app.modules.settings.rescue_alerts)@", icon = lcd.loadMask("app/gfx/rescue.png"), script = "app/pages/settings_audio_events_rescue.lua", offline = true},
+      {title = "@i18n(app.modules.settings.on_connect)@", icon = lcd.loadMask("app/gfx/beepers.png"), script = "app/pages/settings_audio_events_connect.lua", offline = true},
+    },
+  },
+  developer_menu = {
+    title = "@i18n(app.modules.settings.txt_developer)@",
+    entries = {
+      {title = "@i18n(app.modules.msp_speed.name)@", icon = lcd.loadMask("app/gfx/developer_msp_speed.png"), script = "app/pages/developer_msp_speed.lua"},
+      {title = "@i18n(app.modules.msp_exp.name)@", icon = lcd.loadMask("app/gfx/developer_msp_exp.png"), script = "app/pages/developer_msp_exp.lua"},
+    },
+  },
+  -- Matches the original's own `flight_tuning_menu` manifest entry. This
+  -- used to be ROOT_ENTRIES itself -- see that variable's own comment above
+  -- for why it moved one level deeper. Its entries carry `group` labels;
+  -- the first ("Flight Tuning") becomes the screen header. Advanced used to
+  -- be a submenu of its own (the original manifest's `advanced_menu`); it
+  -- is now a group here, so every tuning page is one tap from Flight Tuning.
+  -- `lockedWhileArmed` marks every entry here that writes to the FC -- see the
+  -- setup_menu comment above for the policy. Entries with a menuId are never
+  -- marked by hand: app/armed_gating.lua derives them from their children.
+  flight_tuning_menu = {
+    title = "@i18n(app.menu_section_flight_tuning)@",
+    entries = {
+      {title = "@i18n(app.modules.pids.name)@", icon = lcd.loadMask("app/gfx/pids.png"), script = "app/pages/pids.lua", group = "@i18n(app.menu_section_flight_tuning)@", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.rates.name)@", icon = lcd.loadMask("app/gfx/rates.png"), script = "app/pages/rates.lua", group = "@i18n(app.menu_section_flight_tuning)@", lockedWhileArmed = true},
+      -- Reads what the FC measured in flight and suggests changes to the pages around it.
+      -- Gated anyway: the Clear button sends MSP2_CLEAR_TUNE_ADVISOR
+      -- (0x5F11, write -- lib/msp_tune_advisor.lua:3 and :34), which resets the
+      -- FC's statistics. That is a write to the flight controller, which is
+      -- what this menu's policy gates on (see the ROOT_ENTRIES comment), and
+      -- the advice on screen is worthless without the numbers behind it.
+      {title = "@i18n(app.modules.tune_advisor.name)@", icon = lcd.loadMask("app/gfx/tune_advisor.png"), script = "app/pages/tune_advisor.lua", group = "@i18n(app.menu_section_flight_tuning)@", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.governor.name)@", icon = lcd.loadMask("app/gfx/governor.png"), menuId = "governor_menu", group = "@i18n(app.menu_section_flight_tuning)@"},
+      -- Advanced used to be a submenu of its own; master dissolved it into
+      -- groups here (#2473), so these entries carry the group label instead.
+      -- All of them are FC writes, so all of them are marked.
+      {title = "@i18n(app.modules.filters.name)@", icon = lcd.loadMask("app/gfx/filters.png"), script = "app/pages/filters.lua", group = "@i18n(app.menu_section_advanced)@", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.pid_controller.name)@", icon = lcd.loadMask("app/gfx/pid_controller.png"), script = "app/pages/pid_controller.lua", group = "@i18n(app.menu_section_advanced)@", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.pid_bandwidth.name)@", icon = lcd.loadMask("app/gfx/pid_bandwidth.png"), script = "app/pages/pid_bandwidth.lua", group = "@i18n(app.menu_section_advanced)@", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.autolevel.name)@", icon = lcd.loadMask("app/gfx/autolevel.png"), script = "app/pages/autolevel.lua", group = "@i18n(app.menu_section_advanced)@", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.main_rotor.name)@", icon = lcd.loadMask("app/gfx/main_rotor.png"), script = "app/pages/main_rotor.lua", group = "@i18n(app.menu_section_advanced)@", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.tail_rotor.name)@", icon = lcd.loadMask("app/gfx/tail_rotor.png"), script = "app/pages/tail_rotor.lua", group = "@i18n(app.menu_section_advanced)@", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.rescue.name)@", icon = lcd.loadMask("app/gfx/rescue.png"), script = "app/pages/rescue.lua", group = "@i18n(app.menu_section_advanced)@", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.rates_advanced.name)@", icon = lcd.loadMask("app/gfx/rates_advanced.png"), menuId = "rates_advanced_menu", group = "@i18n(app.menu_section_advanced)@"},
+    },
+  },
+  -- Matches the original's own `profile_governor` manifest entry
+  -- (General, Flags) -- both now exist as real pages.
+  governor_menu = {
+    title = "@i18n(app.modules.governor.name)@",
+    entries = {
+      {title = "@i18n(app.modules.governor.menu_general)@", icon = lcd.loadMask("app/gfx/governor_general.png"), script = "app/pages/governor_general.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.governor.menu_flags)@", icon = lcd.loadMask("app/gfx/governor_flags.png"), script = "app/pages/governor_flags.lua", lockedWhileArmed = true},
+    },
+  },
+  -- Matches the original's own `rates_advanced` manifest entry --
+  -- every entry now exists (Advanced, Cyclic Behaviour, Rate Table).
+  -- app/pages/rates_type.lua is the *only* place rates_type can be
+  -- changed, matching the original's own page separation -- see its
+  -- header comment and app/pages/rates.lua's own for why.
+  rates_advanced_menu = {
+    title = "@i18n(app.modules.rates_advanced.name)@",
+    entries = {
+      {title = "@i18n(app.modules.rates_advanced.menu_advanced)@", icon = lcd.loadMask("app/gfx/rates_advanced_grid.png"), script = "app/pages/rates_advanced.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.rates_advanced.cyclic_behaviour)@", icon = lcd.loadMask("app/gfx/rates_cyclic.png"), script = "app/pages/rates_cyclic.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.rates_advanced.rate_table)@", icon = lcd.loadMask("app/gfx/rates_type.png"), script = "app/pages/rates_type.lua", lockedWhileArmed = true},
+    },
+  },
+}
+
+menu_data.ROOT_ENTRIES = ROOT_ENTRIES
+menu_data.MENUS = MENUS
+
+package.loaded["rfsuite.app.menu_data"] = menu_data
+return menu_data

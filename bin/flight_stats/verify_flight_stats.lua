@@ -131,6 +131,25 @@ do
     c.stats.minCellVoltage ~= nil and math.abs(c.stats.minCellVoltage - 3.7) < 1e-9)
   check("no cell count, no cell voltage", r.stats.minCellVoltage == nil)
 
+  -- Auto-detect (batteryConfig.cellCount 0) takes the cell count the radio reads from Cel#
+  -- (session.telemetryCellCount), as EdgeTX does; a configured count is taken before it.
+  local auto = newFlightStats()
+  tick(auto, true, true)
+  tick(auto, true, true, sample(1500, 10, {governorState = 4, batteryConfig = {cellCount = 0}, telemetryCellCount = 6}))
+  check("auto-detect uses the Cel# count (22.2 V over 6 cells)",
+    auto.stats.minCellVoltage ~= nil and math.abs(auto.stats.minCellVoltage - 3.7) < 1e-9,
+    tostring(auto.stats.minCellVoltage))
+  local configured = newFlightStats()
+  tick(configured, true, true)
+  tick(configured, true, true, sample(1500, 10, {governorState = 4, batteryConfig = {cellCount = 4}, telemetryCellCount = 6}))
+  check("a configured count is taken before Cel# (22.2 V over 4 cells)",
+    configured.stats.minCellVoltage ~= nil and math.abs(configured.stats.minCellVoltage - 5.55) < 1e-9,
+    tostring(configured.stats.minCellVoltage))
+  local unknown = newFlightStats()
+  tick(unknown, true, true)
+  tick(unknown, true, true, sample(1500, 10, {governorState = 4, batteryConfig = {cellCount = 0}}))
+  check("auto-detect without Cel# has no cell voltage", unknown.stats.minCellVoltage == nil)
+
   local before = r.stats.rpm.count
   tick(r, true, true, {governorState = 4, rpm = nil})
   check("a missing value is skipped, not recorded as zero", r.stats.rpm.count == before)
@@ -171,16 +190,39 @@ do
   tick(z, true, true, sample(0, 10, {governorState = 9, throttlePercent = 60}))
   check("BYPASS counts as powered, and 0 rpm is never the minimum", z.stats.minRpm == 1500)
 
-  -- Without a governor state: driven for 2 s, and the reading of 2 s ago is offered.
+  -- Without a governor state: driven for 4 s, and a reading is offered 2 s later, only if it
+  -- was itself under the gate when taken.
   local f = newFlightStats()
   tick(f, true, true)
-  for _ = 1, 7 do tick(f, true, true, sample(1500, 10, {throttlePercent = 60})) end
-  check("no governor: driven for less than 4 s in total, no minimum yet", f.stats.minRpm == nil)
+  for _ = 1, 11 do tick(f, true, true, sample(1500, 10, {throttlePercent = 60})) end
+  check("no governor: eleven driven ticks, no minimum yet", f.stats.minRpm == nil)
   tick(f, true, true, sample(1500, 10, {throttlePercent = 60}))
-  check("no governor: driven 2 s plus 2 s, the minimum is taken", f.stats.minRpm == 1500)
+  check("no governor: driven 4 s plus 2 s, the minimum is taken", f.stats.minRpm == 1500)
   for _ = 1, 3 do tick(f, true, true, sample(600, 10, {throttlePercent = 60})) end
   tick(f, true, true, sample(600, 0, {throttlePercent = 0}))
   check("no governor: the head slowing at the end of a driven stretch never counts", f.stats.minRpm == 1500)
+
+  -- Without a governor state, a spool-up ramp under throttle is not under power yet: its
+  -- readings below the steady head never set the minimum or the profile band.
+  local r = newFlightStats()
+  tick(r, true, true)
+  local ramp = {900, 1000, 1100, 1200, 1300, 1400}
+  for _ = 1, 9 do ramp[#ramp + 1] = 1500 end
+  for _, rpm in ipairs(ramp) do tick(r, true, true, sample(rpm, 10, {throttlePercent = 60, pidProfile = 1})) end
+  check("no governor: the spool-up ramp sets neither the minimum nor the profile 1 band",
+    r.stats.minRpm == 1500 and r.bands.minRpmP1 == 1500 and r.bands.maxRpmP1 == 1500,
+    string.format("minRpm=%s minP1=%s maxP1=%s", tostring(r.stats.minRpm),
+      tostring(r.bands.minRpmP1), tostring(r.bands.maxRpmP1)))
+
+  -- The same for the current: the ramp's readings before the first offered one never set its minimum.
+  local c = newFlightStats()
+  tick(c, true, true)
+  local amps = {2, 4, 6, 8, 10, 12, 14, 16}
+  for _ = 1, 10 do amps[#amps + 1] = 20 end
+  for _, a in ipairs(amps) do tick(c, true, true, sample(1500, a, {throttlePercent = 60})) end
+  check("no governor: the current ramp of a spool-up does not set the current minimum",
+    c.stats.minCurrent == 16 and c.stats.current.min == 16,
+    string.format("minCurrent=%s", tostring(c.stats.minCurrent)))
 
   -- A new flight closes the gate again.
   tick(g, true, false)
@@ -221,6 +263,29 @@ do
   check("reconnect closes the flight and clears the landing", fs.stats.landing == nil)
 end
 
+print("the landing takes the cell count from Cel# on auto-detect")
+do
+  local fs = newFlightStats()
+  tick(fs, true, false)
+  tick(fs, true, true)
+  tick(fs, true, true, sample(2000, 30, {throttlePercent = 60, voltage = 22.2}))
+  tick(fs, true, false, {voltage = 21.0, batteryConfig = {cellCount = 0}, telemetryCellCount = 6})
+  check("auto-detect with Cel# = 6 gives the landing 6 cells",
+    fs.stats.landing ~= nil and fs.stats.landing.cells == 6,
+    fs.stats.landing and tostring(fs.stats.landing.cells) or "nil")
+end
+
+print("the landing has no cell count when auto-detect has no Cel#")
+do
+  local fs = newFlightStats()
+  tick(fs, true, false)
+  tick(fs, true, true)
+  tick(fs, true, true, sample(2000, 30, {throttlePercent = 60, voltage = 22.2}))
+  tick(fs, true, false, {voltage = 21.0, batteryConfig = {cellCount = 0}})
+  check("the landing is set, its cell count is unknown",
+    fs.stats.landing ~= nil and fs.stats.landing.voltage == 21.0 and fs.stats.landing.cells == nil)
+end
+
 print("the landing is dropped when the next flight starts")
 do
   local fs = newFlightStats()
@@ -234,6 +299,169 @@ do
     fs.stats.landing ~= nil)
   tick(fs, true, true, sample(2000, 30, {throttlePercent = 60, voltage = 22.0}))
   check("the next flight clears the landing", fs.stats.landing == nil)
+end
+
+-- A link that has not yet confirmed the owner's UID may be another flight controller (#2345): its
+-- samples are not counted in the flight's extremes until the UID matches.
+print("samples of a link whose UID is not confirmed are not counted")
+do
+  local fs = newFlightStats()
+  tick(fs, true, false)
+  tick(fs, true, true)
+  tick(fs, true, true, {throttlePercent = 60, tempEsc = 40})
+  local mode = tick(fs, true, true, {throttlePercent = 60, tempEsc = 90, flightLinkUnconfirmed = true})
+  check("the flight stays in flight while the UID is unconfirmed", mode == "inflight", tostring(mode))
+  check("an unconfirmed sample is not in the flight's maximum",
+    fs.stats.maxTempEsc == 40, tostring(fs.stats.maxTempEsc))
+  tick(fs, true, true, {throttlePercent = 60, tempEsc = 70, flightLinkUnconfirmed = false})
+  check("once the UID matches, samples count again", fs.stats.maxTempEsc == 70, tostring(fs.stats.maxTempEsc))
+end
+
+-- Issue #2372: the headspeed band of each PID profile (maxRpmP1..3, minRpmP1..3). Both ends
+-- are gated on the powered state; profiles 4 to 6 feed the overall extremes only; without a
+-- governor state a reading is booked to the profile it was taken on, four samples later.
+print("headspeed band per PID profile")
+do
+  local g = newFlightStats()
+  tick(g, true, true)
+  for _ = 1, 3 do tick(g, true, true, sample(1500, 20, {governorState = 4, pidProfile = 1})) end
+  check("not under power yet: no band on profile 1",
+    g.bands.maxRpmP1 == nil and g.bands.minRpmP1 == nil)
+  tick(g, true, true, sample(1500, 20, {governorState = 4, pidProfile = 1}))
+  check("under power: profile 1 band starts at the reading",
+    g.bands.maxRpmP1 == 1500 and g.bands.minRpmP1 == 1500)
+  tick(g, true, true, sample(1600, 20, {governorState = 4, pidProfile = 1}))
+  check("the profile 1 maximum rises, its minimum stays",
+    g.bands.maxRpmP1 == 1600 and g.bands.minRpmP1 == 1500)
+
+  tick(g, true, true, sample(300, 0, {governorState = 2, pidProfile = 3}))
+  check("spool-up on profile 3 makes no band, neither end",
+    g.bands.maxRpmP3 == nil and g.bands.minRpmP3 == nil and g.stats.maxRpm == 1600)
+  for _ = 1, 4 do tick(g, true, true, sample(1700, 20, {governorState = 4, pidProfile = 1})) end
+  check("back under power: profile 1 takes its maximum from the reading",
+    g.bands.maxRpmP1 == 1700 and g.bands.minRpmP1 == 1500)
+
+  tick(g, true, true, sample(2400, 20, {governorState = 4, pidProfile = 4}))
+  check("profile 4 feeds the overall maximum only",
+    g.stats.maxRpm == 2400 and g.bands.maxRpmP4 == nil and g.bands.minRpmP4 == nil)
+
+  for _ = 1, 4 do tick(g, true, true, sample(1000, 20, {governorState = 4, pidProfile = 2})) end
+  check("profile 2 has its own band, profile 1 keeps its own",
+    g.bands.maxRpmP2 == 1000 and g.bands.minRpmP2 == 1000
+    and g.bands.maxRpmP1 == 1700 and g.bands.minRpmP1 == 1500)
+  check("the overall minimum is still the lowest powered reading",
+    g.stats.minRpm == 1000)
+  tick(g, true, false)
+  tick(g, true, true)
+  tick(g, true, true, sample(1300, 5, {governorState = 4, pidProfile = 1}))
+  check("a new flight clears the profile bands",
+    g.bands.maxRpmP1 == nil and g.bands.minRpmP1 == nil and g.bands.maxRpmP2 == nil)
+
+  local n = newFlightStats()
+  tick(n, true, true)
+  for _ = 1, 8 do tick(n, true, true, sample(1500, 10, {throttlePercent = 60, pidProfile = 1})) end
+  for _ = 1, 8 do tick(n, true, true, sample(1000, 10, {throttlePercent = 60, pidProfile = 2})) end
+  check("no governor: profile 1 band is the 1500 flown on profile 1",
+    n.bands.maxRpmP1 == 1500 and n.bands.minRpmP1 == 1500)
+  check("no governor: the 1500 read before the switch is not booked to profile 2",
+    n.bands.maxRpmP2 == 1000 and n.bands.minRpmP2 == 1000)
+
+  local f = newFlightStats()
+  tick(f, true, true)
+  for _ = 1, 12 do tick(f, true, true, sample(1500, 10, {throttlePercent = 60})) end
+  check("no profile reported: no band, the overall minimum is still taken",
+    f.bands.maxRpmP1 == nil and f.stats.minRpm == 1500)
+end
+
+-- Issue #2372 and the RAM budget: the profile path adds no allocation per tick. The
+-- collector is stopped, so the heap growth is every byte the ticks allocate.
+print("no allocation per tick")
+do
+  local m = newFlightStats()
+  local s = {connected = true, isArmed = true, mcuId = "craft-A", governorState = 4,
+    throttlePercent = 60, voltage = 22.2, rpm = 1500, current = 20, pidProfile = 1}
+  local function step(i)
+    s.rpm = 1400 + (i % 9) * 20
+    s.pidProfile = 1 + (i // 50) % 3
+    clock = clock + 0.5
+    m:update(s, READ, clock)
+  end
+  for i = 1, 200 do step(i) end
+  collectgarbage("stop")
+  local before = collectgarbage("count")
+  for i = 201, 2200 do step(i) end
+  local grown = collectgarbage("count") - before
+  collectgarbage("restart")
+  check("2000 flight ticks with profile switches allocate nothing",
+    grown < 0.5, string.format("%.2f KB", grown))
+  check("the bands were kept during those ticks",
+    m.bands.maxRpmP1 ~= nil and m.bands.maxRpmP2 ~= nil and m.bands.maxRpmP3 ~= nil)
+end
+
+print("the flight log's claim on the record (#2345)")
+do
+  local fs = newFlightStats()
+  tick(fs, true, false)
+  check("a preflight record does not hold a flight", fs:holdsFlight() == false)
+  tick(fs, true, true)
+  check("arming does not hold a flight", fs:holdsFlight() == false)
+  tick(fs, true, true, sample(2000, 30, {throttlePercent = 60}))
+  check("a flight that flew holds its flight", fs:holdsFlight() == true)
+  tick(fs, true, false)
+  check("disarming keeps the flight", fs:holdsFlight() == true)
+  tick(fs, true, true)
+  check("re-arming claims no flight", fs:holdsFlight() == false)
+  tick(fs, true, false)
+  check("a short arm-and-disarm after a flight holds no flight", fs:holdsFlight() == false)
+end
+
+print("a held flight keeps its record across a reconnect")
+do
+  local fs = newFlightStats()
+  tick(fs, true, true)
+  tick(fs, true, true, sample(2000, 30, {throttlePercent = 60}))
+  check("the flight is recorded before the drop", fs.stats.maxRpm == 2000)
+  check("the link loss is offline", tick(fs, false, true) == "offline")
+  check("the reconnect of a held flight stays inflight",
+    tick(fs, true, true, {flightHeld = true}) == "inflight")
+  check("and keeps the extremes from before the drop", fs.stats.maxRpm == 2000 and fs:holdsFlight())
+end
+
+print("a reconnect that is not a held flight starts clean")
+do
+  local fs = newFlightStats()
+  tick(fs, true, true)
+  tick(fs, true, true, sample(2000, 30, {throttlePercent = 60}))
+  tick(fs, false, true)
+  tick(fs, true, true, {flightHeld = false})
+  check("without the hold the extremes are cleared", fs.stats.maxRpm == nil and not fs:holdsFlight())
+end
+
+print("a held flight that reconnects armed keeps its record when the arm state is unknown offline")
+do
+  -- The session reports isArmed as nil while the link is down, so the offline tick sees
+  -- armed=false and the reconnect looks like a new arming unless the hold is honoured.
+  local fs = newFlightStats()
+  tick(fs, true, true)
+  tick(fs, true, true, sample(2000, 30, {throttlePercent = 60}))
+  check("the link loss with the arm state unknown is offline", tick(fs, false, nil) == "offline")
+  check("the armed reconnect of a held flight stays inflight",
+    tick(fs, true, true, {flightHeld = true}) == "inflight")
+  check("and keeps the extremes from before the drop", fs.stats.maxRpm == 2000 and fs:holdsFlight())
+  check("the next flying tick keeps them too",
+    tick(fs, true, true, sample(1800, 30, {throttlePercent = 60})) == "inflight"
+    and fs.stats.maxRpm == 2000)
+end
+
+print("a new arming after a held flight's reconnect has ended starts clean")
+do
+  local fs = newFlightStats()
+  tick(fs, true, true)
+  tick(fs, true, true, sample(2000, 30, {throttlePercent = 60}))
+  tick(fs, false, nil)
+  check("a reconnect armed without the hold is a new arming",
+    tick(fs, true, true, {flightHeld = false}) == "armed")
+  check("and clears the extremes", fs.stats.maxRpm == nil and not fs:holdsFlight())
 end
 
 print(string.rep("-", 60))

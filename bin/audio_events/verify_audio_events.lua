@@ -106,6 +106,7 @@ end
 -- out of tool.lua and compares, so a page added there without a row here is
 -- caught there rather than silently untested.
 --
+-- Nine, not eight: #2880 gives the governor states and the rescue alerts their own pages.
 -- Seven, not five: PR #2488 adds four settings.events keys for the FC status
 -- callouts and gave them their own expansion panel, so they are a page here too,
 -- and issue #2311 adds the telemetry lost/recovered pair as its own Link page.
@@ -113,10 +114,12 @@ local CATEGORIES = {
   {key = "voltage",      file = "settings_audio_events_voltage.lua"},
   {key = "esc",          file = "settings_audio_events_esc.lua"},
   {key = "fuel",         file = "settings_audio_events_fuel.lua"},
+  {key = "governor",     file = "settings_audio_events_governor.lua"},
   {key = "state",        file = "settings_audio_events_state.lua"},
   {key = "status",       file = "settings_audio_events_status.lua"},
   {key = "link",         file = "settings_audio_events_link.lua"},
-  {key = "announcement", file = "settings_audio_events_announcement.lua"},
+  {key = "rescue",       file = "settings_audio_events_rescue.lua"},
+  {key = "connect",      file = "settings_audio_events_connect.lua"},
 }
 
 -- DEFAULTS.events, read out of the real settings store's source.
@@ -164,7 +167,8 @@ end
 local function readPageFields(file)
   local src = readFile(SUITE .. "/app/pages/" .. file)
   local declared = {}
-  for label, key in src:gmatch('"(@i18n%b()@)"%s*,%s*"([%w_]+)"') do
+  -- A label is one i18n tag, or several joined by spaces (the [RX] tag before a setting name).
+  for label, key in src:gmatch('"(@i18n%b()@[^"]*)"%s*,%s*"([%w_]+)"') do
     declared[#declared + 1] = {label = label, key = key}
   end
   return declared, src
@@ -408,6 +412,12 @@ package.loaded["rfsuite.lib.settings_store"] = {
     snapshot = deepCopy(t)
     return true
   end,
+  -- A page's Save: the table to publish and a copy for its baseline; nil when the write fails.
+  commit = function(t)
+    saves = saves + 1
+    snapshot = deepCopy(t)
+    return deepCopy(t), deepCopy(t)
+  end,
   temperatureUnit = function(s)
     local general = type(s) == "table" and s.general or nil
     return (general and general.temperature_unit) or 0
@@ -478,6 +488,14 @@ if DEFAULT_KEYS then
   for _, k in ipairs(DEFAULT_KEYS) do DEFAULT_EVENTS[k] = 0 end
 end
 
+-- Keys the store keeps only so the one-time move into the model file can read them (issue #2880):
+-- the BEC and RX alert switches and thresholds, and the ESC temperature warning level, are now set
+-- per model in Setup > Power > Alerts. No Audio > Events page may offer them any more.
+local LEGACY_KEYS = {bec_voltage = true, becalertvalue = true, rx_voltage = true, rxalertvalue = true,
+  escalertvalue = true}
+local legacyCount = 0
+for _ in pairs(LEGACY_KEYS) do legacyCount = legacyCount + 1 end
+
 -- ── case 1: coverage ───────────────────────────────────────────────────────
 
 out("case 1: every settings.events key is edited by exactly one category page")
@@ -511,10 +529,12 @@ do
     check("every add* call site was parsed, so the coverage number is complete",
       scanComplete, "a missed call site would understate coverage and let a dropped key pass")
 
-    local missing, doubled, extra = {}, {}, {}
+    local missing, doubled, extra, offeredLegacy = {}, {}, {}, {}
     for _, k in ipairs(DEFAULT_KEYS) do
       local owners = editedBy[k]
-      if owners == nil or #owners == 0 then
+      if LEGACY_KEYS[k] then
+        if owners and #owners > 0 then offeredLegacy[#offeredLegacy + 1] = k end
+      elseif owners == nil or #owners == 0 then
         missing[#missing + 1] = k
       elseif #owners > 1 then
         doubled[#doubled + 1] = k .. " (" .. table.concat(owners, ", ") .. ")"
@@ -526,8 +546,10 @@ do
       end
     end
 
-    check(string.format("no key lost its toggle (%d keys, all covered)", #DEFAULT_KEYS),
+    check(string.format("no key lost its toggle (%d keys, all covered but %d legacy)", #DEFAULT_KEYS, legacyCount),
       #missing == 0, table.concat(missing, ", "))
+    check("the legacy BEC/RX keys are offered on no Audio > Events page", #offeredLegacy == 0,
+      table.concat(offeredLegacy, ", "))
     check("no key is offered on two pages", #doubled == 0, table.concat(doubled, ", "))
     check("no page edits a key the store does not have", #extra == 0, table.concat(extra, ", "))
   end
@@ -555,7 +577,7 @@ do
 
   if DEFAULT_KEYS then
     check(string.format("the category pages together build exactly the store's key count (%d)", total),
-      total == #DEFAULT_KEYS, "the split must neither drop a field nor duplicate one")
+      total == #DEFAULT_KEYS - legacyCount, "the split must neither drop a field nor duplicate one")
     local widest = 0
     for _, n in ipairs(widths) do if n > widest then widest = n end end
     check("no single page builds the whole set any more (widest: " .. widest .. ")",
@@ -706,9 +728,9 @@ end
 -- ── case 5: the menu reaches every category page ───────────────────────────
 
 out("")
-out("case 5: the menu in tool.lua reaches exactly these category pages")
+out("case 5: the menu in menu_data.lua reaches exactly these category pages")
 do
-  local tool = readFile(SUITE .. "/app/tool.lua")
+  local tool = readFile(SUITE .. "/app/menu_data.lua")
 
   check("the monolithic page is gone from the menu",
     not tool:find('script = "app/pages/settings_audio_events.lua"', 1, true),
@@ -894,6 +916,8 @@ local function newTaskRig(events, source, evaluate)
     return n
   end
   function rig.lastPlayed() return played[#played] end
+  -- A bus event the task subscribes to, such as tasks/tune_history.lua's "tune_history.saved"
+  function rig.publish(topic, payload) handlers[topic](payload) end
   -- For the case where a pack carries none of the loss sounds.
   function rig.noSounds() scriptFiles = {} end
   return rig
@@ -1018,7 +1042,7 @@ local function mainPowerChecks()
   -- never-measured pack to fire. If this stops turning red, the checks above prove
   -- nothing.
   local libSource = readFile(SUITE .. "/lib/main_power.lua")
-  local strippedLib = libSource:gsub("if not latch.packSeen then return false end", "", 1)
+  local strippedLib = libSource:gsub("if not latch.packSeen then return false, false end", "", 1)
   check("the pack-seen latch could be located in main_power.evaluate()", strippedLib ~= libSource)
   local strippedEvaluate = assert(load(strippedLib, "@main_power_stripped"))().evaluate
   local rig = newTaskRig({main_power_lost = true}, nil, strippedEvaluate)
@@ -1164,22 +1188,85 @@ local function repeatChecks()
     check("the voltage alert vibrates when its setting is on", #rig.haptics >= 1, #rig.haptics .. " haptic(s)")
   end
 
-  -- ESC temperature vibrated before, so its setting is on by default; off turns it off.
-  local function hot(rig, t)
+  -- ESC temperature (#2880, as EdgeTX): two levels per model. Warning speaks; Critical speaks and
+  -- vibrates, and only when its setting is on. Recovering is silent. A level absent from the
+  -- snapshot's powerAlerts falls back to 90 and 110 °C.
+  local ESC_TEMP_FILE = "SCRIPTS:/rfsuite/audio/en/default/events/alerts/esctemp.wav"
+  local function escTemp(rig, t, value, warn, critical)
     rig.setClock(t)
-    rig.step({connected = true, tempEsc = 110})
+    rig.step({connected = true, tempEsc = value,
+      powerAlerts = warn and {escTempWarn = warn, escTempCritical = critical} or nil})
+  end
+  -- The first connected tick only initializes the task (see wakeup), so each rig takes it at
+  -- clock 0 and the scenarios run from clock 1.
+  local function escRig(events)
+    local rig = newTaskRig(withStoreDefaults(events))
+    scriptFiles[ESC_TEMP_FILE] = true
+    escTemp(rig, 0, 20)
+    return rig
   end
   do
-    local rig = newTaskRig(withStoreDefaults({temp_esc = true, escalertvalue = 90}))
-    for t = 0, 8 do hot(rig, t) end
-    check("ESC temperature vibrates by default, as before the setting", #rig.haptics >= 1,
+    local rig = escRig({temp_esc = true})
+    for t = 1, 9 do escTemp(rig, t, 110) end
+    check("ESC temperature vibrates at Critical by default", #rig.haptics >= 1,
       #rig.haptics .. " haptic(s)")
   end
   do
-    local rig = newTaskRig(withStoreDefaults({temp_esc = true, escalertvalue = 90, temp_esc_haptic = false}))
-    for t = 0, 8 do hot(rig, t) end
-    check("ESC temperature stops vibrating when its setting is off", #rig.haptics == 0,
+    local rig = escRig({temp_esc = true, temp_esc_haptic = false})
+    for t = 1, 9 do escTemp(rig, t, 110) end
+    check("ESC temperature stops vibrating at Critical when its setting is off", #rig.haptics == 0,
       #rig.haptics .. " haptic(s)")
+  end
+  do
+    local rig = escRig({temp_esc = true})
+    escTemp(rig, 1, 100)
+    check("a Warning reading speaks and does not vibrate",
+      rig.count("esctemp.wav") == 1 and #rig.haptics == 0,
+      rig.count("esctemp.wav") .. " spoken, " .. #rig.haptics .. " haptic(s)")
+  end
+  do
+    local rig = escRig({temp_esc = true, escalertvalue = 60})
+    escTemp(rig, 1, 100, 120, 130)
+    check("the model's Warning level is used, not the radio's old one", rig.count("esctemp.wav") == 0,
+      rig.count("esctemp.wav") .. " spoken")
+    local other = escRig({temp_esc = true, escalertvalue = 60})
+    escTemp(other, 1, 125, 120, 130)
+    check("a reading at the model's Warning level speaks", other.count("esctemp.wav") == 1,
+      other.count("esctemp.wav") .. " spoken")
+  end
+  do
+    local rig = escRig({temp_esc = true})
+    escTemp(rig, 1, 100)
+    escTemp(rig, 21, 50)
+    check("recovering from Warning is silent", rig.count("esctemp.wav") == 1,
+      rig.count("esctemp.wav") .. " spoken")
+  end
+  do
+    local rig = escRig({temp_esc = true})
+    escTemp(rig, 1, 100)
+    escTemp(rig, 2, 130)
+    check("a rise from Warning to Critical speaks at once and vibrates",
+      rig.count("esctemp.wav") == 2 and #rig.haptics == 1,
+      rig.count("esctemp.wav") .. " spoken, " .. #rig.haptics .. " haptic(s)")
+  end
+  do
+    local rig = escRig({temp_esc = true})
+    escTemp(rig, 1, 95, 100, 90)
+    check("a Critical level below Warning is pulled up to it: 95 °C is no alert",
+      rig.count("esctemp.wav") == 0 and #rig.haptics == 0,
+      rig.count("esctemp.wav") .. " spoken, " .. #rig.haptics .. " haptic(s)")
+  end
+  -- A link that drops while the ESC is in the Warning band starts the next connection as a new
+  -- episode: with temp_esc_repeats = 1 the still-hot ESC is announced again after the reconnect.
+  do
+    local rig = escRig({temp_esc = true, temp_esc_repeats = 1})
+    escTemp(rig, 1, 100)
+    rig.setClock(2); rig.step({connected = false})
+    escTemp(rig, 3, 100)   -- the first connected tick after the drop only initializes the task
+    escTemp(rig, 4, 100)
+    check("after a reconnect, a still-hot ESC in the Warning band is announced again",
+      rig.count("esctemp.wav") == 2,
+      rig.count("esctemp.wav") .. " spoken")
   end
 end
 
@@ -1303,6 +1390,292 @@ out("case 8: the telemetry link, gated by the armed state")
 telemetryLinkChecks()
 repeatChecks()
 
+-- ---------------------------------------------------------------------------
+-- "Tune data saved" after tasks/tune_history.lua writes a flight
+-- ---------------------------------------------------------------------------
+
+local TUNE_SAVED_FILE = "SCRIPTS:/rfsuite/audio/en/default/events/alerts/tunesaved.wav"
+
+local function tuneSavedChecks()
+  local function newRig(events, source)
+    local rig = newTaskRig(withStoreDefaults(events), source)
+    scriptFiles[TUNE_SAVED_FILE] = true
+    return rig
+  end
+
+  -- The store's default: on
+  do
+    local savedStore = package.loaded["rfsuite.lib.settings_store"]
+    package.loaded["rfsuite.lib.settings_store"] = nil
+    local store = assert(loadfile("lib/settings_store.lua"))()
+    package.loaded["rfsuite.lib.settings_store"] = savedStore
+    check("tune_saved is on by default", store.audioEvents({events = {}}).tune_saved == true)
+    check("tune_saved = false is kept", store.audioEvents({events = {tune_saved = false}}).tune_saved == false)
+  end
+
+  -- Saved while connected: spoken once on the next wakeup, never again
+  do
+    local rig = newRig({tune_saved = true})
+    rig.setClock(0); rig.step({connected = true, isArmed = false})
+    rig.publish("tune_history.saved", "mcu1")
+    rig.setClock(1); rig.step({connected = true, isArmed = false})
+    check("a saved flight says tunesaved.wav", rig.count("tunesaved.wav") == 1,
+      "tunesaved.wav played " .. rig.count("tunesaved.wav") .. "x")
+    rig.setClock(5); rig.step({connected = true, isArmed = false})
+    check("it is said once per save", rig.count("tunesaved.wav") == 1,
+      "tunesaved.wav played " .. rig.count("tunesaved.wav") .. "x")
+    rig.publish("tune_history.saved", "mcu1")
+    rig.setClock(9); rig.step({connected = true, isArmed = false})
+    check("the next save is said again", rig.count("tunesaved.wav") == 2,
+      "tunesaved.wav played " .. rig.count("tunesaved.wav") .. "x")
+  end
+
+  -- Setting off: nothing, and nothing left over when it is turned back on
+  do
+    local events = withStoreDefaults({tune_saved = false})
+    local rig = newTaskRig(events)
+    scriptFiles[TUNE_SAVED_FILE] = true
+    rig.setClock(0); rig.step({connected = true})
+    rig.publish("tune_history.saved", "mcu1")
+    rig.setClock(1); rig.step({connected = true})
+    check("with the setting off a save says nothing", rig.count("tunesaved.wav") == 0,
+      "tunesaved.wav played " .. rig.count("tunesaved.wav") .. "x")
+    events.tune_saved = true
+    rig.setClock(2); rig.step({connected = true})
+    check("a save made while it was off is not said later", rig.count("tunesaved.wav") == 0,
+      "tunesaved.wav played " .. rig.count("tunesaved.wav") .. "x")
+  end
+
+  -- Waits for the disarm callout to finish, then speaks
+  do
+    local rig = newRig({tune_saved = true, armflags = true})
+    rig.setClock(0); rig.step({connected = true, isArmed = true})
+    rig.setClock(1); rig.step({connected = true, isArmed = false})  -- "disarmed"
+    rig.publish("tune_history.saved", "mcu1")
+    rig.setClock(1.1); rig.step({connected = true, isArmed = false})
+    check("it does not talk over the disarm callout", rig.count("tunesaved.wav") == 0,
+      "tunesaved.wav played " .. rig.count("tunesaved.wav") .. "x")
+    rig.setClock(2); rig.step({connected = true, isArmed = false})
+    check("it is said once the disarm callout is over", rig.count("tunesaved.wav") == 1,
+      "tunesaved.wav played " .. rig.count("tunesaved.wav") .. "x")
+  end
+
+  -- The link goes while the disarm callout still plays. A disconnect resets the
+  -- speaking gate, but the callout queued before it is still playing: the save,
+  -- told before or after the disconnect, waits for it all the same.
+  for _, savedAfter in ipairs({false, true}) do
+    local when = savedAfter and "saved after the disconnect" or "saved before the disconnect"
+    local rig = newRig({tune_saved = true, armflags = true})
+    rig.setClock(0); rig.step({connected = true, isArmed = true})
+    rig.setClock(1); rig.step({connected = true, isArmed = false})  -- "disarmed", 0.45 s
+    if not savedAfter then rig.publish("tune_history.saved", "mcu1") end
+    rig.setClock(1.1); rig.step({connected = false})                 -- the gate is reset here
+    if savedAfter then rig.publish("tune_history.saved", "mcu1") end
+    rig.setClock(1.2); rig.step({connected = false})
+    check(when .. ": it still waits for the disarm callout", rig.count("tunesaved.wav") == 0,
+      "tunesaved.wav played " .. rig.count("tunesaved.wav") .. "x")
+    rig.setClock(1.5); rig.step({connected = false})
+    check(when .. ": it is said once that is over", rig.count("tunesaved.wav") == 1,
+      "tunesaved.wav played " .. rig.count("tunesaved.wav") .. "x")
+  end
+
+  -- The pack unplugged right after the save: still said with the link down
+  do
+    local rig = newRig({tune_saved = true})
+    rig.setClock(0); rig.step({connected = true})
+    rig.publish("tune_history.saved", "mcu1")
+    rig.setClock(1); rig.step({connected = false})
+    check("a save is said even when the link has just gone", rig.count("tunesaved.wav") == 1,
+      "tunesaved.wav played " .. rig.count("tunesaved.wav") .. "x")
+  end
+
+  -- Can-fail: without the setting test, the setting off still speaks
+  do
+    local source = readFile(AUDIO_PATH)
+    local stripped = source:gsub("if not events%.tune_saved then", "if false then", 1)
+    check("the setting test could be located in announceTuneSaved()", stripped ~= source)
+    local rig = newTaskRig(withStoreDefaults({tune_saved = false}), stripped)
+    scriptFiles[TUNE_SAVED_FILE] = true
+    rig.setClock(0); rig.step({connected = true})
+    rig.publish("tune_history.saved", "mcu1")
+    rig.setClock(1); rig.step({connected = true})
+    check("without the setting test a save is said with it off (this check can go red)",
+      rig.count("tunesaved.wav") == 1, "tunesaved.wav played " .. rig.count("tunesaved.wav") .. "x")
+  end
+end
+
+out("")
+out("case 9: \"Tune data saved\" after a flight is written")
+tuneSavedChecks()
+
+-- On Connect (#2880) runs inside the same scope as the other rig cases, so it sees
+-- newTaskRig and the file stubs. It runs before the globals are restored below.
+-- ── On Connect: pack check, battery profile, SmartFuel start (#2880) ───────────
+
+local PACK_FULL_FILE = "SCRIPTS:/rfsuite/audio/en/default/status/alerts/notfull.wav"
+
+-- A connected snapshot with a 6S pack at 22.2 V and a full cell voltage of 4.10 V. A field given
+-- as false is left out of the snapshot, as a flight controller that has not answered leaves it.
+local function connectSnap(over)
+  local snap = {connected = true, voltage = 22.2, batteryConfig = {cellCount = 6, vbatFullCell = 4.10}}
+  for key, value in pairs(over or {}) do
+    if value == false then snap[key] = nil else snap[key] = value end
+  end
+  return snap
+end
+
+local function connectRig(events)
+  -- Every switch these checks rely on is given explicitly, so the store's defaults are not needed.
+  local rig = newTaskRig(events)
+  scriptFiles[PACK_FULL_FILE] = true
+  return rig
+end
+
+local function spokenWith(rig, value)
+  local n = 0
+  for _, s in ipairs(rig.spoken) do
+    if s.value == value then n = n + 1 end
+  end
+  return n
+end
+
+local function onConnectChecks()
+  -- Pack Not Full: judged once per connection, after the connect has finished
+  do
+    local rig = connectRig({pack_not_full = true, pack_not_full_margin = 0, smartfuel = false, battery_profile = false})
+    rig.setClock(0); rig.step(connectSnap())
+    rig.setClock(1); rig.step(connectSnap())
+    rig.setClock(2); rig.step(connectSnap())
+    rig.setClock(20); rig.step(connectSnap())
+    check("a pack below full is announced once on connect", rig.count("notfull.wav") == 1,
+      rig.count("notfull.wav") .. " announcements")
+    local last = rig.spoken[#rig.spoken]
+    check("and its voltage follows, 22.2 volts to one decimal",
+      last ~= nil and last.value == 22.2 and last.decimals == 1, last and tostring(last.value) or "nothing")
+  end
+  do
+    local rig = connectRig({pack_not_full = true, smartfuel = false, battery_profile = false})
+    rig.setClock(0); rig.step(connectSnap({voltage = 25.2}))
+    rig.setClock(1); rig.step(connectSnap({voltage = 25.2}))
+    check("a pack at full (4.20 V per cell) stays silent", rig.count("notfull.wav") == 0,
+      rig.count("notfull.wav") .. " announcements")
+  end
+  do
+    -- 24.3 V is 4.05 V per cell: below full at no margin, within a 100 mV margin.
+    local rig = connectRig({pack_not_full = true, pack_not_full_margin = 0, smartfuel = false, battery_profile = false})
+    rig.setClock(0); rig.step(connectSnap({voltage = 24.3}))
+    rig.setClock(1); rig.step(connectSnap({voltage = 24.3}))
+    check("the margin at 0 mV counts 4.05 V per cell as not full", rig.count("notfull.wav") == 1,
+      rig.count("notfull.wav") .. " announcements")
+    local margin = connectRig({pack_not_full = true, pack_not_full_margin = 100, smartfuel = false, battery_profile = false})
+    margin.setClock(0); margin.step(connectSnap({voltage = 24.3}))
+    margin.setClock(1); margin.step(connectSnap({voltage = 24.3}))
+    check("a 100 mV margin counts the same pack as full", margin.count("notfull.wav") == 0,
+      margin.count("notfull.wav") .. " announcements")
+  end
+  do
+    local rig = connectRig({pack_not_full = false, smartfuel = false, battery_profile = false})
+    rig.setClock(0); rig.step(connectSnap())
+    rig.setClock(1); rig.step(connectSnap())
+    check("with the check off, a pack below full stays silent", rig.count("notfull.wav") == 0,
+      rig.count("notfull.wav") .. " announcements")
+  end
+  do
+    -- No battery configuration yet: no verdict, then one as soon as it arrives.
+    local rig = connectRig({pack_not_full = true, smartfuel = false, battery_profile = false})
+    rig.setClock(0); rig.step(connectSnap({batteryConfig = false}))
+    rig.setClock(1); rig.step(connectSnap({batteryConfig = false}))
+    check("no verdict before the battery configuration arrives", rig.count("notfull.wav") == 0,
+      rig.count("notfull.wav") .. " announcements")
+    rig.setClock(2); rig.step(connectSnap())
+    check("the verdict comes once it has", rig.count("notfull.wav") == 1, rig.count("notfull.wav") .. " announcements")
+  end
+  do
+    -- Auto-detect (cell count 0): the count comes from telemetry, and with none there is no verdict.
+    local rig = connectRig({pack_not_full = true, smartfuel = false, battery_profile = false})
+    rig.setClock(0); rig.step(connectSnap({batteryConfig = {cellCount = 0, vbatFullCell = 4.10}, telemetryCellCount = 6}))
+    rig.setClock(1); rig.step(connectSnap({batteryConfig = {cellCount = 0, vbatFullCell = 4.10}, telemetryCellCount = 6}))
+    check("auto-detect takes the cell count from telemetry", rig.count("notfull.wav") == 1,
+      rig.count("notfull.wav") .. " announcements")
+    local none = connectRig({pack_not_full = true, smartfuel = false, battery_profile = false})
+    none.setClock(0); none.step(connectSnap({batteryConfig = {cellCount = 0, vbatFullCell = 4.10}, telemetryCellCount = false}))
+    none.setClock(1); none.step(connectSnap({batteryConfig = {cellCount = 0, vbatFullCell = 4.10}, telemetryCellCount = false}))
+    check("auto-detect with no telemetry count gives no verdict", none.count("notfull.wav") == 0,
+      none.count("notfull.wav") .. " announcements")
+  end
+  do
+    -- A reconnect judges again: the verdict of the last connection does not carry over.
+    local rig = connectRig({pack_not_full = true, smartfuel = false, battery_profile = false})
+    rig.setClock(0); rig.step(connectSnap())
+    rig.setClock(1); rig.step(connectSnap())
+    rig.setClock(2); rig.step({connected = false})
+    rig.setClock(3); rig.step(connectSnap({voltage = 25.2}))
+    rig.setClock(4); rig.step(connectSnap({voltage = 25.2}))
+    check("after a reconnect at full, nothing more is said", rig.count("notfull.wav") == 1,
+      rig.count("notfull.wav") .. " announcements")
+    rig.setClock(5); rig.step({connected = false})
+    rig.setClock(6); rig.step(connectSnap())
+    rig.setClock(7); rig.step(connectSnap())
+    check("the next connection, not full, is judged and announced again", rig.count("notfull.wav") == 2,
+      rig.count("notfull.wav") .. " announcements")
+  end
+
+  -- Battery capacity on connect: the connected pack's profile once, then changes only
+  do
+    local profiles = {[0] = 2200, [1] = 4000}
+    local rig = connectRig({battery_profile = true, pack_not_full = false, smartfuel = false, initial_fuel = false})
+    rig.setClock(0); rig.step(connectSnap({batteryProfile = 0, batteryConfig = {cellCount = 6, vbatFullCell = 4.10, profiles = profiles}}))
+    rig.setClock(1); rig.step(connectSnap({batteryProfile = 0, batteryConfig = {cellCount = 6, vbatFullCell = 4.10, profiles = profiles}}))
+    rig.setClock(2); rig.step(connectSnap({batteryProfile = 0, batteryConfig = {cellCount = 6, vbatFullCell = 4.10, profiles = profiles}}))
+    check("the pack's capacity is announced once on connect", rig.count("battery.wav") == 1 and spokenWith(rig, 2200) == 1,
+      rig.count("battery.wav") .. " battery, " .. spokenWith(rig, 2200) .. " capacity")
+    -- The connect announcement speaks until about 4.1 s (2.1 s of speech from clock 2), so the
+    -- change is stepped at 5 s, after the window. A change inside it is held, not dropped.
+    rig.setClock(5); rig.step(connectSnap({batteryProfile = 1, batteryConfig = {cellCount = 6, vbatFullCell = 4.10, profiles = profiles}}))
+    check("a change of pack is still announced", rig.count("battery.wav") == 2 and spokenWith(rig, 4000) == 1,
+      rig.count("battery.wav") .. " battery")
+    rig.setClock(6); rig.step({connected = false})
+    rig.setClock(8); rig.step(connectSnap({batteryProfile = 1, batteryConfig = {cellCount = 6, vbatFullCell = 4.10, profiles = profiles}}))
+    rig.setClock(9); rig.step(connectSnap({batteryProfile = 1, batteryConfig = {cellCount = 6, vbatFullCell = 4.10, profiles = profiles}}))
+    check("the next connection announces its pack again", rig.count("battery.wav") == 3,
+      rig.count("battery.wav") .. " battery")
+  end
+  do
+    local rig = connectRig({battery_profile = false, pack_not_full = false, smartfuel = false, initial_fuel = false})
+    local profiles = {[0] = 2200}
+    rig.setClock(0); rig.step(connectSnap({batteryProfile = 0, batteryConfig = {cellCount = 6, vbatFullCell = 4.10, profiles = profiles}}))
+    rig.setClock(1); rig.step(connectSnap({batteryProfile = 0, batteryConfig = {cellCount = 6, vbatFullCell = 4.10, profiles = profiles}}))
+    check("with the switch off the capacity is not announced on connect", rig.count("battery.wav") == 0,
+      rig.count("battery.wav") .. " battery")
+  end
+
+  -- SmartFuel once after connecting: the first reading above zero, or after the wait
+  do
+    local rig = connectRig({initial_fuel = true, smartfuel = false, pack_not_full = false, battery_profile = false})
+    rig.setClock(0); rig.step(connectSnap({fuelPercent = 0}))
+    rig.setClock(1); rig.step(connectSnap({fuelPercent = 0}))
+    rig.setClock(2); rig.step(connectSnap({fuelPercent = 72}))
+    rig.setClock(3); rig.step(connectSnap({fuelPercent = 60}))
+    check("the SmartFuel level is spoken once, on the first reading above zero",
+      spokenWith(rig, 72) == 1 and spokenWith(rig, 60) == 0, spokenWith(rig, 72) .. " at 72, " .. spokenWith(rig, 60) .. " at 60")
+  end
+  do
+    local rig = connectRig({initial_fuel = true, smartfuel = false, pack_not_full = false, battery_profile = false})
+    rig.setClock(0); rig.step(connectSnap({fuelPercent = 0}))
+    for t = 1, 12 do rig.setClock(t); rig.step(connectSnap({fuelPercent = 0})) end
+    check("with no reading above zero, the level is spoken once the wait is over", spokenWith(rig, 0) == 1,
+      spokenWith(rig, 0) .. " spoken")
+  end
+  do
+    local rig = connectRig({initial_fuel = false, smartfuel = false, pack_not_full = false, battery_profile = false})
+    rig.setClock(0); rig.step(connectSnap({fuelPercent = 72}))
+    rig.setClock(1); rig.step(connectSnap({fuelPercent = 72}))
+    check("with the SmartFuel start off, nothing is spoken", spokenWith(rig, 72) == 0, spokenWith(rig, 72) .. " spoken")
+  end
+end
+
+onConnectChecks()
+
 -- Put the globals the rigs replaced back, so nothing after this case -- the
 -- summary today, anything added later -- runs against a stub.
 io.open = realIoOpen
@@ -1382,8 +1755,14 @@ local function newVoltageRig(events, source)
 
   local audio = assert(load(source or readFile(AUDIO_PATH), "@" .. AUDIO_PATH))()
 
-  local rig = {spoken = spoken}
+  local rig = {spoken = spoken, played = played}
   function rig.setClock(t) clock = t end
+  -- Publishes a session snapshot as it is, without the step's defaults, and runs one wakeup.
+  function rig.publish(snapshot)
+    handlers["session.update"](snapshot)
+    handlers["settings.update"]({events = events})
+    audio.wakeup()
+  end
   -- 20.4 V over 6 cells is 3.40 V/cell, below the 3.50 V warning threshold;
   -- 22.2 V is 3.70, above it. The first step after connecting only seeds the
   -- module's state, so each scenario steps once at clock 0 before measuring.
@@ -1411,6 +1790,106 @@ local function newVoltageRig(events, source)
     return n
   end
   return rig
+end
+
+-- The reset margin (#2880, voltage_reset, as the EdgeTX suite). A sounding low-voltage alert clears
+-- only once the cell is voltage_reset millivolts above the warning line. The rig's warning cell is
+-- 3.50 V: 21.3 V over 6 cells is 3.55 V (inside a 100 mV margin, so the alert holds), 21.7 V is
+-- 3.617 V (past it, so the alert clears).
+local function voltageResetChecks()
+  local rig = newVoltageRig({voltage = true, voltage_hold = 2.0, voltage_callout = 0,
+    voltage_repeat_interval = 10, voltage_reset = 100})
+  rig.setClock(0); rig.step(20.4)   -- seed
+  rig.setClock(1); rig.step(20.4)   -- hold starts
+  rig.setClock(3); rig.step(20.4)   -- held 2 s -> fires
+  check("the low voltage alert fires before the reset check", rig.countLow() == 1,
+    "lowvoltage.wav played " .. rig.countLow() .. "x")
+
+  rig.setClock(4); rig.step(21.3)   -- 3.55 V/cell: back over the line, inside the margin
+  rig.setClock(14); rig.step(21.3)  -- still inside the margin, repeat interval long past
+  -- A cleared alert would fire again at once after the hold. A sounding one waits for its repeat
+  -- interval (10 s after the first call-out at 3 s), so the dip at 5 s stays silent at 7.5 s.
+  rig.setClock(5); rig.step(20.4)   -- dips again, hold starts
+  rig.setClock(7.5); rig.step(20.4) -- held 2.5 s, but only 4.5 s since the call-out
+  check("inside the reset margin the alert has not cleared, so a new dip waits for the repeat interval",
+    rig.countLow() == 1, "lowvoltage.wav played " .. rig.countLow() .. "x")
+  rig.setClock(14); rig.step(20.4)  -- 11 s since the call-out: the repeat is due
+  check("the repeat fires once the repeat interval has passed", rig.countLow() == 2,
+    "lowvoltage.wav played " .. rig.countLow() .. "x")
+
+  rig = newVoltageRig({voltage = true, voltage_hold = 0, voltage_callout = 0,
+    voltage_repeat_interval = 10, voltage_reset = 100})
+  rig.setClock(0); rig.step(20.4)   -- seed
+  rig.setClock(1); rig.step(20.4)   -- fires (no hold)
+  rig.setClock(2); rig.step(21.7)   -- 3.617 V/cell: past the margin -> clears
+  rig.setClock(3); rig.step(20.4)   -- a dip straight after: a new episode, fires at once
+  check("past the reset margin the alert clears and a new dip fires at once",
+    rig.countLow() == 2, "lowvoltage.wav played " .. rig.countLow() .. "x")
+end
+
+-- A link that drops while a repeat-limited low-voltage alert is sounding starts the next
+-- connection as a new episode: voltage_repeats = 1 allows one call-out per episode, so the
+-- still-low pack is called out again after the reconnect.
+local function reconnectEpisodeChecks()
+  local rig = newVoltageRig({voltage = true, voltage_hold = 0, voltage_callout = 0,
+    voltage_repeat_interval = 10, voltage_repeats = 1})
+  rig.setClock(0); rig.step(20.4)   -- seed
+  rig.setClock(1); rig.step(20.4)   -- fires (no hold)
+  check("the low voltage alert fires once before the link drops", rig.countLow() == 1,
+    "lowvoltage.wav played " .. rig.countLow() .. "x")
+  rig.setClock(2); rig.publish({connected = false})
+  rig.setClock(3); rig.step(20.4)   -- the first connected tick after the drop only initializes
+  rig.setClock(4); rig.step(20.4)   -- still low: a new episode, called out again
+  check("after a reconnect, a still-low pack is called out again", rig.countLow() == 2,
+    "lowvoltage.wav played " .. rig.countLow() .. "x")
+end
+
+-- Rescue (#2880): spoken on the two edges only, and only under the switch of that edge.
+local function rescueChecks()
+  local function playedWith(rig, name)
+    local n = 0
+    for _, path in ipairs(rig.played) do
+      if path:find(name, 1, true) then n = n + 1 end
+    end
+    return n
+  end
+
+  do
+    local rig = newVoltageRig({voltage = true, rescue_active = true, rescue_off = true})
+    rig.setClock(0); rig.publish({connected = true, systemStatus = {rescueState = 0}})  -- seeds the task after connect
+    rig.setClock(1); rig.publish({connected = true, systemStatus = {rescueState = 0}})  -- first reading: recorded
+    check("the first reading after a connect is not announced", playedWith(rig, "rescue_") == 0)
+    rig.setClock(2); rig.publish({connected = true, systemStatus = {rescueState = 3}})  -- rescue starts
+    check("a rescue starting is announced once", playedWith(rig, "rescue_on.wav") == 1,
+      "rescue_on.wav played " .. playedWith(rig, "rescue_on.wav") .. "x")
+    rig.setClock(4); rig.publish({connected = true, systemStatus = {rescueState = 4}})  -- phase change
+    rig.setClock(6); rig.publish({connected = true, systemStatus = {rescueState = 5}})  -- exit phase
+    check("the phases in between are not announced",
+      playedWith(rig, "rescue_on.wav") == 1 and playedWith(rig, "rescue_off.wav") == 0)
+    rig.setClock(8); rig.publish({connected = true, systemStatus = {rescueState = 0}})  -- rescue ends
+    check("a rescue ending is announced once", playedWith(rig, "rescue_off.wav") == 1,
+      "rescue_off.wav played " .. playedWith(rig, "rescue_off.wav") .. "x")
+    rig.setClock(20); rig.publish({connected = true, systemStatus = {rescueState = 0}})
+    check("a standing state is not repeated", playedWith(rig, "rescue_") == 2)
+  end
+
+  do
+    local rig = newVoltageRig({voltage = true, rescue_active = false, rescue_off = true})
+    rig.setClock(0); rig.publish({connected = true, systemStatus = {rescueState = 0}})
+    rig.setClock(1); rig.publish({connected = true, systemStatus = {rescueState = 0}})
+    rig.setClock(2); rig.publish({connected = true, systemStatus = {rescueState = 3}})
+    rig.setClock(4); rig.publish({connected = true, systemStatus = {rescueState = 0}})
+    check("with the start switch off, only the end is announced",
+      playedWith(rig, "rescue_on.wav") == 0 and playedWith(rig, "rescue_off.wav") == 1)
+  end
+
+  do
+    local rig = newVoltageRig({voltage = true, rescue_active = true, rescue_off = true})
+    rig.setClock(0); rig.publish({connected = true, rescueSensor = 0})  -- seeds the task after connect
+    rig.setClock(1); rig.publish({connected = true, rescueSensor = 0})  -- no System Status: the sensor
+    rig.setClock(2); rig.publish({connected = true, rescueSensor = 2})
+    check("without System Status the rescue sensor is read", playedWith(rig, "rescue_on.wav") == 1)
+  end
 end
 
 local function voltageChecks()
@@ -1572,9 +2051,118 @@ local function voltageChecks()
     rig.countLow() == 1, "lowvoltage.wav played " .. rig.countLow() .. "x")
 end
 
+local function mcuAndEscLoadLimitChecks()
+  local function countOf(rig, name)
+    local n = 0
+    for _, path in ipairs(rig.played) do
+      if path:find(name, 1, true) then n = n + 1 end
+    end
+    return n
+  end
+
+  -- A critical MCU line below the warning line is no level: the warning is spoken, nothing vibrates.
+  do
+    local haptics = 0
+    local rig = newVoltageRig({mcu_temperature = true, mcu_threshold = 80, mcu_critical = 60, mcu_repeats = 0})
+    _G.system.playHaptic = function() haptics = haptics + 1 end
+    rig.setClock(0); rig.publish({connected = true, tempMcu = 85})  -- the first reading after a connect only seeds the state
+    rig.setClock(1); rig.publish({connected = true, tempMcu = 85})
+    check("MCU warning is spoken when the critical line is below it", countOf(rig, "mcu.wav") == 1,
+      countOf(rig, "mcu.wav") .. " announcements")
+    check("a critical MCU line below the warning line does not vibrate", haptics == 0, haptics .. " vibrations")
+  end
+
+  -- With the critical line above the warning line, the warning alone does not vibrate; the critical does.
+  do
+    local haptics = 0
+    local rig = newVoltageRig({mcu_temperature = true, mcu_threshold = 80, mcu_critical = 90, mcu_repeats = 0})
+    _G.system.playHaptic = function() haptics = haptics + 1 end
+    rig.setClock(0); rig.publish({connected = true, tempMcu = 85})  -- seeds the state
+    rig.setClock(1); rig.publish({connected = true, tempMcu = 85})
+    check("an MCU warning below critical does not vibrate", countOf(rig, "mcu.wav") == 1 and haptics == 0,
+      countOf(rig, "mcu.wav") .. " announcements, " .. haptics .. " vibrations")
+    rig.setClock(20); rig.publish({connected = true, tempMcu = 100})
+    check("an MCU reading at critical vibrates", haptics == 1, haptics .. " vibrations")
+  end
+
+  -- ESC load: a critical line below the warning line is no level, so 90 % speaks the warning and does not vibrate.
+  do
+    local haptics = 0
+    local rig = newVoltageRig({esc_load = true, esc_load_warn = 80, esc_load_critical = 60, esc_load_hold = 5})
+    _G.system.playHaptic = function() haptics = haptics + 1 end
+    rig.setClock(0); rig.publish({connected = true, isArmed = true, current = 90, escCurrentLimit = 100})  -- seeds the state
+    rig.setClock(1); rig.publish({connected = true, isArmed = true, current = 90, escCurrentLimit = 100})
+    rig.setClock(7); rig.publish({connected = true, isArmed = true, current = 90, escCurrentLimit = 100})
+    check("ESC load warning is spoken when the critical line is below it", countOf(rig, "esc_load.wav") == 1,
+      countOf(rig, "esc_load.wav") .. " announcements")
+    check("ESC load with a critical line below the warning does not vibrate", haptics == 0, haptics .. " vibrations")
+  end
+
+  local escCfg = {esc_load = true, esc_load_warn = 80, esc_load_critical = 100, esc_load_hold = 5}
+  local function escSnap(current) return {connected = true, isArmed = true, current = current, escCurrentLimit = 100} end
+
+  -- Critical clears only 5 points below its own line: 97 % (inside the margin) keeps the level,
+  -- so the return to 101 % does not speak it again.
+  do
+    local haptics = 0
+    local rig = newVoltageRig(escCfg)
+    _G.system.playHaptic = function() haptics = haptics + 1 end
+    rig.setClock(0); rig.publish(escSnap(50))
+    rig.setClock(1); rig.publish(escSnap(101))
+    rig.setClock(7); rig.publish(escSnap(101))
+    check("ESC load critical is spoken once the hold has run", countOf(rig, "esc_load.wav") == 1 and haptics == 1,
+      countOf(rig, "esc_load.wav") .. " announcements, " .. haptics .. " vibrations")
+    rig.setClock(30); rig.publish(escSnap(97))
+    rig.setClock(40); rig.publish(escSnap(101))
+    rig.setClock(46); rig.publish(escSnap(101))  -- past the hold a re-rise would need
+    check("ESC load critical is not spoken again inside its clearing margin",
+      countOf(rig, "esc_load.wav") == 1 and haptics == 1,
+      countOf(rig, "esc_load.wav") .. " announcements, " .. haptics .. " vibrations")
+  end
+
+  -- The hold belongs to the level it was started for: a warning rise that turns into a critical
+  -- one starts the critical hold again, so critical is not spoken at once after the warning's hold.
+  do
+    local haptics = 0
+    local rig = newVoltageRig(escCfg)
+    _G.system.playHaptic = function() haptics = haptics + 1 end
+    rig.setClock(0); rig.publish(escSnap(50))
+    rig.setClock(1); rig.publish(escSnap(90))
+    rig.setClock(4); rig.publish(escSnap(101))
+    rig.setClock(6); rig.publish(escSnap(101))
+    check("a critical load does not speak on the warning's hold", countOf(rig, "esc_load.wav") == 0 and haptics == 0,
+      countOf(rig, "esc_load.wav") .. " announcements, " .. haptics .. " vibrations")
+    rig.setClock(9); rig.publish(escSnap(101))
+    check("the critical hold runs its own five seconds", countOf(rig, "esc_load.wav") == 1 and haptics == 1,
+      countOf(rig, "esc_load.wav") .. " announcements, " .. haptics .. " vibrations")
+  end
+
+  -- A link that drops while the load is at critical starts the next connection without that
+  -- level: the first load after the reconnect is a new episode with its own hold.
+  do
+    local haptics = 0
+    local rig = newVoltageRig(escCfg)
+    _G.system.playHaptic = function() haptics = haptics + 1 end
+    rig.setClock(0); rig.publish(escSnap(50))
+    rig.setClock(1); rig.publish(escSnap(101))
+    rig.setClock(7); rig.publish(escSnap(101))
+    rig.setClock(10); rig.publish({connected = false})
+    rig.setClock(11); rig.publish(escSnap(101))
+    rig.setClock(12); rig.publish(escSnap(101))
+    rig.setClock(18); rig.publish(escSnap(101))
+    check("after a reconnect at critical load, critical is spoken again after its hold",
+      countOf(rig, "esc_load.wav") == 2 and haptics == 2,
+      countOf(rig, "esc_load.wav") .. " announcements, " .. haptics .. " vibrations")
+  end
+end
+
 out("")
 out("case 8: the low-voltage hold filter and spoken callout")
 voltageChecks()
+voltageResetChecks()
+reconnectEpisodeChecks()
+rescueChecks()
+mcuAndEscLoadLimitChecks()
 
 
 _G.system, os.clock = savedSystem, savedOsClock

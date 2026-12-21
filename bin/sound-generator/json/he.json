@@ -556,5 +556,41 @@
     "english": "Telemetry recovered",
     "translation": null,
     "needs_translation": true
+  },
+  {
+    "file": "events/alerts/tunesaved.wav",
+    "english": "Tune data saved",
+    "translation": "נתוני כוונון נשמרו",
+    "needs_translation": false
+  },
+  {
+    "file": "status/alerts/esc_load.wav",
+    "english": "ESC Load",
+    "translation": "עומס ESC",
+    "needs_translation": true
+  },
+  {
+    "file": "status/alerts/notfull.wav",
+    "english": "Pack not full",
+    "translation": "הסוללה לא מלאה",
+    "needs_translation": true
+  },
+  {
+    "file": "events/alerts/rescue_on.wav",
+    "english": "Rescue on",
+    "translation": "חילוץ פעיל",
+    "needs_translation": true
+  },
+  {
+    "file": "events/alerts/rescue_off.wav",
+    "english": "Rescue off",
+    "translation": "חילוץ כבוי",
+    "needs_translation": true
+  },
+  {
+    "file": "events/gov/bypass.wav",
+    "english": "Governor - Bypass",
+    "translation": "מושל - Bypass",
+    "needs_translation": true
   }
 ]

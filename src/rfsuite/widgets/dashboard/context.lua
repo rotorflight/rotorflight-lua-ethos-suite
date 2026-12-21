@@ -1952,7 +1952,10 @@ end
 
 function utils.getBatteryCellCount(default)
   local config = currentWidget and currentWidget.batteryConfig
-  return tonumber(config and config.cellCount) or default or 0
+  local cells = tonumber(config and config.cellCount)
+  -- A configured count of 0 is auto-detect: take the count from Cel# (as live_sensors does).
+  if cells == nil or cells <= 0 then cells = tonumber(currentWidget and currentWidget.telemetryCellCount) end
+  return cells or default or 0
 end
 
 function utils.setBackgroundColourBasedOnTheme()

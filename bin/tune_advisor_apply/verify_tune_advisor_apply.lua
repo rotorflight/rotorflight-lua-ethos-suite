@@ -134,6 +134,26 @@ tuneHistory.logChanges = function(_, axis, changes)
 end
 local changeLog = {}              -- what changes.csv holds: {axis, key, from, to} rows
 tuneHistory.readChanges = function() return changeLog end
+-- The page reads both files through lib/tune_history_reader.lua, a step per
+-- wakeup; the fixtures above are handed over when the last step is taken,
+-- grouped by setting as the real reader does. readerSteps is how many steps a
+-- read takes: 1 by default, more where a test needs the read to stay open.
+local readerSteps = 1
+local realReader = assert(loadfile(ROOT .. "lib/tune_history_reader.lua"))()
+cache["lib/tune_history_reader.lua"] = {new = function(mcuId, history, changes)
+  local rows = changes and tuneHistory.readChanges(mcuId) or nil
+  local left = readerSteps
+  return {
+    flights = history and tuneHistory.read(mcuId) or nil,
+    changes = rows,
+    byKey = rows and realReader.group(rows) or nil,
+    step = function()
+      left = left - 1
+      return left <= 0
+    end,
+    close = function() end,
+  }
+end}
 
 -- The FC: each codec's simulator fixture, decoded
 local fc
@@ -507,9 +527,117 @@ do
   resetFc()
   openPage()
   pump()
+  logged = {}
   local sent = applyNow(function(m) if m.command == 204 then return "error" end end)
   check("no EEPROM commit after a failed write", not has(sent, EEPROM), table.concat(sent, ","))
   check("the failed write is reported", lastMessage():find("tune_advisor.err_write", 1, true) ~= nil, lastMessage())
+  check("a write that was not acknowledged is not recorded", #logged == 0, #logged .. " recorded")
+end
+
+-- Issue #2837: the commit's answer can be lost after the FC stored the values,
+-- and an armed FC refuses the commit but stores the values at the disarm. The
+-- changes are recorded once every write was acknowledged, or the next advice
+-- takes the advised values as the pilot's own.
+print("A commit that is not confirmed still records the changes (issue #2837)")
+do
+  resetFc()
+  openPage()
+  pump()
+  logged = {}
+  readerSteps = 3                 -- the record takes three wakeups to read again
+  local sent = applyNow(function(m) if m.command == EEPROM then return "error" end end)
+  readerSteps = 1
+  check("every write went out and the commit was asked", has(sent, 202) and has(sent, 204) and has(sent, EEPROM),
+    table.concat(sent, ","))
+  check("the failed commit is reported", lastMessage():find("tune_advisor.err_save", 1, true) ~= nil, lastMessage())
+  check("the changes are recorded with their old values", #logged == 1 and logged[1].axis == 1
+    and logged[1].changes[1].from == 120 and logged[1].changes[1].to == 96, #logged .. " recorded")
+  -- The record is read again over the next wakeups. The advice is cleared
+  -- while it is read, so Save stays off until the last step.
+  check("the advice waits for the record to be read again", saveEnabled == false)
+  wakeup()
+  check("Save stays off while the record is read", saveEnabled == false)
+  wakeup()
+  check("Save stays off until the last step", saveEnabled == false)
+  wakeup()
+  check("Save comes back once the record is read: the advice is not marked as applied", saveEnabled == true)
+end
+
+-- The same window after a flight is saved while the page is open
+print("Save waits while the flights are read again after a save")
+do
+  resetFc()
+  openPage()
+  pump()
+  check("Save is enabled before the save", saveEnabled == true)
+  readerSteps = 3
+  subs["tune_history.saved"](session.mcuId)
+  readerSteps = 1
+  wakeup()                        -- the header's Save follows at the wakeup
+  check("Save is off while the flights are read again", saveEnabled == false)
+  wakeup()
+  check("Save is still off before the last step", saveEnabled == false)
+  wakeup()
+  check("Save comes back once the flights are read", saveEnabled == true)
+end
+
+-- The Apply's own read of the record replaces the read the save started: it
+-- must take over the flights too
+print("A flight saved during an Apply is still read when the Apply ends first")
+do
+  resetFc()
+  openPage()
+  pump()
+  applyNow(function(m)
+    if m.command ~= EEPROM then return nil end
+    readerSteps = 1000            -- this read is still open when the Apply ends
+    subs["tune_history.saved"](session.mcuId)
+    readerSteps = 1
+    return "error"                -- not confirmed: the advice stays available
+  end)
+  wakeup()
+  wakeup()
+  check("the flights are read, and the advice is back", saveEnabled == true)
+end
+
+print("A commit refused while armed still records the changes (issue #2837)")
+do
+  resetFc()
+  openPage()
+  pump()
+  logged = {}
+  applyNow(function(m)
+    if m.command == EEPROM then
+      session.isArmed = true
+      subs["session.update"](session)
+      return "error"
+    end
+  end)
+  check("the changes are recorded", #logged == 1, #logged .. " recorded")
+  session.isArmed = false
+  subs["session.update"](session)
+end
+
+print("A failed EEPROM commit is reported as not confirmed, armed or not (issue #2829)")
+for _, armedAtCommit in ipairs({false, true}) do
+  resetFc()
+  session.isArmed = false
+  openPage()
+  pump()
+  local sent = applyNow(function(m)
+    if m.command == EEPROM then
+      if armedAtCommit then session.isArmed = true subs["session.update"](session) end
+      return "error"
+    end
+  end)
+  session.isArmed = false
+  subs["session.update"](session)
+  local label = armedAtCommit and " (armed at the commit)" or ""
+  check("the commit was sent" .. label, has(sent, EEPROM), table.concat(sent, ","))
+  check("reported as a save not confirmed" .. label,
+    lastMessage():find("tune_advisor.err_save", 1, true) ~= nil, lastMessage())
+  check("not reported as nothing saved" .. label,
+    lastMessage():find("tune_advisor.err_armed", 1, true) == nil, lastMessage())
 end
 
 print("A read-back that differs is reported")
@@ -517,6 +645,7 @@ do
   resetFc()
   openPage()
   pump()
+  logged = {}
   local reads = 0
   applyNow(function(m)
     if m.command == 112 then
@@ -529,6 +658,7 @@ do
     end
   end)
   check("reported as unconfirmed", lastMessage():find("tune_advisor.err_verify", 1, true) ~= nil, lastMessage())
+  check("every write was acknowledged, so the changes are recorded (issue #2837)", #logged >= 1, #logged .. " recorded")
 end
 
 print("Armed or offline, Save is unavailable")
@@ -975,6 +1105,86 @@ do
   subs["session.update"](session)
   pump()
   check("same-aircraft profile change refreshes the P cap", saveEnabled == true)
+
+  -- Flown on one profile, landed on another: its advice is not for the active one
+  local function shown()
+    local out = {}
+    lcd.drawText = function(_, _, text) out[#out + 1] = tostring(text) end
+    paintFn()
+    lcd.drawText = function() end
+    return table.concat(out, "\n")
+  end
+  local OTHER, HINT = "tune_advisor.other_profile_fmt", "tune_advisor.apply_hint"
+  flightAxisFields[1] = {pidProfile = 2, rateProfile = 1}
+  openPage()
+  pump()
+  check("(control) the flown profile active: Save is on", saveEnabled == true
+    and shown():find(OTHER, 1, true) == nil and shown():find(HINT, 1, true) ~= nil)
+  session.pidProfile = 1
+  subs["session.update"](session)
+  pump()
+  check("another PID profile active: Save is off and the page names the one to switch to", saveEnabled == false
+    and shown():find(OTHER, 1, true) ~= nil and shown():find(HINT, 1, true) == nil, shown())
+  session.pidProfile, session.rateProfile = 2, 2
+  subs["session.update"](session)
+  pump()
+  check("another rate profile active: the same", saveEnabled == false and shown():find(OTHER, 1, true) ~= nil)
+  session.rateProfile = 1
+  subs["session.update"](session)
+  pump()
+  check("switched back: Save is on again", saveEnabled == true and shown():find(OTHER, 1, true) == nil)
+  -- The pilot's own P is the flown profile's, whatever profile is active
+  flightAxisFields[1] = {pidProfile = 1, rateProfile = 1}
+  openPage()
+  pump()
+  check("the P cap is the flown profile's: no P step to name a profile for", saveEnabled == false
+    and shown():find(OTHER, 1, true) == nil)
+  flightAxisFields[1] = nil
+
+  -- No rate profile in the telemetry, and the flight names rate profile 2: Save stays
+  -- on, so Apply must hold the FC to rate profile 2, not take whichever is active
+  -- (pull request #2860)
+  flightAxisFields[1] = {pidProfile = 2, rateProfile = 2}
+  session.pidProfile, session.rateProfile = 2, nil
+  fcProfile.rate = 1
+  resetFc()
+  openPage()
+  pump()
+  local before = snapshot()
+  local sent = applyNow()
+  check("rate telemetry missing, the FC on another rate profile: nothing is written",
+    sent ~= nil and changedFields(before) == "" and not has(sent, 202) and not has(sent, EEPROM),
+    sent and table.concat(sent, ",") or "no Apply")
+  check("reported as changed settings", lastMessage():find("tune_advisor.err_changed", 1, true) ~= nil, lastMessage())
+  fcProfile.rate = 2
+  resetFc()
+  openPage()
+  pump()
+  sent = applyNow()
+  check("(control) the FC on the flown rate profile: the Apply is committed",
+    sent ~= nil and has(sent, EEPROM), sent and table.concat(sent, ",") or "no Apply")
+  fcProfile.rate = nil
+  resetFc()
+
+  -- A profile neither the flight nor the telemetry knows is not named, and does not
+  -- stop the page (a nil PID profile reached string.format)
+  local OTHER_PID, OTHER_RATE = "tune_advisor.other_pid_fmt", "tune_advisor.other_rate_fmt"
+  local savedLog = changeLog
+  changeLog = {}
+  flightAxisFields[1] = {pidProfile = 0, rateProfile = 2}
+  session.pidProfile, session.rateProfile = nil, 1
+  local ok, err = pcall(function() openPage(); pump() end)
+  check("PID profile unknown, another rate profile active: the page opens", ok, err)
+  check("and names only the rate profile to switch to", ok and saveEnabled == false
+    and shown():find(OTHER_RATE, 1, true) ~= nil and shown():find(OTHER, 1, true) == nil, ok and shown())
+  flightAxisFields[1] = {pidProfile = 2, rateProfile = 0}
+  session.pidProfile, session.rateProfile = 1, nil
+  ok, err = pcall(function() openPage(); pump() end)
+  check("rate profile unknown, another PID profile active: only the PID profile is named", ok and saveEnabled == false
+    and shown():find(OTHER_PID, 1, true) ~= nil and shown():find(OTHER, 1, true) == nil, ok and shown() or err)
+  flightAxisFields[1] = nil
+  session.rateProfile = 1
+  changeLog = savedLog
 
   session.pidProfile = 1
   flightRoll = nil

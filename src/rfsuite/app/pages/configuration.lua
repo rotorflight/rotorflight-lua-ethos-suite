@@ -183,6 +183,8 @@ local function open(opts)
   -- before buildFields() itself exists (it needs dataRef, which isn't
   -- ready until after buildChrome()) -- assigned below, once it is.
   local buildFields
+  -- The connection the save was sent on, taken in beforeSave (before any write) and read by onSaved.
+  local saveConnectionEpoch = nil
 
   local runtime = pageRuntime.new({
     pageTitle = PAGE_TITLE,
@@ -199,6 +201,11 @@ local function open(opts)
     -- shared default "pidProfile".
     profileField = "none",
     rebootAfterSave = true,
+    -- The fields are built once, from the first read (buildFields() below): the craft
+    -- name field cannot be refilled and the PID loop speed choices come from that
+    -- board's gyro rate. So the page stays with the board it was read from (#2869): no
+    -- automatic reload for another board, and Save and Reload wait for that board.
+    bindsControls = true,
     unloadPackageKeys = {
       "rfsuite.lib.msp_name",
       "rfsuite.lib.msp_advanced_config",
@@ -211,12 +218,18 @@ local function open(opts)
         buildFields()
       end
     end,
+    beforeSave = function(self_)
+      saveConnectionEpoch = self_.connectionEpoch
+    end,
     onSaved = function(self_)
       local craft = self_.data.craftName
       local name = craft and craft.name
       if name and name ~= "" then
         if type(name) ~= "string" then name = tostring(name) end
-        bus.publish("craft.name.saved", name:sub(1, mspName.MAX_NAME_LENGTH))
+        bus.publish("craft.name.saved", {
+          name = name:sub(1, mspName.MAX_NAME_LENGTH),
+          connectionEpoch = saveConnectionEpoch,
+        })
       end
     end,
   })

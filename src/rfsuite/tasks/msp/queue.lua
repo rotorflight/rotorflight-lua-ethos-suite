@@ -46,6 +46,7 @@
 --   simulatorResponse = {...},           -- reply bytes used in the Ethos simulator
 --   retryDelay = <seconds added to the 0.8s default>,
 --   maxRetries = <default 5>,
+--   validUntil = <os.clock() time after which it is not sent, or sent again: error "expired">,
 --   clearQueue = true,                    -- handled by tasks/background.lua before add()
 -- }
 
@@ -151,6 +152,8 @@ function Queue.new(common)
     rxBreaks = (common.mspRxBreakInfo()),
     framingFallbacks = common.mspFramingFallbackCount(),
     lastTickAt = nil,
+    -- Frames already handed to the transport, snapshot for msg.sent below.
+    txFrames = common.mspTxFrameCount(),
     -- Command id -> os.clock() time before which it is not sent again; see
     -- holdLateAnswers().
     quietUntil = {},
@@ -327,6 +330,12 @@ function Queue:processQueue()
   local maxRetries = msg.maxRetries or DEFAULT_MAX_RETRIES
   local now = os.clock()
 
+  -- Not aborted while an answer may still be on its way: only a send is refused.
+  if msg.validUntil and now >= msg.validUntil
+    and (not self.lastSent or self.resendNow or (now - self.lastSent) >= retryDelay) then
+    return self:abortCurrent("expired")
+  end
+
   -- Held back by holdLateAnswers(). The hold stops the send only: the rest of
   -- this wakeup still reads the transport, which discards the late answer.
   local heldUntil = self.quietUntil[msg.command]
@@ -351,6 +360,10 @@ function Queue:processQueue()
     -- real hand-offs only, and say so out loud when there was none.
     if common.mspSendRequest(msg.command, payload, msg.isWrite) then
       debugLog.msp("TX", msg.command, payload, "try=" .. tostring(self.retryCount + 1))
+      -- Arming the local TX buffer is not a send: the transport may refuse the
+      -- frame, or a teardown may drop it before it goes out. msg.sent is set
+      -- after the handoff below, and is the only evidence page_runtime uses
+      -- to tell a reboot that went out from one that never did (#2863).
       self.lastSent = now
       self.retryCount = self.retryCount + 1
       self.resendNow = false
@@ -368,6 +381,16 @@ function Queue:processQueue()
   -- (common.lua's mspProcessTxQ). An abandoned mid-send write no longer
   -- poisons the link either way, since _finish() hands the TX buffer back.
   common.mspProcessTxQ()
+
+  -- A frame of this message actually reached the transport. Marking it at
+  -- mspSendRequest() time instead would let a queue teardown that drops an
+  -- unsent MSP_REBOOT pass for a reboot that happened: the same-board
+  -- reconnect would then settle a restart that is still owed (#2863).
+  local txFrames = common.mspTxFrameCount()
+  if txFrames ~= self.txFrames then
+    self.txFrames = txFrames
+    msg.sent = true
+  end
 
   local cmd, buf, err = common.mspPollReply()
 

@@ -73,6 +73,11 @@ local mspFramingFallbacks = 0
 -- MSP reply frames received, ever -- accepted or discarded. Only its change
 -- matters: see mspRxFrameCount().
 local mspRxFrames = 0
+-- MSP request frames actually handed to the transport, ever. Arming mspTxBuf
+-- (mspSendRequest) is not a send: the transport can refuse the frame, and a
+-- teardown can drop the buffer before it goes out. The queue marks a message
+-- sent from this counter, so a reboot dropped before handoff stays owed (#2863).
+local mspTxFrames = 0
 -- Replies dropped part-way because a continuation frame broke the sequence,
 -- ever, plus the details of the latest one: see mspRxBreakInfo().
 local mspRxBreaks = 0
@@ -100,8 +105,9 @@ local function mkStatusByte(isStart)
 end
 
 -- A transport answers false when it did not queue the frame (Ethos's
--- pushFrame() does so when its outgoing queue has no room). The frame is then
--- kept, sequence number and all, and offered again on the next call: a request
+-- pushFrame() does so when its outgoing queue has no room), and nil when it has
+-- no sensor at all. The frame is then kept, sequence number and all, and
+-- offered again on the next call: a request
 -- frame that is simply dropped costs a whole retry window, since the FC never
 -- sees the request. Capped, so a transport that refuses everything (module
 -- off) still lets the queue's retry accounting run out instead of pumping the
@@ -134,12 +140,17 @@ local function mspProcessTxQ()
   end
   for j = i, limit do payload[j] = payload[j] or 0 end
 
-  if transport.mspSend(payload, mspLastReqIsWrite) == false and mspTxRefusals < TX_REFUSAL_CAP then
+  -- Only an explicit true is a handoff. false (queue full) and nil (no sensor,
+  -- nothing queued) are both refusals, and a frame dropped past the cap is
+  -- never counted: msg.sent must not claim a frame the transport did not get.
+  local accepted = transport.mspSend(payload, mspLastReqIsWrite) == true
+  if not accepted and mspTxRefusals < TX_REFUSAL_CAP then
     mspTxRefusals = mspTxRefusals + 1
     mspSeq, mspTxIdx = seq, idx
     return true
   end
   mspTxRefusals = 0
+  if accepted then mspTxFrames = mspTxFrames + 1 end
 
   if mspTxIdx > #mspTxBuf then
     mspClearTxBuf()
@@ -406,6 +417,9 @@ return {
   -- that is still sending from a silent link: see queue.lua's
   -- processQueue() for why a discarded frame counts too.
   mspRxFrameCount = function() return mspRxFrames end,
+  -- Request frames handed to the transport, ever. The queue snapshots this to
+  -- learn that a message really went out; it is not the same as arming mspTxBuf.
+  mspTxFrameCount = function() return mspTxFrames end,
   -- Diagnostics only: how many replies were dropped part-way on a sequence
   -- break, and for the latest one the sequence number expected, the one
   -- that arrived, and how many of how many payload bytes were assembled.

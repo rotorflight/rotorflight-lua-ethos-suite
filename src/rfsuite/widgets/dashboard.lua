@@ -5,25 +5,50 @@
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 local bus = requireModule("lib/bus.lua")
-local modelPreferences = requireModule("lib/model_preferences.lua")
+local modelPreferences = nil
 local settingsStore = requireModule("lib/settings_store.lua")
+local tableClone = requireModule("lib/table_clone.lua")
 local flightStats = requireModule("lib/flight_stats.lua")
-local dataflashErase = requireModule("lib/msp_dataflash_erase.lua")
-local dataflashSummary = requireModule("lib/msp_dataflash_summary.lua")
-local batteryProfileMsp = requireModule("lib/msp_battery_profile.lua")
+local dataflashErase = nil
+local dataflashSummary = nil
+local batteryProfileMsp = nil
 local batteryProfileIndex = requireModule("lib/battery_profile_index.lua")
 local ethosVersion = requireModule("lib/ethos_version.lua")
-local mspApiVersion = requireModule("lib/msp_api_version.lua")
+local toolbarTargets = requireModule("lib/toolbar_targets.lua")
+local toolTarget = requireModule("lib/tool_target.lua")
 
--- Only needed once the FC's system_status telemetry has arrived, so it is
--- loaded on first use rather than with the widget.
-local systemAlerts = nil
+-- Connect- and toolbar-action-only codecs: loaded on first use rather than at
+-- boot, so a dashboard that never connects or never presses Erase/Battery
+-- does not carry them (docs/memory-and-module-lifecycle.md section 10).
+local function ensureModelPreferences()
+  if not modelPreferences then modelPreferences = requireModule("lib/model_preferences.lua") end
+  return modelPreferences
+end
 
-local function ensureSystemAlerts()
-  if not systemAlerts then
-    systemAlerts = requireModule("lib/system_alerts.lua")
+local function ensureDataflashErase()
+  if not dataflashErase then dataflashErase = requireModule("lib/msp_dataflash_erase.lua") end
+  return dataflashErase
+end
+
+local function ensureDataflashSummary()
+  if not dataflashSummary then dataflashSummary = requireModule("lib/msp_dataflash_summary.lua") end
+  return dataflashSummary
+end
+
+local function ensureBatteryProfileMsp()
+  if not batteryProfileMsp then batteryProfileMsp = requireModule("lib/msp_battery_profile.lua") end
+  return batteryProfileMsp
+end
+
+-- The footer alert (lib/status_alert.lua), which loads the API version
+-- classifier and the FC status rules itself, only when they are needed.
+local statusAlert = nil
+
+local function ensureStatusAlert()
+  if not statusAlert then
+    statusAlert = requireModule("lib/status_alert.lua")
   end
-  return systemAlerts
+  return statusAlert
 end
 
 -- Shipped themes and the pilot's own in SCRIPTS:/rfsuite.user/dashboard/.
@@ -40,6 +65,9 @@ local themeDef = nil
 local stateDef = nil
 local themeDefs = {}
 local stateDefs = {}
+-- The theme key whose state file a stateDefs entry was loaded from: the theme itself, or
+-- Default when a user theme's state did not load (loadStateDef()).
+local stateOwners = {}
 local dashboardContext = nil
 local dashboardEngine = nil
 local loadedTheme = nil
@@ -118,13 +146,23 @@ local themeStateSignature = nil
 local nextThemeStateCheck = 0
 local INSTRUCTION_BUDGET_ERROR = "Max instructions count reached"
 
-local TOOLBAR_ITEMS = {
-  {name = "Reset", icon = "widgets/dashboard/gfx/toolbar_reset.png", action = "reset_flight"},
-  {name = "Erase", icon = "widgets/dashboard/gfx/toolbar_erase.png", action = "erase_blackbox", isConnected = true, blockedWhileArmed = true},
-  {name = "Battery", icon = "widgets/dashboard/gfx/toolbar_battery.png", action = "battery_profile", isConnected = true, requiresBatteryProfiles = true, blockedWhileArmed = true},
-  {name = "Info", icon = "widgets/dashboard/gfx/toolbar_info.png", action = "info_panel"},
-  {name = "Setup", icon = "widgets/dashboard/gfx/toolbar_app.png", action = "launch_app", requiresOpenPage = true},
-}
+-- The toolbar's five items, from the slot settings (lib/toolbar_targets.lua).
+-- Rebuilt only when the settings table changes, so a paint does not allocate
+-- them again.
+local function toolbarItems(widget)
+  local settings = widget and widget.dashboardSettings
+  if widget and widget.toolbarItemsCache and widget.toolbarItemsSource == settings then
+    return widget.toolbarItemsCache
+  end
+  local items = toolbarTargets.resolve(settings)
+  if widget then
+    widget.toolbarItemsCache = items
+    widget.toolbarItemsSource = settings
+    -- The label cache is keyed by the old item tables; drop it with them.
+    widget.toolbarLabelCache = nil
+  end
+  return items
+end
 
 --- Is this a model that must not be written to? True when the FC says it is armed, and
 --- also when it said so and the answer is currently missing.
@@ -171,6 +209,7 @@ local function clearThemeCache()
   stateDef = nil
   for key in pairs(themeDefs) do themeDefs[key] = nil end
   for key in pairs(stateDefs) do stateDefs[key] = nil end
+  for key in pairs(stateOwners) do stateOwners[key] = nil end
   loadedTheme = nil
   loadedState = nil
 end
@@ -178,6 +217,10 @@ end
 local function ensureDashboardContext()
   if not dashboardContext then
     dashboardContext = requireModule("widgets/dashboard/context.lua")
+    -- This widget keeps the reference in `dashboardContext` for the rest of
+    -- the session, so the settings page must not release the module from
+    -- package.loaded (a second copy would split the preference state).
+    dashboardContext.widgetOwned = true
   end
   return dashboardContext
 end
@@ -280,17 +323,20 @@ local function loadStateDef(theme, state)
     return stateDef
   end
   local file = def[state] or (state .. ".lua")
+  local owner = themeKey(theme)
   if def.user then
     local loaded, err = loadUserChunk(def.dir, file)
     if not loaded then
       print("[dashboard] user theme " .. themeKey(theme) .. " " .. tostring(state) .. " not loaded, using Default: " .. tostring(err))
       loaded = loadStateDef(dashboardThemes.DEFAULT_KEY, state)
+      owner = dashboardThemes.DEFAULT_KEY
     end
     stateDef = loaded
   else
     stateDef = assert(loadfile(def.dir .. "/" .. file))()
   end
   stateDefs[key] = stateDef
+  stateOwners[key] = owner
   loadedState = state
   return stateDef
 end
@@ -323,7 +369,7 @@ local function loadModelDashboard(widget)
     return
   end
 
-  local prefs = modelPreferences.load(widget.mcuId)
+  local prefs = ensureModelPreferences().load(widget.mcuId)
   widget.modelDashboard = normalizeModelDashboard(prefs and prefs.dashboard)
   widget.smartfuelModelType = tonumber(prefs and prefs.battery and prefs.battery.smartfuel_model_type) or 0
 end
@@ -602,9 +648,30 @@ local OVERLAY_DIM = lcd.RGB(0, 0, 0, 0.6)
 -- every page and theme. Drawn only for a confirmed armed state (widget.isArmed == true),
 -- the same test as the write guards, and only while Settings > General > "Armed
 -- warning" is on (default on). It is an overlay: it does not move any theme layout.
+--
+-- The label hangs from the centre unless the theme says otherwise. A theme that keeps
+-- a value at the top centre (AERC: the battery percentage) sets `armed_badge = "left"`
+-- or `"right"` in its init.lua, or in one state file to override init.lua for that
+-- state. Any other value means the centre.
+--
+-- The setting describes the top of the theme's own boxes. Full screen, a theme with a
+-- header row draws that row at the top instead (engine.lua buildRects()), and the
+-- header's centre is the logo, so the label stays in the centre there.
 local ARMED_RED = lcd.RGB(214, 40, 40)
 local ARMED_WHITE = lcd.RGB(255, 255, 255)
 local ARMED_BAR = 4
+local ARMED_BADGE_ALIGNS = {left = true, right = true, center = true}
+
+-- Where the label hangs for the layout just painted. Whether a header row is drawn is
+-- decided once by the engine, from the prepared layout (engine.lua headerDrawn(), set
+-- by buildRects()), so the label and the header cannot disagree.
+local function armedBadgeAlign(def, sdef)
+  if dashboardEngine.headerDrawn() then return "center" end
+  local wanted = sdef and sdef.armed_badge
+  if wanted == nil then wanted = def and def.armed_badge end
+  if ARMED_BADGE_ALIGNS[wanted] then return wanted end
+  return "center"
+end
 
 local function drawArmedWarning(widget, w, h)
   if widget.isArmed ~= true then return end
@@ -615,9 +682,17 @@ local function drawArmedWarning(widget, w, h)
   local label = "@i18n(widgets.dashboard.info_armed)@"
   lcd.font(FONT_S)
   local tw, th = lcd.getTextSize(label)
-  -- Hangs from the centre of the bar.
+  -- Hangs from the bar where the painted theme asked for it (paintDashboardFrame()).
   local badgeW, badgeH = tw + 12, th + 6
-  local bx = math.floor((w - badgeW) / 2)
+  local align = widget.armedBadgeAlign
+  local bx
+  if align == "left" then
+    bx = 0
+  elseif align == "right" then
+    bx = w - badgeW
+  else
+    bx = math.floor((w - badgeW) / 2)
+  end
   lcd.color(ARMED_RED)
   lcd.drawFilledRectangle(bx, ARMED_BAR, badgeW, badgeH)
   lcd.color(ARMED_WHITE)
@@ -637,7 +712,9 @@ local function drawToolbar(widget, w, h)
 
   local x, y, barW, barH = toolbarBounds(widget, w, h)
   local colors = toolbarColors()
-  local slots = 6
+  -- One slot per item: the items share the full width, so the row is centred.
+  local items = toolbarItems(widget)
+  local slots = #items
   local itemW = barW / slots
   local lowRes = barW <= 640
   local slotPad = lowRes and 6 or 12
@@ -657,7 +734,7 @@ local function drawToolbar(widget, w, h)
   widget.toolbarRects = widget.toolbarRects or {}
   for key in pairs(widget.toolbarRects) do widget.toolbarRects[key] = nil end
 
-  for i, item in ipairs(TOOLBAR_ITEMS) do
+  for i, item in ipairs(items) do
     local ix = x + (i - 1) * itemW
     local bx = ix + slotPad
     local by = y + slotPad + groupPadTop
@@ -1166,7 +1243,7 @@ local function readBlackboxSummaryAfterErase(widget)
   -- A reply that arrives after its erase has ended, or after a newer erase has started,
   -- must not touch the newer erase.
   local generation = widget.eraseGeneration
-  bus.publish("msp.request", dataflashSummary.buildReadMessage(function(data)
+  bus.publish("msp.request", ensureDataflashSummary().buildReadMessage(function(data)
     if widget.eraseGeneration ~= generation then return end
     widget.eraseReadInFlight = false
     if data then
@@ -1211,7 +1288,7 @@ local function doEraseBlackbox(widget)
     end
   end
 
-  bus.publish("msp.request", dataflashErase.buildWriteMessage(function()
+  bus.publish("msp.request", ensureDataflashErase().buildWriteMessage(function()
     if widget.eraseGeneration ~= generation then return end
     widget.eraseReadPending = true
     widget.eraseNextReadAt = nil
@@ -1351,7 +1428,7 @@ local function writeBatteryProfile(widget, profileIndex, profileName)
     end
   end
 
-  local message = batteryProfileMsp.buildWriteMessage({batteryProfile = profileIndex}, function()
+  local message = ensureBatteryProfileMsp().buildWriteMessage({batteryProfile = profileIndex}, function()
     widget.batteryProfile = profileIndex
     widget.batteryDone = true
   end, function()
@@ -1453,6 +1530,12 @@ end
 -- tap or by rotary plus Enter. Exit or Return, a tap outside the panel, or a
 -- swipe up (as for the info panel) closes it without a change. Nothing else in
 -- the dashboard runs under it.
+--
+-- A key press arrives as KEY_*_FIRST on press and KEY_*_BREAK on release, and
+-- the picker acts on the BREAK. It must not call system.killEvents() on the
+-- FIRST: Ethos then drops the rest of that press, so the BREAK never comes and
+-- Enter, Exit and Return do nothing (#2852). Returning true is what keeps the
+-- keys from the dashboard and the home screen.
 local function batteryPickerEvent(widget, category, value, x, y)
   local picker = widget.batteryPicker
   if category == EVT_TOUCH then
@@ -1494,18 +1577,19 @@ local function batteryPickerEvent(widget, category, value, x, y)
     elseif value == KEY_EXIT_BREAK or value == KEY_RTN_BREAK then
       closeBatteryPicker(widget)
     end
-    system.killEvents(value)
     return true
   end
 
   return true
 end
 
-local function launchSystemTool(widget)
+-- target: a jump for the tool to open (see lib/tool_target.lua), or nil for its root.
+local function launchSystemTool(widget, target)
   if not canOpenSystemTool() then return end
   setToolbarVisible(widget, false)
   requestPaint(widget)
   invalidateWidget(widget)
+  toolTarget.set(target)
   system.openPage({system = systemToolHandle})
 end
 
@@ -1522,7 +1606,10 @@ local function activateToolbarItem(widget, item)
     chooseBatteryProfile(widget)
     return true
   elseif item.action == "launch_app" then
-    launchSystemTool(widget)
+    launchSystemTool(widget, nil)
+    return true
+  elseif item.action == "open_target" then
+    launchSystemTool(widget, item.target)
     return true
   elseif item.action == "info_panel" then
     setInfoPanelVisible(widget, true)
@@ -1668,6 +1755,7 @@ local function update(widget, snapshot)
   widget.mainPowerLost = snapshot.mainPowerLost == true
   widget.voltage = snapshot.voltage
   widget.batteryConfig = snapshot.batteryConfig
+  widget.telemetryCellCount = snapshot.telemetryCellCount
   widget.consumption = snapshot.consumption
   widget.current = snapshot.current
   widget.throttlePercent = snapshot.throttlePercent
@@ -1741,15 +1829,15 @@ local function dashboardState(widget)
   return flightStats.layoutPhase(widget.flightmodeState or "preflight")
 end
 
--- Runs on every paint() and every prepare. settingsStore.dashboardTheme()
--- rebuilds and re-normalises the whole settings table (withDefaults()) to read
--- one section -- ~2k Lua instructions a call, measured with
--- bin/perf/measure_dashboard_instructions.lua, against Ethos's 20000-per-call
--- limit. Its result only changes with the snapshot or the theme, and
--- settingsHandler replaces the snapshot table (never edits it) on every
--- settings change, so identity is a sufficient key. setPreferences() still
--- runs each call: the theme configure pages edit the live prefs through
--- savePreference(), and this keeps resetting them exactly as before.
+-- Runs on every paint() and every prepare. settingsStore.dashboardTheme() copies
+-- one theme section (about 50 Lua instructions a call; before #2893 it normalised
+-- the whole settings table, about 4500, against Ethos's 20000-per-call limit).
+-- The copy is still kept, so it is not made on every paint. Its result only
+-- changes with the snapshot or the theme, and settingsHandler replaces the
+-- snapshot table (never edits it) on every settings change, so identity is a
+-- sufficient key. setPreferences() still runs each call: the theme configure
+-- pages edit the live prefs through savePreference(), and this keeps resetting
+-- them exactly as before.
 local function setDashboardPreferences(widget, theme)
   ensureDashboardSettings(widget)
   local snapshot = widget.settingsSnapshot
@@ -1827,7 +1915,17 @@ end
 -- all of it, not only engine.paint().
 local function paintDashboardFrame(widget, theme, state, w, h)
   setDashboardPreferences(widget, theme)
-  return dashboardEngine.paint(widget, loadThemeDef(theme), loadStateDef(theme, state), state, w, h)
+  local def = loadThemeDef(theme)
+  local sdef = loadStateDef(theme, state)
+  local result = dashboardEngine.paint(widget, def, sdef, state, w, h)
+  -- The armed label is drawn after the theme. engine.paint() has just prepared this
+  -- layout, so headerDrawn() answers for the frame painted here. The side comes from the
+  -- theme that owns the state drawn: a user theme whose state fell back to Default
+  -- takes Default's side, not its own init.lua.
+  local owner = stateOwners[themeKey(theme) .. ":" .. tostring(state)]
+  local ownerDef = (owner == nil or owner == themeKey(theme)) and def or loadThemeDef(owner)
+  widget.armedBadgeAlign = armedBadgeAlign(ownerDef, sdef)
+  return result
 end
 
 local function paintDashboard(widget, w, h)
@@ -1849,6 +1947,8 @@ local function paintDashboard(widget, w, h)
       return false
     end
     print("[dashboard] paint failed: " .. tostring(result))
+    -- The failed paint set no side for the label: it must not keep the one of the frame before
+    if widget then widget.armedBadgeAlign = "center" end
     if widget then widget.dashboardPaintRetryPending = false end
     return true
   end
@@ -1883,16 +1983,18 @@ local function prewarmDashboardState(widget)
   widget.dashboardPrewarmed[key] = true
 end
 
--- Lightweight dashboard error overlays: "background task not running",
--- "connected to invalid/unsupported firmware", and the FC status alerts from
--- lib/system_alerts.lua (red for critical, amber for warnings). All
+-- Lightweight dashboard error overlays: "background task not running", and
+-- on radios without system.toast the alert from lib/status_alert.lua (main
+-- power lost, invalid/unsupported firmware, the FC status alerts; red for
+-- critical, amber for warnings). With system.toast (Ethos 26.2+) the
+-- background task shows that alert as a toast instead
+-- (tasks/status_toasts.lua). All
 -- share this same single-line strip across the footer (bottom edge) of
 -- the screen, drawn on top of whatever the theme/toolbar already painted
 -- there, not a modal dialog or a restructuring of the normal paint
 -- layout. Footer rather than header: keeps the top of the screen (craft
 -- name/link status, in most themes) clear. Each stays up for as long as
--- its own condition holds, not a timed toast -- the underlying problem
--- doesn't clear itself. Can visually stack with the toolbar (also
+-- its own condition holds -- the underlying problem doesn't clear itself. Can visually stack with the toolbar (also
 -- footer-anchored, see toolbarBounds()) if the pilot manually swipes it
 -- open while one of these is showing -- an intentionally unhandled rare
 -- overlap, not worth the complexity for how lightweight this is meant to
@@ -1913,47 +2015,6 @@ local function drawFooterBanner(w, h, text, bg, fg)
   lcd.drawFilledRectangle(0, bannerY, w, bannerH)
   lcd.color(fg or FOOTER_ALERT_TEXT)
   lcd.drawText(w * 0.5, bannerY + (bannerH - textH) * 0.5, text, CENTERED)
-end
-
--- Highest-priority FC status alert, with "(+N)" when others are active too.
--- The banner text is cached per (rule, count) so paint doesn't build a new
--- string every frame.
-local statusBannerRule, statusBannerCount, statusBannerText = nil, 0, nil
-
-local function drawStatusBanner(widget, w, h)
-  if widget.systemStatus == nil and widget.systemConfig == nil then return end
-  local alerts = ensureSystemAlerts()
-  local rule, count = alerts.topBanner(widget.systemStatus, widget.systemConfig)
-  if rule == nil then return end
-
-  if rule ~= statusBannerRule or count ~= statusBannerCount then
-    statusBannerRule, statusBannerCount = rule, count
-    statusBannerText = count > 1 and (rule.text .. " (+" .. (count - 1) .. ")") or rule.text
-  end
-
-  if rule.level == alerts.LEVEL.CRITICAL then
-    drawFooterBanner(w, h, statusBannerText, FOOTER_ALERT_BG, FOOTER_ALERT_TEXT)
-  else
-    drawFooterBanner(w, h, statusBannerText, FOOTER_WARNING_BG, FOOTER_WARNING_TEXT)
-  end
-end
-
--- See lib/msp_api_version.lua's classifyUnsupported() for the two states
--- this distinguishes ("invalid": a different firmware family entirely,
--- wrong product, not just an old version of this one; "unsupported":
--- right family, minor below this rebuild's own floor, needs a firmware
--- update).
-local function apiVersionWarningText(widget)
-  local reason, familyName = mspApiVersion.classifyUnsupported(widget.apiVersionMajor, widget.apiVersionMinor)
-  if not reason then return nil end
-  local version = tostring(widget.apiVersionMajor) .. "." .. tostring(widget.apiVersionMinor)
-  if reason == "invalid" then
-    if familyName then
-      return "@i18n(widgets.dashboard.startup_invalid_device)@: " .. familyName .. " (MSP " .. version .. ")"
-    end
-    return "@i18n(widgets.dashboard.startup_invalid_device)@ (MSP " .. version .. ")"
-  end
-  return "@i18n(widgets.dashboard.startup_unsupported_version)@ (MSP " .. version .. ")"
 end
 
 -- Mirrors app/tool.lua's own isBackgroundTaskRunning()/TASK_ALERT_GRACE
@@ -1992,22 +2053,36 @@ local function drawFooterAlert(widget, w, h)
     return
   end
 
-  -- Main power lost outranks the firmware warnings and the FC status alerts: the flight
-  -- pack is gone while the receiver still runs on backup power (#2358).
-  if widget.connected == true and widget.mainPowerLost == true then
-    drawFooterBanner(w, h, "@i18n(app.msg_main_power_lost_banner)@", FOOTER_ALERT_BG, FOOTER_ALERT_TEXT)
-    return
+  -- Main power lost, unsupported firmware and the FC status alerts, in that
+  -- order (lib/status_alert.lua). With system.toast (Ethos 26.2+) the
+  -- background task shows them as toasts on every screen
+  -- (tasks/status_toasts.lua), so the banner would only repeat them.
+  if widget.connected ~= true then return end
+  local alerts = ensureStatusAlert()
+  if alerts.toastAvailable() then return end
+  local alert = alerts.current(widget)
+  if alert == nil then return end
+  if alert.critical then
+    drawFooterBanner(w, h, alert.text, FOOTER_ALERT_BG, FOOTER_ALERT_TEXT)
+  else
+    drawFooterBanner(w, h, alert.text, FOOTER_WARNING_BG, FOOTER_WARNING_TEXT)
   end
+end
 
-  if widget.connected == true and widget.apiVersionSupported == false then
-    local text = apiVersionWarningText(widget)
-    if text then
-      drawFooterBanner(w, h, text)
-      return
-    end
-  end
+-- Focus frame: shows which widget receives the rotary and PAGE keys. paint()
+-- reads lcd.hasFocus(); event() invalidates on key input so the frame follows
+-- a focus change without waiting for an unrelated repaint.
+local FOCUS_FRAME = lcd.RGB(255, 170, 0, 1) -- yellow accent, as tune_advisor uses in dark mode
+local FOCUS_FRAME_T = 3
 
-  if widget.connected == true then drawStatusBanner(widget, w, h) end
+local function drawFocusFrame(w, h)
+  if not (lcd.hasFocus and lcd.hasFocus()) then return end
+  local t = FOCUS_FRAME_T
+  lcd.color(FOCUS_FRAME)
+  lcd.drawFilledRectangle(0, 0, w, t)
+  lcd.drawFilledRectangle(0, h - t, w, t)
+  lcd.drawFilledRectangle(0, 0, t, h)
+  lcd.drawFilledRectangle(w - t, 0, t, h)
 end
 
 local function paint(widget)
@@ -2020,6 +2095,7 @@ local function paint(widget)
   -- (bin/perf/measure_dashboard_instructions.lua). Boxes not yet woken paint
   -- their placeholder shell until wakeup() reaches them.
   if paintDashboard(widget, w, h) == false then
+    drawFocusFrame(w, h)
     requestPaint(widget)
     invalidateWidgetGlobal(widget)
     return
@@ -2043,6 +2119,7 @@ local function paint(widget)
     if not ok then
       if isInstructionBudgetError(err) then
         widget.dashboardPaintRetryPending = true
+        drawFocusFrame(w, h)
         requestPaint(widget)
         return
       end
@@ -2050,6 +2127,9 @@ local function paint(widget)
       setInfoPanelVisible(widget, false)
     end
   end
+  -- After the toolbar and the info panel, which both paint opaque areas that
+  -- would hide the frame edges, and before the armed bar and footer alert.
+  drawFocusFrame(w, h)
   -- Last, so the armed bar stays on top of the info panel and the toolbar dim.
   drawArmedWarning(widget, w, h)
   drawFooterAlert(widget, w, h)
@@ -2063,6 +2143,7 @@ local function consumeTouchEvents()
 end
 
 local function event(widget, category, value, x, y)
+  if category == EVT_KEY then invalidateWidget(widget) end
   if widget.gestureConsumeUntilTouchEnd and category == EVT_TOUCH then
     local now = clock()
     local staleConsume = widget.gestureConsumeStartedAt > 0 and (now - widget.gestureConsumeStartedAt) >= GESTURE_CONSUME_TIMEOUT
@@ -2095,7 +2176,7 @@ local function event(widget, category, value, x, y)
   end
 
   if widget.toolbarVisible and category == EVT_KEY and lcd.hasFocus() then
-    local count = #TOOLBAR_ITEMS
+    local count = #toolbarItems(widget)
     local idx = widget.selectedToolbarIndex or 1
     if value == ROTARY_LEFT then
       idx = idx - 1
@@ -2114,7 +2195,7 @@ local function event(widget, category, value, x, y)
       invalidateWidget(widget)
       return true
     elseif value == KEY_ENTER_BREAK then
-      local item = TOOLBAR_ITEMS[idx]
+      local item = toolbarItems(widget)[idx]
       widget.toolbarLastActive = clock()
       if activateToolbarItem(widget, item) then return true end
       requestPaint(widget)
@@ -2266,9 +2347,20 @@ local function wakeup(widget)
   end
 
   if not widget.settingsHandler then
+    -- Every settings.update publisher sends a table that settingsStore.commit() or clone()
+    -- has normalized already, so this only copies it. Normalizing again here ran a Save past
+    -- the instruction limit of its callback (issue #2892).
     widget.settingsHandler = function(snapshot)
-      widget.settingsSnapshot = settingsStore.clone(snapshot)
-      widget.dashboardSettings = settingsStore.dashboard(snapshot)
+      widget.settingsSnapshot = tableClone.nested(snapshot)
+      -- A snapshot without a dashboard section (a partial publisher) leaves nil, so
+      -- ensureDashboardSettings() re-derives the defaults. An empty table would be truthy and
+      -- hide them.
+      local dashboard = snapshot and snapshot.dashboard
+      if type(dashboard) == "table" and next(dashboard) ~= nil then
+        widget.dashboardSettings = tableClone.shallow(dashboard)
+      else
+        widget.dashboardSettings = nil
+      end
       loadModelDashboard(widget)
       requestThemeReload(widget, true)
     end

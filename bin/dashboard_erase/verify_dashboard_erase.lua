@@ -140,6 +140,9 @@ package.loaded["rfsuite.lib.require"] = function(name)
       dashboard = function() return {} end,
       debugLogsEnabled = function() return false end,
     }
+  -- The toolbar's target list and hand-off are plain data: load the real files.
+  elseif name == "lib/toolbar_targets.lua" or name == "lib/tool_target.lua" then
+    return dofile(ROOT .. "/src/rfsuite/" .. name)
   end
   return anyStub()
 end

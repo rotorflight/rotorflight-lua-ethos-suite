@@ -83,10 +83,13 @@ function SmartFuel:reset()
   self.configWarningPercent = nil
 end
 
--- Only permits the value to fall at maxDrop per call; rises are instant.
-local function slewDownLimit(current, target, maxDrop)
-  if target < current then
-    return math_max(target, current - maxDrop)
+-- Only permits the value to fall at ratePerSecond * dt per call; rises are instant.
+-- A rate of 0 (both drop rates accept it) sets no limit, as on the flight controller,
+-- whose slewDownLimit() limits only when rate > 0. The rate is tested, not rate * dt:
+-- a call with no time elapsed still holds the value.
+local function slewDownLimit(current, target, ratePerSecond, dt)
+  if target < current and ratePerSecond > 0 then
+    return math_max(target, current - ratePerSecond * dt)
   end
   return target
 end
@@ -216,7 +219,7 @@ function SmartFuel:update(inputs)
   if self.lastCellVoltage > 0 then
     cellVoltage = slewDownLimit(
       self.lastCellVoltage, cellVoltage,
-      (inputs.voltageFallPerSecond or DEFAULT_VOLTAGE_FALL_PER_SECOND) * dt
+      inputs.voltageFallPerSecond or DEFAULT_VOLTAGE_FALL_PER_SECOND, dt
     )
   end
   self.lastCellVoltage = cellVoltage
@@ -238,7 +241,7 @@ function SmartFuel:update(inputs)
   if inputs.isArmed == true or self.wasEverArmed then
     nextChargeLevel = slewDownLimit(
       self.chargeLevel, estimation,
-      (inputs.chargeDropPerSecond or DEFAULT_CHARGE_DROP_PER_SECOND) * dt
+      inputs.chargeDropPerSecond or DEFAULT_CHARGE_DROP_PER_SECOND, dt
     )
   else
     nextChargeLevel = estimation

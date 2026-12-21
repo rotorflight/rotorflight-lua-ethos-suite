@@ -1,0 +1,7 @@
+{
+  "id": "governor-threshold-labels",
+  "name": "Dashboard governor thresholds use the state names the governor box displays",
+  "step": "Check the governor threshold lists of the shipped themes",
+  "script": "bin/governor_threshold_labels/verify_governor_threshold_labels.lua",
+  "rationale": "Issue #2842: a governor box colours its text by comparing the displayed state with the theme's\nthresholds, string for string. The state is the untranslated GOVERNOR_LABELS text (\"THR OFF\",\n\"IDLE\"), the same in every language, while the shipped thresholds were @i18n(widgets.governor.*)@\nmarkers that the build translates (\"THR-OFF\", \"LEERLAUF\"). THR OFF never got its colour, and\noutside English few or no states did.\n\nThe harness reads GOVERNOR_LABELS from context.lua and every governor threshold list of the\nshipped themes, and refuses a value the box cannot display. It leaves the armflags boxes'\ntranslated markers alone, and runs the real resolveThresholdColor() on each state. Against\nunpatched master eighteen checks fail."
+}

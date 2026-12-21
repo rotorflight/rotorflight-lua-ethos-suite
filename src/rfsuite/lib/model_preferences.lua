@@ -3,6 +3,7 @@
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 local ini = requireModule("lib/ini.lua")
 local tableClone = requireModule("lib/table_clone.lua")
+local settingsStore = requireModule("lib/settings_store.lua")
 
 local ROOT_DIR = "SCRIPTS:/rfsuite.user"
 local MODELS_DIR = ROOT_DIR .. "/models"
@@ -36,6 +37,12 @@ local DEFAULTS = {
     -- cleared by a page that finds its ESC reports no limit (#2744).
     esc_current_limit_origin = "",
   },
+  -- The ESC temperature levels of this model, Warning and Critical, in Celsius (#2880). The alert
+  -- itself is switched on in Audio > Events; the levels are the aircraft's, as in the EdgeTX suite.
+  esc_temp = {
+    warn = 90,
+    critical = 110,
+  },
   -- What the flight controller calls itself (MSP_NAME), kept next to its preferences so
   -- the radio can name a model with no link up (lib/known_models.lua). Empty until a
   -- connection has delivered both the UID and the name.
@@ -45,6 +52,10 @@ local DEFAULTS = {
 }
 
 local CRAFT_NAME_MAX = 32
+
+-- The ESC temperature levels, in Celsius, as the EdgeTX suite bounds them (#2880).
+local ESC_TEMP_MIN = 60
+local ESC_TEMP_MAX = 300
 
 local model_preferences = {}
 
@@ -114,12 +125,19 @@ local function normalize(prefs)
   prefs.battery.smartfuel_model_type = clampNumber(prefs.battery.smartfuel_model_type, DEFAULTS.battery.smartfuel_model_type, 0, 2)
   prefs.battery.flighttime = clampNumber(prefs.battery.flighttime, DEFAULTS.battery.flighttime, 0, 3600)
   prefs.battery.alert_type = clampNumber(prefs.battery.alert_type, DEFAULTS.battery.alert_type, 0, 2)
-  prefs.battery.becalertvalue = clampDecimal(prefs.battery.becalertvalue, DEFAULTS.battery.becalertvalue, 3.0, 14.0)
-  prefs.battery.rxalertvalue = clampDecimal(prefs.battery.rxalertvalue, DEFAULTS.battery.rxalertvalue, 3.0, 14.0)
+  prefs.battery.becalertvalue = clampDecimal(prefs.battery.becalertvalue, DEFAULTS.battery.becalertvalue, 3.0, 15.0)
+  prefs.battery.rxalertvalue = clampDecimal(prefs.battery.rxalertvalue, DEFAULTS.battery.rxalertvalue, 3.0, 15.0)
   prefs.battery.esc_current_limit = clampNumber(prefs.battery.esc_current_limit, DEFAULTS.battery.esc_current_limit, 0, 1000)
   local origin = prefs.battery.esc_current_limit_origin
   if origin ~= "page" and origin ~= "preferences" then origin = "" end
   prefs.battery.esc_current_limit_origin = origin
+
+  prefs.esc_temp = prefs.esc_temp or {}
+  -- One decimal, so a level typed in Fahrenheit reads back as typed (195 °F is 90.6 °C, not 91).
+  prefs.esc_temp.warn = clampDecimal(prefs.esc_temp.warn, DEFAULTS.esc_temp.warn, ESC_TEMP_MIN, ESC_TEMP_MAX)
+  prefs.esc_temp.critical = clampDecimal(prefs.esc_temp.critical, DEFAULTS.esc_temp.critical, ESC_TEMP_MIN, ESC_TEMP_MAX)
+  -- A critical level below the warning one is pulled up to it: the pair is ordered, not refused.
+  if prefs.esc_temp.critical < prefs.esc_temp.warn then prefs.esc_temp.critical = prefs.esc_temp.warn end
   return prefs
 end
 
@@ -141,7 +159,20 @@ function model_preferences.load(mcuId)
     existing.craft.name = unquoteName(existing.craft.name)
   end
   local prefs = model_preferences.withDefaults(existing)
-  if not ini.ini_tables_equal(existing, DEFAULTS) then
+  local changed = not ini.ini_tables_equal(existing, DEFAULTS)
+  local legacy = nil
+  if existing.battery == nil or existing.battery.bec_alert == nil or existing.esc_temp == nil then
+    legacy = settingsStore.audioEvents(settingsStore.load())
+  end
+  if existing.battery == nil or existing.battery.bec_alert == nil then
+    model_preferences.migrateAlerts(prefs, legacy)
+    changed = true
+  end
+  if existing.esc_temp == nil then
+    model_preferences.migrateEscTemp(prefs, legacy)
+    changed = true
+  end
+  if changed then
     ini.save_ini_file(path, toDisk(prefs))
   end
   return prefs, path
@@ -216,13 +247,18 @@ function model_preferences.setSmartfuelModelType(prefs, value)
   return prefs
 end
 
+-- The BEC and RX voltage alerts of this model (Setup > Power > Alerts). Each has its own switch
+-- and threshold, so both can be on at once, as they were in Audio > Events before (issue #2880).
 function model_preferences.powerAlerts(prefs)
   prefs = model_preferences.withDefaults(prefs)
   return {
     flighttime = clampNumber(prefs.battery.flighttime, DEFAULTS.battery.flighttime, 0, 3600),
-    alert_type = clampNumber(prefs.battery.alert_type, DEFAULTS.battery.alert_type, 0, 2),
-    becalertvalue = clampDecimal(prefs.battery.becalertvalue, DEFAULTS.battery.becalertvalue, 3.0, 14.0),
-    rxalertvalue = clampDecimal(prefs.battery.rxalertvalue, DEFAULTS.battery.rxalertvalue, 3.0, 14.0),
+    becAlert = prefs.battery.bec_alert == true,
+    rxAlert = prefs.battery.rx_alert == true,
+    becalertvalue = clampDecimal(prefs.battery.becalertvalue, DEFAULTS.battery.becalertvalue, 3.0, 15.0),
+    rxalertvalue = clampDecimal(prefs.battery.rxalertvalue, DEFAULTS.battery.rxalertvalue, 3.0, 15.0),
+    escTempWarn = prefs.esc_temp.warn,
+    escTempCritical = prefs.esc_temp.critical,
   }
 end
 
@@ -230,9 +266,43 @@ function model_preferences.setPowerAlerts(prefs, alerts)
   prefs = model_preferences.withDefaults(prefs)
   alerts = alerts or {}
   prefs.battery.flighttime = clampNumber(alerts.flighttime, prefs.battery.flighttime, 0, 3600)
-  prefs.battery.alert_type = clampNumber(alerts.alert_type, prefs.battery.alert_type, 0, 2)
-  prefs.battery.becalertvalue = clampDecimal(alerts.becalertvalue, prefs.battery.becalertvalue, 3.0, 14.0)
-  prefs.battery.rxalertvalue = clampDecimal(alerts.rxalertvalue, prefs.battery.rxalertvalue, 3.0, 14.0)
+  prefs.battery.bec_alert = alerts.becAlert == true
+  prefs.battery.rx_alert = alerts.rxAlert == true
+  prefs.battery.becalertvalue = clampDecimal(alerts.becalertvalue, prefs.battery.becalertvalue, 3.0, 15.0)
+  prefs.battery.rxalertvalue = clampDecimal(alerts.rxalertvalue, prefs.battery.rxalertvalue, 3.0, 15.0)
+  prefs.esc_temp.warn = clampDecimal(alerts.escTempWarn, prefs.esc_temp.warn, ESC_TEMP_MIN, ESC_TEMP_MAX)
+  prefs.esc_temp.critical = clampDecimal(alerts.escTempCritical, prefs.esc_temp.critical, ESC_TEMP_MIN, ESC_TEMP_MAX)
+  return prefs
+end
+
+-- Moves the BEC and RX alert settings into this model, once. A model file without a bec_alert
+-- key has never been through here. Until now the alerts were read from the radio-wide Audio >
+-- Events store (legacy below); the Setup > Power > Alerts values (alert_type, becalertvalue,
+-- rxalertvalue) were saved and never read. So the pilot's choices in both places carry over: an
+-- alert that was on in Audio > Events, or chosen on the Setup page, is on for this model, and the
+-- threshold it was set to is kept. Repeat and vibration stay in Audio > Events.
+function model_preferences.migrateAlerts(prefs, legacy)
+  local battery = prefs.battery
+  legacy = legacy or {}
+  battery.bec_alert = legacy.bec_voltage == true or battery.alert_type == 1
+  battery.rx_alert = legacy.rx_voltage == true or battery.alert_type == 2
+  if legacy.bec_voltage == true then
+    battery.becalertvalue = clampDecimal(legacy.becalertvalue, battery.becalertvalue, 3.0, 15.0)
+  end
+  if legacy.rx_voltage == true then
+    battery.rxalertvalue = clampDecimal(legacy.rxalertvalue, battery.rxalertvalue, 3.0, 15.0)
+  end
+  return prefs
+end
+
+-- Moves the ESC temperature alert into this model, once. Until now the warning level was one
+-- radio-wide value (Audio > Events, escalertvalue) that every model shared, so each model takes
+-- it as its own warning level and nothing changes for the pilot. The critical level is new: the
+-- EdgeTX default, pulled up to the warning level where that is higher.
+function model_preferences.migrateEscTemp(prefs, legacy)
+  legacy = legacy or {}
+  prefs.esc_temp.warn = clampDecimal(legacy.escalertvalue, DEFAULTS.esc_temp.warn, ESC_TEMP_MIN, ESC_TEMP_MAX)
+  prefs.esc_temp.critical = math.max(DEFAULTS.esc_temp.critical, prefs.esc_temp.warn)
   return prefs
 end
 

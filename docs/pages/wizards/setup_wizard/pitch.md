@@ -12,8 +12,8 @@ pitch limits, and sets the collective pitch at full stick for each rate profile.
 ## Where to find it
 
 *Configuration* → *Wizards* → *Model setup*, step 17 *Blade pitch*. The pages: a safety card, the
-collective and the cyclic (each measured, then fine adjusted), the three limits, and one page for the
-collective at full stick of each rate profile.
+blades along the boom, the collective and the cyclic (each measured, then fine adjusted), the three
+limits, and one page for the collective at full stick of each rate profile.
 
 Only inside the wizard. Greyed out until the flight controller answers. Read-only while the
 model is armed. The step needs a swashplate type to be set first.
@@ -22,16 +22,20 @@ model is armed. The step needs a swashplate type to be set first.
 
 1. **Safety card.** The motor is unplugged, because the blades are measured in this step. Start is
    greyed out until *Motor unplugged* is answered with yes.
-2. **Collective and cyclic.** Each in two pages: *measure* (the collective held at 9 degrees, or the
+2. **Blades along the boom.** A top view of the helicopter. Turn the rotor head by hand until both main
+   blades lie along the tail boom, then answer *Along the boom* with yes. Next is greyed out until then:
+   the collective and the cyclic are both measured with the blades in this position (the cyclic over
+   roll, so the head does not have to be turned again), and nothing is held before you confirm it (#2801).
+3. **Collective and cyclic.** Each in two pages: *measure* (the collective held at 9 degrees, or the
    blades along the boom, with roll held at 9 degrees; #2709), then *fine* (the rate in 0.1 %). On the *measure*
    page, *Hold angle* sets the angle the axis is held at (9 degrees by default, up to the stored limit; #2708).
    *Check at 0 degrees* holds the blades at zero pitch, so you can see the zero at the gauge before you
    calibrate. Away from 9 degrees the page only shows *Hold angle*, the check button and *Back to 9 degrees*;
    Measured, the rate and Calibrate are offered at 9 degrees only, because the calibration counts from 9
    degrees (#2706).
-3. **Limits.** Cyclic, collective and total. These are the hard limits of the mixer, the same for
+4. **Limits.** Cyclic, collective and total. These are the hard limits of the mixer, the same for
    every rate profile.
-4. **Collective at full stick.** One page with a row per rate profile the profile switch picks (or the
+5. **Collective at full stick.** One page with a row per rate profile the profile switch picks (or the
    active one). Each profile has its own value.
 
 ## Settings

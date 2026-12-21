@@ -1714,6 +1714,66 @@
           "needs_translation": false,
           "max_length": 9
         },
+        "dashboard_toolbar": {
+          "english": "Toolbar",
+          "translation": "Toolbar",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_position": {
+          "english": "Position",
+          "translation": "Position",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_reset": {
+          "english": "Reset",
+          "translation": "Reset",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_erase": {
+          "english": "Erase",
+          "translation": "Erase",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_battery": {
+          "english": "Battery",
+          "translation": "Battery",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_info": {
+          "english": "Info",
+          "translation": "Info",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_setup": {
+          "english": "Setup",
+          "translation": "Setup",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_choice_battery_profile": {
+          "english": "Battery profile",
+          "translation": "Battery profile",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_choice_battery_page": {
+          "english": "Battery settings",
+          "translation": "Battery settings",
+          "needs_translation": false,
+          "max_length": 20
+        },
+        "toolbar_choice_main_menu": {
+          "english": "Main menu",
+          "translation": "Main menu",
+          "needs_translation": false,
+          "max_length": 20
+        },
         "dashboard_theme": {
           "english": "Themes",
           "translation": "Themes",
@@ -1876,6 +1936,12 @@
           "needs_translation": false,
           "max_length": 8
         },
+        "dashboard_theme_not_installed_fmt": {
+          "english": "%s (not installed)",
+          "translation": "%s (not installed)",
+          "needs_translation": false,
+          "max_length": 24
+        },
         "dashboard_theme_use_same": {
           "english": "Use same theme",
           "translation": "Use same theme",
@@ -2032,12 +2098,6 @@
           "needs_translation": false,
           "max_length": 8
         },
-        "esc_threshold": {
-          "english": "ESC threshold",
-          "translation": "ESC threshold",
-          "needs_translation": false,
-          "max_length": 13
-        },
         "bec_rx_voltage": {
           "english": "BEC/RX voltage",
           "translation": "BEC/RX voltage",
@@ -2097,6 +2157,12 @@
           "translation": "Telemetry lost",
           "needs_translation": false,
           "max_length": 14
+        },
+        "tune_saved": {
+          "english": "Tune data saved",
+          "translation": "Tune data saved",
+          "needs_translation": false,
+          "max_length": 15
         },
         "alert_repeat_interval": {
           "english": "Repeat interval",
@@ -2199,6 +2265,30 @@
           "translation": "Model callout",
           "needs_translation": false,
           "max_length": 13
+        },
+        "on_connect": {
+          "english": "On Connect",
+          "translation": "On Connect",
+          "needs_translation": false,
+          "max_length": 10
+        },
+        "pack_not_full": {
+          "english": "Pack not full",
+          "translation": "Pack not full",
+          "needs_translation": false,
+          "max_length": 13
+        },
+        "pack_not_full_margin": {
+          "english": "Margin (mV/cell)",
+          "translation": "Margin (mV/cell)",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "initial_fuel": {
+          "english": "SmartFuel start",
+          "translation": "SmartFuel start",
+          "needs_translation": false,
+          "max_length": 15
         },
         "timer_alerting": {
           "english": "Timer audio",
@@ -2516,7 +2606,7 @@
           "english": "Connect to check",
           "translation": "Connect to check",
           "needs_translation": false,
-          "max_length": 20
+          "max_length": 16
         },
         "activelook_esc_missing": {
           "english": "Telemetry missing",
@@ -2528,13 +2618,13 @@
           "english": "No status support",
           "translation": "No status support",
           "needs_translation": false,
-          "max_length": 21
+          "max_length": 17
         },
         "activelook_esc_generic": {
           "english": "Generic faults only",
           "translation": "Generic faults only",
           "needs_translation": false,
-          "max_length": 21
+          "max_length": 19
         },
         "activelook_esc_available": {
           "english": "Status available",
@@ -2546,19 +2636,19 @@
           "english": "Set up telemetry",
           "translation": "Set up telemetry",
           "needs_translation": false,
-          "max_length": 21
+          "max_length": 16
         },
         "activelook_esc_messages": {
           "english": "Show messages",
           "translation": "Show messages",
           "needs_translation": false,
-          "max_length": 18
+          "max_length": 13
         },
         "activelook_esc_messages_all": {
           "english": "Errors and warnings",
           "translation": "Errors and warnings",
           "needs_translation": false,
-          "max_length": 20
+          "max_length": 19
         },
         "activelook_esc_messages_errors": {
           "english": "Errors only",
@@ -2576,7 +2666,175 @@
           "english": "Requires ESC1 Status and ESC1 Model ID telemetry. Use Set up telemetry to select both sensors, then save on the Telemetry page. ESC telemetry must already be configured on the flight controller.",
           "translation": "Requires ESC1 Status and ESC1 Model ID telemetry. Use Set up telemetry to select both sensors, then save on the Telemetry page. ESC telemetry must already be configured on the flight controller.",
           "needs_translation": false,
-          "max_length": 195
+          "max_length": 194
+        },
+        "voltage_reset": {
+          "english": "Reset margin",
+          "translation": "Reset margin",
+          "needs_translation": false,
+          "max_length": 12,
+          "reverse_text": false
+        },
+        "mcu_temperature": {
+          "english": "MCU temp",
+          "translation": "MCU temp",
+          "needs_translation": false,
+          "max_length": 8,
+          "reverse_text": false
+        },
+        "mcu_threshold": {
+          "english": "MCU warning",
+          "translation": "MCU warning",
+          "needs_translation": false,
+          "max_length": 11,
+          "reverse_text": false
+        },
+        "mcu_critical": {
+          "english": "MCU critical",
+          "translation": "MCU critical",
+          "needs_translation": false,
+          "max_length": 12,
+          "reverse_text": false
+        },
+        "esc_load": {
+          "english": "ESC load",
+          "translation": "ESC load",
+          "needs_translation": false,
+          "max_length": 8,
+          "reverse_text": false
+        },
+        "esc_load_warn": {
+          "english": "Load warning",
+          "translation": "Load warning",
+          "needs_translation": false,
+          "max_length": 12,
+          "reverse_text": false
+        },
+        "esc_load_critical": {
+          "english": "Load critical",
+          "translation": "Load critical",
+          "needs_translation": false,
+          "max_length": 13,
+          "reverse_text": false
+        },
+        "esc_load_hold": {
+          "english": "Load hold",
+          "translation": "Load hold",
+          "needs_translation": false,
+          "max_length": 9,
+          "reverse_text": false
+        },
+        "fuel_finer_below": {
+          "english": "Finer below",
+          "translation": "Finer below",
+          "needs_translation": false,
+          "max_length": 11,
+          "reverse_text": false
+        },
+        "fuel_finer_step": {
+          "english": "Finer step",
+          "translation": "Finer step",
+          "needs_translation": false,
+          "max_length": 10,
+          "reverse_text": false
+        },
+        "fuel_finer_off": {
+          "english": "Off",
+          "translation": "Off",
+          "needs_translation": false,
+          "max_length": 3,
+          "reverse_text": false
+        },
+        "governor_state_off": {
+          "english": "Off",
+          "translation": "Off",
+          "needs_translation": false,
+          "max_length": 3,
+          "reverse_text": false
+        },
+        "governor_state_idle": {
+          "english": "Idle",
+          "translation": "Idle",
+          "needs_translation": false,
+          "max_length": 4,
+          "reverse_text": false
+        },
+        "governor_state_spoolup": {
+          "english": "Spool-up",
+          "translation": "Spool-up",
+          "needs_translation": false,
+          "max_length": 8,
+          "reverse_text": false
+        },
+        "governor_state_recovery": {
+          "english": "Recovery",
+          "translation": "Recovery",
+          "needs_translation": false,
+          "max_length": 8,
+          "reverse_text": false
+        },
+        "governor_state_active": {
+          "english": "Active",
+          "translation": "Active",
+          "needs_translation": false,
+          "max_length": 6,
+          "reverse_text": false
+        },
+        "governor_state_thr_off": {
+          "english": "Throttle off",
+          "translation": "Throttle off",
+          "needs_translation": false,
+          "max_length": 12,
+          "reverse_text": false
+        },
+        "governor_state_lost_hs": {
+          "english": "Lost headspeed",
+          "translation": "Lost headspeed",
+          "needs_translation": false,
+          "max_length": 14,
+          "reverse_text": false
+        },
+        "governor_state_autorot": {
+          "english": "Autorotation",
+          "translation": "Autorotation",
+          "needs_translation": false,
+          "max_length": 12,
+          "reverse_text": false
+        },
+        "governor_state_bailout": {
+          "english": "Bailout",
+          "translation": "Bailout",
+          "needs_translation": false,
+          "max_length": 7,
+          "reverse_text": false
+        },
+        "governor_state_bypass": {
+          "english": "Bypass",
+          "translation": "Bypass",
+          "needs_translation": false,
+          "max_length": 6,
+          "reverse_text": false
+        },
+        "rescue_alerts": {
+          "english": "Rescue",
+          "translation": "Rescue",
+          "needs_translation": false,
+          "max_length": 6,
+          "reverse_text": false
+        },
+        "rescue_active": {
+          "english": "Rescue on",
+          "translation": "Rescue on",
+          "needs_translation": false,
+          "max_length": 9,
+          "reverse_text": false
+        },
+        "rescue_off": {
+          "english": "Rescue off",
+          "translation": "Rescue off",
+          "needs_translation": false,
+          "max_length": 10,
+          "reverse_text": false
         }
       },
       "telemetry": {
@@ -4397,6 +4655,20 @@
           "max_length": 12,
           "needs_translation": false,
           "translation": "Edit Battery"
+        },
+        "esc_temp_warning": {
+          "english": "ESC temp. warning",
+          "translation": "ESC temp. warning",
+          "needs_translation": true,
+          "reverse_text": false,
+          "max_length": 17
+        },
+        "esc_temp_critical": {
+          "english": "ESC temp. critical",
+          "translation": "ESC temp. critical",
+          "needs_translation": true,
+          "reverse_text": false,
+          "max_length": 18
         }
       },
       "esc_motors": {
@@ -5170,6 +5442,12 @@
           "needs_translation": false,
           "max_length": 10
         },
+        "action_set_option": {
+          "english": "Set module option",
+          "translation": "Set module option",
+          "needs_translation": false,
+          "max_length": 23
+        },
         "confirm_prompt": {
           "english": "Apply packet rate and model match changes to the RF module / Flight Controller?",
           "translation": "Apply packet rate and model match changes to the RF module / Flight Controller?",
@@ -5205,6 +5483,24 @@
           "translation": "ELRS Telemetry",
           "needs_translation": false,
           "max_length": 14
+        },
+        "rate_hz": {
+          "english": "%d Hz",
+          "translation": "%d Hz",
+          "needs_translation": false,
+          "max_length": 8
+        },
+        "ratio_effective": {
+          "english": "(effective 1:%d)",
+          "translation": "(effective 1:%d)",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "ratio_n": {
+          "english": "1:%d",
+          "translation": "1:%d",
+          "needs_translation": false,
+          "max_length": 6
         },
         "rotorflight": {
           "english": "Rotorflight",
@@ -7688,19 +7984,19 @@
           "english": "Polar cyclic: roll follows the Cyclic rates",
           "translation": "Polar cyclic: roll follows the Cyclic rates",
           "needs_translation": false,
-          "max_length": 46
+          "max_length": 43
         },
         "why_relief_off": {
           "english": "I-term relax does not act on this axis",
           "translation": "I-term relax does not act on this axis",
           "needs_translation": false,
-          "max_length": 46
+          "max_length": 38
         },
         "why_ring_fmt": {
           "english": "Cyclic ring at %d%% caps the rate asked.",
           "translation": "Cyclic ring at %d%% caps the rate asked.",
           "needs_translation": false,
-          "max_length": 46
+          "max_length": 40
         },
         "why_relax": {
           "english": "After a stop, the I-term pushes the heli back.",
@@ -7871,10 +8167,10 @@
           "max_length": 95
         },
         "err_save": {
-          "english": "Saving failed. The changes are active until the flight controller restarts, then undone.",
-          "translation": "Saving failed. The changes are active until the flight controller restarts, then undone.",
+          "english": "Saving was not confirmed. The changes are active and may already be stored: restart the flight controller, then check PIDs, Rates and PID Controller.",
+          "translation": "Saving was not confirmed. The changes are active and may already be stored: restart the flight controller, then check PIDs, Rates and PID Controller.",
           "needs_translation": false,
-          "max_length": 88
+          "max_length": 149
         },
         "err_verify": {
           "english": "Saved, but reading back did not confirm it. Check the settings on PIDs, Rates and PID Controller.",
@@ -7899,6 +8195,24 @@
           "translation": "Last flight not saved. Retry at the next disarm.",
           "needs_translation": false,
           "max_length": 48
+        },
+        "other_profile_fmt": {
+          "english": "Flown on PID %d, rates %d. Switch to them to save.",
+          "translation": "Flown on PID %d, rates %d. Switch to them to save.",
+          "needs_translation": false,
+          "max_length": 50
+        },
+        "other_pid_fmt": {
+          "english": "Flown on PID %d. Switch to it to save.",
+          "translation": "Flown on PID %d. Switch to it to save.",
+          "needs_translation": false,
+          "max_length": 38
+        },
+        "other_rate_fmt": {
+          "english": "Flown on rates %d. Switch to them to save.",
+          "translation": "Flown on rates %d. Switch to them to save.",
+          "needs_translation": false,
+          "max_length": 42
         }
       },
       "setup_wizard": {
@@ -9766,7 +10080,7 @@
           "english": "Stage not changed: the tail ratio cannot be kept with whole teeth that fit.",
           "translation": "Stage not changed: the tail ratio cannot be kept with whole teeth that fit.",
           "needs_translation": false,
-          "max_length": 80,
+          "max_length": 75,
           "reverse_text": false
         },
         "mot_ratio_direct": {
@@ -10063,7 +10377,7 @@
           "english": "Telemetry only",
           "translation": "Telemetry only",
           "needs_translation": false,
-          "max_length": 18,
+          "max_length": 14,
           "reverse_text": false
         },
         "wir_found": {
@@ -10157,18 +10471,67 @@
           "max_length": 45,
           "reverse_text": false
         },
-        "pwr_bat_body": {
-          "english": "Cell count: 0 detects it automatically. The active battery is shown only.",
-          "translation": "Cell count: 0 detects it automatically. The active battery is shown only.",
+        "pwr_src_title": {
+          "english": "Voltage and current",
+          "translation": "Voltage and current",
           "needs_translation": false,
-          "max_length": 73,
+          "max_length": 19,
           "reverse_text": false
         },
-        "pwr_cap_body": {
-          "english": "Capacity in mAh. Editing a battery does not activate it.",
-          "translation": "Capacity in mAh. Editing a battery does not activate it.",
+        "pwr_bat_title": {
+          "english": "Batteries",
+          "translation": "Batteries",
           "needs_translation": false,
-          "max_length": 56,
+          "max_length": 9,
+          "reverse_text": false
+        },
+        "pwr_packs": {
+          "english": "Different packs",
+          "translation": "Different packs",
+          "needs_translation": false,
+          "max_length": 15,
+          "reverse_text": false
+        },
+        "pwr_table_body": {
+          "english": "Cells (Auto: the FC detects them) and capacity (mAh) per pack.",
+          "translation": "Cells (Auto: the FC detects them) and capacity (mAh) per pack.",
+          "needs_translation": false,
+          "max_length": 62,
+          "reverse_text": false
+        },
+        "pwr_cells_auto": {
+          "english": "Auto",
+          "translation": "Auto",
+          "needs_translation": false,
+          "max_length": 4,
+          "reverse_text": false
+        },
+        "pwr_sf_mode_off": {
+          "english": "The radio estimates the remaining capacity itself.",
+          "translation": "The radio estimates the remaining capacity itself.",
+          "needs_translation": false,
+          "max_length": 50,
+          "reverse_text": false
+        },
+        "pwr_sf_mode_voltage": {
+          "english": "The FC estimates the remaining capacity from the pack voltage.",
+          "translation": "The FC estimates the remaining capacity from the pack voltage.",
+          "needs_translation": false,
+          "max_length": 62,
+          "reverse_text": false
+        },
+        "pwr_sf_mode_current": {
+          "english": "The FC counts the used mAh against the pack capacity.",
+          "translation": "The FC counts the used mAh against the pack capacity.",
+          "needs_translation": false,
+          "max_length": 53,
+          "reverse_text": false
+        },
+        "pwr_sf_mode_combined": {
+          "english": "The FC uses the lower of the voltage and the current estimate.",
+          "translation": "The FC uses the lower of the voltage and the current estimate.",
+          "needs_translation": false,
+          "max_length": 62,
           "reverse_text": false
         },
         "pwr_sf_body": {
@@ -10253,6 +10616,48 @@
           "translation": "Fit the servo arms as close to 90° to the pushrods as the splines allow. Press Move up: the arm should move up, towards the swashplate. Adjust the center until the arm is exactly square.",
           "needs_translation": false,
           "max_length": 186,
+          "reverse_text": false
+        },
+        "srv_out_title": {
+          "english": "Servo outputs",
+          "translation": "Servo outputs",
+          "needs_translation": false,
+          "max_length": 13,
+          "reverse_text": false
+        },
+        "srv_out_text": {
+          "english": "Bus servo output (FBUS or SBUS) is on. Bus: the servos on the bus channels. PWM: the servos on the servo ports. Bus needs those channels on source Mixer, the default for channels 1 to 8; the wizard does not check it.",
+          "translation": "Bus servo output (FBUS or SBUS) is on. Bus: the servos on the bus channels. PWM: the servos on the servo ports. Bus needs those channels on source Mixer, the default for channels 1 to 8; the wizard does not check it.",
+          "needs_translation": false,
+          "max_length": 216,
+          "reverse_text": false
+        },
+        "srv_out_row": {
+          "english": "Servos on",
+          "translation": "Servos on",
+          "needs_translation": false,
+          "max_length": 9,
+          "reverse_text": false
+        },
+        "srv_out_bus": {
+          "english": "Bus",
+          "translation": "Bus",
+          "needs_translation": false,
+          "max_length": 3,
+          "reverse_text": false
+        },
+        "srv_out_pwm": {
+          "english": "PWM",
+          "translation": "PWM",
+          "needs_translation": false,
+          "max_length": 3,
+          "reverse_text": false
+        },
+        "srv_out_missing": {
+          "english": "Fewer PWM outputs than servos: choose Bus to go on.",
+          "translation": "Fewer PWM outputs than servos: choose Bus to go on.",
+          "needs_translation": false,
+          "max_length": 51,
           "reverse_text": false
         },
         "srv_back_centre": {
@@ -10343,7 +10748,7 @@
           "english": "Roll and collective: 1 links to level, 2 trim, 3 blade links to zero pitch.",
           "translation": "Roll and collective: 1 links to level, 2 trim, 3 blade links to zero pitch.",
           "needs_translation": false,
-          "max_length": 84,
+          "max_length": 75,
           "reverse_text": false
         },
         "lvl_side_text": {
@@ -10603,7 +11008,7 @@
           "english": "Links until the swash is level, then trim it, then the blade links to zero pitch.",
           "translation": "Links until the swash is level, then trim it, then the blade links to zero pitch.",
           "needs_translation": false,
-          "max_length": 92
+          "max_length": 81
         },
         "lvl_reset": {
           "english": "Reset",
@@ -10623,6 +11028,30 @@
           "needs_translation": false,
           "max_length": 107
         },
+        "pit_boom_title": {
+          "english": "Blades along the boom",
+          "translation": "Blades along the boom",
+          "needs_translation": false,
+          "max_length": 23
+        },
+        "pit_boom_text": {
+          "english": "Turn the rotor head by hand until both main blades lie along the tail boom, as the picture shows.",
+          "translation": "Turn the rotor head by hand until both main blades lie along the tail boom, as the picture shows.",
+          "needs_translation": false,
+          "max_length": 103
+        },
+        "pit_boom_check": {
+          "english": "Along the boom",
+          "translation": "Along the boom",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "pit_boom_next": {
+          "english": "Collective and cyclic are then measured with the blades in this position.",
+          "translation": "Collective and cyclic are then measured with the blades in this position.",
+          "needs_translation": false,
+          "max_length": 73
+        },
         "pit_coll_title": {
           "english": "Collective",
           "translation": "Collective",
@@ -10633,7 +11062,7 @@
           "english": "Align the blades with the boom. The collective is held at 9 degrees. Measure the blade pitch, enter it, then Calibrate.",
           "translation": "Align the blades with the boom. The collective is held at 9 degrees. Measure the blade pitch, enter it, then Calibrate.",
           "needs_translation": false,
-          "max_length": 130
+          "max_length": 119
         },
         "pit_cyc_title": {
           "english": "Cyclic",
@@ -10645,7 +11074,7 @@
           "english": "Blades along the boom, as for the collective. Roll is held at 9 degrees. Measure, enter it, then Calibrate.",
           "translation": "Blades along the boom, as for the collective. Roll is held at 9 degrees. Measure, enter it, then Calibrate.",
           "needs_translation": false,
-          "max_length": 120
+          "max_length": 107
         },
         "pit_fine_text": {
           "english": "Fine adjust the rate until the gauge reads 9 degrees.",
@@ -10675,19 +11104,19 @@
           "english": "Check at 0 degrees",
           "translation": "Check at 0 degrees",
           "needs_translation": false,
-          "max_length": 24
+          "max_length": 18
         },
         "pit_back_nine": {
           "english": "Back to 9 degrees",
           "translation": "Back to 9 degrees",
           "needs_translation": false,
-          "max_length": 24
+          "max_length": 17
         },
         "pit_hold_angle": {
           "english": "Hold angle",
           "translation": "Hold angle",
           "needs_translation": false,
-          "max_length": 20
+          "max_length": 10
         },
         "pit_calibrated": {
           "english": "Calibrated. Measure again to check.",
@@ -11174,6 +11603,198 @@
           "translation": "The FC reads %s differently: check the radio's channel outputs.",
           "needs_translation": false,
           "max_length": 63
+        },
+        "rcv_centre_title": {
+          "english": "Stick center",
+          "translation": "Stick center",
+          "needs_translation": false,
+          "max_length": 12
+        },
+        "rcv_centre_text": {
+          "english": "Center the roll, pitch and yaw trims and remove any subtrim. Center the sticks, let go, then press Detect.",
+          "translation": "Center the roll, pitch and yaw trims and remove any subtrim. Center the sticks, let go, then press Detect.",
+          "needs_translation": false,
+          "max_length": 106
+        },
+        "rcv_centre_fmt": {
+          "english": "Center: %dus.",
+          "translation": "Center: %dus.",
+          "needs_translation": false,
+          "max_length": 13
+        },
+        "rcv_centre_detect": {
+          "english": "Detect",
+          "translation": "Detect",
+          "needs_translation": false,
+          "max_length": 6
+        },
+        "rcv_centre_sampling": {
+          "english": "Hold still...",
+          "translation": "Hold still...",
+          "needs_translation": false,
+          "max_length": 13
+        },
+        "rcv_centre_hint_fmt": {
+          "english": "Centered sticks read %dus, center is set to %dus.",
+          "translation": "Centered sticks read %dus, center is set to %dus.",
+          "needs_translation": false,
+          "max_length": 49
+        },
+        "rcv_centre_set_fmt": {
+          "english": "Center set to %dus.",
+          "translation": "Center set to %dus.",
+          "needs_translation": false,
+          "max_length": 19
+        },
+        "rcv_centre_same_fmt": {
+          "english": "Center is right: %dus.",
+          "translation": "Center is right: %dus.",
+          "needs_translation": false,
+          "max_length": 22
+        },
+        "rcv_centre_nosignal": {
+          "english": "No receiver signal.",
+          "translation": "No receiver signal.",
+          "needs_translation": false,
+          "max_length": 19
+        },
+        "rcv_centre_moving": {
+          "english": "A stick moved. Let go and try again.",
+          "translation": "A stick moved. Let go and try again.",
+          "needs_translation": false,
+          "max_length": 36
+        },
+        "rcv_centre_trim_fmt": {
+          "english": "%s does not match. Center its trim and subtrim.",
+          "translation": "%s does not match. Center its trim and subtrim.",
+          "needs_translation": false,
+          "max_length": 47
+        },
+        "rcv_centre_range_fmt": {
+          "english": "Sticks read %dus, outside %d-%dus.",
+          "translation": "Sticks read %dus, outside %d-%dus.",
+          "needs_translation": false,
+          "max_length": 34
+        },
+        "rcv_elrs_title": {
+          "english": "ELRS link",
+          "translation": "ELRS link",
+          "needs_translation": false,
+          "max_length": 17
+        },
+        "rcv_elrs_text": {
+          "english": "The FC's link rate and telemetry ratio must match the ELRS module, or telemetry lags.",
+          "translation": "The FC's link rate and telemetry ratio must match the ELRS module, or telemetry lags.",
+          "needs_translation": false,
+          "max_length": 112
+        },
+        "rcv_elrs_fc": {
+          "english": "FC",
+          "translation": "FC",
+          "needs_translation": false,
+          "max_length": 2
+        },
+        "rcv_elrs_module": {
+          "english": "Module",
+          "translation": "Module",
+          "needs_translation": false,
+          "max_length": 6
+        },
+        "rcv_elrs_rate": {
+          "english": "Rate",
+          "translation": "Rate",
+          "needs_translation": false,
+          "max_length": 9
+        },
+        "rcv_elrs_ratio": {
+          "english": "Ratio",
+          "translation": "Ratio",
+          "needs_translation": false,
+          "max_length": 10
+        },
+        "rcv_elrs_match": {
+          "english": "Match",
+          "translation": "Match",
+          "needs_translation": false,
+          "max_length": 10
+        },
+        "rcv_elrs_differ": {
+          "english": "Differ",
+          "translation": "Differ",
+          "needs_translation": false,
+          "max_length": 12
+        },
+        "rcv_elrs_use_fc": {
+          "english": "Module takes FC values",
+          "translation": "Module takes FC values",
+          "needs_translation": false,
+          "max_length": 22
+        },
+        "rcv_elrs_use_module": {
+          "english": "FC takes module values",
+          "translation": "FC takes module values",
+          "needs_translation": false,
+          "max_length": 22
+        },
+        "rcv_elrs_other": {
+          "english": "Other values",
+          "translation": "Other values",
+          "needs_translation": false,
+          "max_length": 14
+        },
+        "rcv_elrs_set_both": {
+          "english": "Set on both",
+          "translation": "Set on both",
+          "needs_translation": false,
+          "max_length": 19
+        },
+        "rcv_elrs_set_text": {
+          "english": "Choose a rate and a ratio. Set on both writes them to the module, reads each back, then the FC takes them.",
+          "translation": "Choose a rate and a ratio. Set on both writes them to the module, reads each back, then the FC takes them.",
+          "needs_translation": false,
+          "max_length": 111
+        },
+        "rcv_elrs_confirm_fc": {
+          "english": "Set the module's packet rate and telemetry ratio to the FC's values?",
+          "translation": "Set the module's packet rate and telemetry ratio to the FC's values?",
+          "needs_translation": false,
+          "max_length": 84
+        },
+        "rcv_elrs_confirm_module": {
+          "english": "Set the FC's link rate and telemetry ratio to the module's values, and save them?",
+          "translation": "Set the FC's link rate and telemetry ratio to the module's values, and save them?",
+          "needs_translation": false,
+          "max_length": 93
+        },
+        "rcv_elrs_confirm_both_fmt": {
+          "english": "Set the module to %s and %s, then let the FC take them and save them?",
+          "translation": "Set the module to %s and %s, then let the FC take them and save them?",
+          "needs_translation": false,
+          "max_length": 80
+        },
+        "rcv_elrs_confirm_note": {
+          "english": "The link may drop for a moment. Unsaved wizard changes are saved before the FC is written.",
+          "translation": "The link may drop for a moment. Unsaved wizard changes are saved before the FC is written.",
+          "needs_translation": false,
+          "max_length": 112
+        },
+        "rcv_elrs_both_done": {
+          "english": "Module and FC set.",
+          "translation": "Module and FC set.",
+          "needs_translation": false,
+          "max_length": 23
+        },
+        "rcv_elrs_both_failed": {
+          "english": "Module refused a value. FC not changed.",
+          "translation": "Module refused a value. FC not changed.",
+          "needs_translation": false,
+          "max_length": 47
+        },
+        "rcv_elrs_both_fc_failed": {
+          "english": "Module set. The FC did not take it.",
+          "translation": "Module set. The FC did not take it.",
+          "needs_translation": false,
+          "max_length": 46
         }
       },
       "wizards": {
@@ -13236,7 +13857,7 @@
         "english": "ESC ERROR",
         "translation": "ESC ERROR",
         "needs_translation": false,
-        "max_length": 10
+        "max_length": 9
       },
       "alert_esc_warning": {
         "english": "ESC WARNING",
@@ -13248,7 +13869,7 @@
         "english": "NO ESC DATA",
         "translation": "NO ESC DATA",
         "needs_translation": false,
-        "max_length": 15
+        "max_length": 11
       }
     }
   }

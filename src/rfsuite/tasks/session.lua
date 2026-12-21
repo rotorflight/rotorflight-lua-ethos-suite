@@ -22,24 +22,24 @@
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 local bus = requireModule("lib/bus.lua")
-local handshake = requireModule("lib/msp_handshake.lua")
+local handshake = nil
 local mspApiVersion = requireModule("lib/msp_api_version.lua")
 local settingsStore = requireModule("lib/settings_store.lua")
-local mspBattery = requireModule("lib/msp_battery.lua")
+local mspBattery = nil
 local batteryProfileIndex = requireModule("lib/battery_profile_index.lua")
-local dataflashSummary = requireModule("lib/msp_dataflash_summary.lua")
+local dataflashSummary = nil
 local mainPower = requireModule("lib/main_power.lua")
 -- The latch lives with the session, not in the audio task, so the dashboard and the
 -- audio alert read one flag from one place (#2358).
 local mainPowerLatch = mainPower.newLatch()
-local governorConfig = requireModule("lib/msp_governor_config.lua")
-local modelPreferences = requireModule("lib/model_preferences.lua")
-local flightStats = requireModule("lib/msp_flight_stats.lua")
-local eeprom = requireModule("lib/msp_eeprom.lua")
-local smartfuelReserve = requireModule("lib/smartfuel_reserve.lua")
-local SmartFuel = requireModule("lib/smartfuel_calc.lua")
-local DiySensor = requireModule("lib/diy_sensor.lua")
-local telemetryConfig = requireModule("lib/msp_telemetry_config.lua")
+local governorConfig = nil
+local modelPreferences = nil
+local flightStats = nil
+local eeprom = nil
+local smartfuelReserve = nil
+local SmartFuel = nil
+local DiySensor = nil
+local telemetryConfig = nil
 local flightTimer = requireModule("tasks/flight_timer.lua")
 -- Flight phase and extremes, driven here every tick so they are kept with the
 -- dashboard closed (#2344). The dashboard only reads the result.
@@ -47,7 +47,73 @@ local flightRecord = requireModule("lib/flight_stats.lua").new()
 -- The sensor values the dashboard shows, read here for the extremes (#2344).
 local liveSensors = requireModule("lib/live_sensors.lua")
 local debugLog = requireModule("lib/debug_log.lua")
-local rxMapApi = requireModule("lib/msp_rx_map.lua")
+-- One CSV line per finished flight (#2345, part 1).
+local flightLog = requireModule("lib/flight_log.lua")
+local rxMapApi = nil
+
+-- Connect- and feature-only modules, loaded on first use instead of at boot
+-- (docs/memory-and-module-lifecycle.md section 10): a session that never
+-- connects does not pay their parse/runtime heap on the boot floor, and the
+-- first use memoises them through lib/require.lua as before.
+local function ensureHandshake()
+  if not handshake then handshake = requireModule("lib/msp_handshake.lua") end
+  return handshake
+end
+
+local function ensureMspBattery()
+  if not mspBattery then mspBattery = requireModule("lib/msp_battery.lua") end
+  return mspBattery
+end
+
+local function ensureDataflashSummary()
+  if not dataflashSummary then dataflashSummary = requireModule("lib/msp_dataflash_summary.lua") end
+  return dataflashSummary
+end
+
+local function ensureGovernorConfig()
+  if not governorConfig then governorConfig = requireModule("lib/msp_governor_config.lua") end
+  return governorConfig
+end
+
+local function ensureModelPreferences()
+  if not modelPreferences then modelPreferences = requireModule("lib/model_preferences.lua") end
+  return modelPreferences
+end
+
+local function ensureFlightStats()
+  if not flightStats then flightStats = requireModule("lib/msp_flight_stats.lua") end
+  return flightStats
+end
+
+local function ensureEeprom()
+  if not eeprom then eeprom = requireModule("lib/msp_eeprom.lua") end
+  return eeprom
+end
+
+local function ensureSmartfuelReserve()
+  if not smartfuelReserve then smartfuelReserve = requireModule("lib/smartfuel_reserve.lua") end
+  return smartfuelReserve
+end
+
+local function ensureSmartFuel()
+  if not SmartFuel then SmartFuel = requireModule("lib/smartfuel_calc.lua") end
+  return SmartFuel
+end
+
+local function ensureDiySensor()
+  if not DiySensor then DiySensor = requireModule("lib/diy_sensor.lua") end
+  return DiySensor
+end
+
+local function ensureTelemetryConfig()
+  if not telemetryConfig then telemetryConfig = requireModule("lib/msp_telemetry_config.lua") end
+  return telemetryConfig
+end
+
+local function ensureRxMapApi()
+  if not rxMapApi then rxMapApi = requireModule("lib/msp_rx_map.lua") end
+  return rxMapApi
+end
 
 local TELEMETRY_VALUE_INTERVAL = 0.5
 local PROFILE_INTERVAL = 0.5
@@ -86,6 +152,12 @@ local session = {
   -- true while the flight pack is gone and the receiver runs on backup power (#2358).
   -- Evaluated in updateMainPower(); the audio alert and the dashboard both read it.
   mainPowerLost = false,
+  -- true while the pack voltage falls the way an unplugged pack does, before that is
+  -- confirmed as mainPowerLost (#2840). The audio task holds back the battery warnings.
+  mainPowerFalling = false,
+  -- The voltage the pack has to read above to count as back after a loss (#2855): the
+  -- per-cell line once that test applies in this connection, 1.0 V otherwise.
+  mainPowerBackAbove = mainPower.THRESHOLD_VOLTS,
   mcuId = nil,
   craftName = nil,
   clockSynced = false,
@@ -102,6 +174,8 @@ local session = {
   escSignature = nil,
   tempMcu = nil,
   becVoltage = nil,
+  rescueSensor = nil,
+  telemetryCellCount = nil,
   smartfuelMode = nil, -- 0 = FC not computing it (run the local fallback), 1/2/3 = mirror the FC's own value
   smartfuelVoltageFallPerSecond = nil,
   smartfuelChargeDropPerSecond = nil,
@@ -182,6 +256,8 @@ local session = {
 -- session.mcuId to a different connected controller before the held flight
 -- closes, so flight-time events must not use the current link's preferences.
 local flightOwnerMcuId = nil
+-- The model a flight is logged under: the craft name the session knew when the flight began (#2345).
+local flightOwnerCraftName = nil
 -- Bind each held flight to the connection that first observed it armed. A UID
 -- received by a later connection must never claim a flight whose owner was
 -- unidentified when it started.
@@ -192,8 +268,24 @@ local flightOwnerMcuIdByConnectionEpoch = {}
 -- them until that same connection confirms its MCU ID instead of dropping or
 -- attributing them to whichever controller happens to be connected later.
 local pendingFlightStats = {}
+-- Flight log lines wait for the same confirmation, keyed by the owning connection: a line written
+-- before its owner's UID is known would carry an empty or the wrong model (#2345).
+local pendingFlightLog = {}
+-- The craft name each connection has read, for the lines that wait for it: a flight that ended
+-- before its craft name arrived would otherwise be written with an empty model (#2345).
+local flightCraftNameByConnectionEpoch = {}
+-- Set while a flight is held and the session has switched to another flight controller: the
+-- flight record then holds that controller's values, not the flight's, so the flight is logged
+-- in the five-column form (#2345).
+local flightCraftSwitched = false
 
-local localSmartFuel = SmartFuel.new()
+local localSmartFuel = nil
+local function ensureLocalSmartFuel()
+  if not localSmartFuel then
+    localSmartFuel = ensureSmartFuel().new()
+  end
+  return localSmartFuel
+end
 
 -- Pushed unconditionally whenever updateFuel() runs, regardless of
 -- smartfuelMode -- mirrors the original suite's smart.lua, which
@@ -202,7 +294,13 @@ local localSmartFuel = SmartFuel.new()
 -- already broadcasts natively at this appId, lib/diy_sensor.lua's own
 -- existing-sensor check means this reuses it rather than duplicating it.
 local SMARTFUEL_APP_ID = 0x5FE1
-local smartfuelSensor = DiySensor.new(SMARTFUEL_APP_ID, "Smart Fuel", UNIT_PERCENT, -1, 100)
+local smartfuelSensor = nil
+local function ensureSmartfuelSensor()
+  if not smartfuelSensor then
+    smartfuelSensor = ensureDiySensor().new(SMARTFUEL_APP_ID, "Smart Fuel", UNIT_PERCENT, -1, 100)
+  end
+  return smartfuelSensor
+end
 
 -- Only acted on for the S.Port protocol -- see runHandshake() below. On
 -- CRSF, tasks/elrs_sensors.lua's own (differently-shaped, reactive rather
@@ -419,6 +517,8 @@ end
 local function flush()
   bus.publish("session.update", {
     connected = session.connected,
+    -- Which connection the pages' values belong to: a save names it (see onCraftNameSaved).
+    connectionEpoch = connectionEpoch,
     voltage = session.voltage,
     fcVersion = session.fcVersion,
     rfVersion = session.rfVersion,
@@ -426,6 +526,8 @@ local function flush()
     apiVersionMinor = session.apiVersionMinor,
     apiVersionSupported = session.apiVersionSupported,
     mainPowerLost = session.mainPowerLost,
+    mainPowerFalling = session.mainPowerFalling,
+    mainPowerBackAbove = session.mainPowerBackAbove,
     mcuId = session.mcuId,
     craftName = session.craftName,
     batteryConfig = copyBatteryConfig(session.batteryConfig),
@@ -440,6 +542,9 @@ local function flush()
     escSignature = session.escSignature,
     tempMcu = session.tempMcu,
     becVoltage = session.becVoltage,
+    -- The rescue sensor (0 off, else a phase). The audio task reads the System Status word first.
+    rescueSensor = session.rescueSensor,
+    telemetryCellCount = session.telemetryCellCount,
     fuelPercent = session.fuelPercent,
     governorMode = session.governorMode,
     governorModeKnown = session.governorModeKnown,
@@ -465,6 +570,8 @@ local function flush()
     smartfuelModelType = session.smartfuelModelType,
     -- The speed controller's current limit in amps, or nil where none is on file (#2355).
     escCurrentLimit = session.escCurrentLimit,
+    -- The BEC and RX voltage alerts of this model (Setup > Power > Alerts), or nil with no model.
+    powerAlerts = session.powerAlerts,
     modelStats = copyStats(session.modelStats),
     bblFlags = session.bblFlags,
     bblSize = session.bblSize,
@@ -482,22 +589,24 @@ end
 
 local function updateModelSnapshots()
   if session.modelPreferences then
-    session.modelStats = modelPreferences.stats(session.modelPreferences)
-    session.timerTarget = modelPreferences.timerTarget(session.modelPreferences)
-    session.smartfuelModelType = modelPreferences.smartfuelModelType(session.modelPreferences)
-    session.escCurrentLimit = modelPreferences.escCurrentLimit(session.modelPreferences)
+    session.modelStats = ensureModelPreferences().stats(session.modelPreferences)
+    session.timerTarget = ensureModelPreferences().timerTarget(session.modelPreferences)
+    session.smartfuelModelType = ensureModelPreferences().smartfuelModelType(session.modelPreferences)
+    session.escCurrentLimit = ensureModelPreferences().escCurrentLimit(session.modelPreferences)
+    session.powerAlerts = ensureModelPreferences().powerAlerts(session.modelPreferences)
   else
     session.modelStats = nil
     session.timerTarget = 300
     session.smartfuelModelType = 0
     session.escCurrentLimit = nil
+    session.powerAlerts = nil
   end
 end
 
 -- Writes the model preferences. False when the store refused the write.
 local function writeModelPreferences()
   if session.modelPreferences and session.modelPreferencesFile then
-    return modelPreferences.save(session.modelPreferencesFile, session.modelPreferences) ~= false
+    return ensureModelPreferences().save(session.modelPreferencesFile, session.modelPreferences) ~= false
   end
   return true
 end
@@ -511,7 +620,7 @@ end
 local function loadModelPreferences()
   if not session.mcuId then return false end
   if session.modelPreferences and session.modelPreferencesMcuId == session.mcuId then return true end
-  session.modelPreferences, session.modelPreferencesFile = modelPreferences.load(session.mcuId)
+  session.modelPreferences, session.modelPreferencesFile = ensureModelPreferences().load(session.mcuId)
   session.modelPreferencesMcuId = session.mcuId
   updateModelSnapshots()
   publish()
@@ -524,7 +633,7 @@ end
 -- writes nothing.
 local function recordCraftName()
   if not (session.modelPreferences and session.modelPreferencesFile and session.craftName) then return end
-  local prefs, changed = modelPreferences.setCraftName(session.modelPreferences, session.craftName)
+  local prefs, changed = ensureModelPreferences().setCraftName(session.modelPreferences, session.craftName)
   if changed then
     session.modelPreferences = prefs
     saveModelPreferences()
@@ -537,7 +646,7 @@ local function scheduleStatsSync(delay)
 end
 
 local function localStatsForRemote()
-  local stats = session.modelStats or modelPreferences.stats(session.modelPreferences)
+  local stats = session.modelStats or ensureModelPreferences().stats(session.modelPreferences)
   return {
     flightcount = tonumber(stats and stats.flightcount) or 0,
     totalflighttime = tonumber(stats and stats.totalflighttime) or 0,
@@ -552,7 +661,7 @@ local function mergeRemoteStats(remote)
   local localTime = tonumber(localStats.totalflighttime) or 0
 
   if remoteCount > localCount or remoteTime > localTime then
-    session.modelPreferences = modelPreferences.setStats(session.modelPreferences, {
+    session.modelPreferences = ensureModelPreferences().setStats(session.modelPreferences, {
       flightcount = math.max(remoteCount, localCount),
       totalflighttime = math.max(remoteTime, localTime),
       lastflighttime = session.modelStats and session.modelStats.lastflighttime or 0,
@@ -571,13 +680,13 @@ end
 local function writeRemoteStats(mspQueue, remote)
   if statsWriteInFlight then return end
   local localStats = localStatsForRemote()
-  local merged = flightStats.clone(remote)
+  local merged = ensureFlightStats().clone(remote)
   merged.flightcount = localStats.flightcount
   merged.totalflighttime = localStats.totalflighttime
   statsWriteInFlight = true
-  mspQueue:add(flightStats.buildWriteMessage(merged, function()
+  mspQueue:add(ensureFlightStats().buildWriteMessage(merged, function()
     statsWriteInFlight = false
-    mspQueue:add(eeprom.buildWriteMessage())
+    mspQueue:add(ensureEeprom().buildWriteMessage())
   end, function(reason)
     statsWriteInFlight = false
     print("[session] FLIGHT_STATS write failed: " .. tostring(reason))
@@ -622,7 +731,7 @@ local function syncStatsWithFc(mspQueue)
   if not loadModelPreferences() then return end
 
   statsReadInFlight = true
-  mspQueue:add(flightStats.buildReadMessage(function(remote)
+  mspQueue:add(ensureFlightStats().buildReadMessage(function(remote)
     statsReadInFlight = false
     local action = mergeRemoteStats(remote)
     if action == "write_remote" then
@@ -649,7 +758,7 @@ local function updateBlackboxSummary(mspQueue)
   if appRunning then return end
 
   blackboxReadInFlight = true
-  mspQueue:add(dataflashSummary.buildReadMessage(function(summary)
+  mspQueue:add(ensureDataflashSummary().buildReadMessage(function(summary)
     blackboxReadInFlight = false
     session.bblFlags = summary.flags
     session.bblSize = summary.total
@@ -696,7 +805,7 @@ local function requestTelemetryConfig(mspQueue, protocol)
   end
 
   telemetryConfigReadInFlight = true
-  local queued = mspQueue:add(telemetryConfig.buildReadMessage(function(slots)
+  local queued = mspQueue:add(ensureTelemetryConfig().buildReadMessage(function(slots)
     telemetryConfigReadInFlight = false
     session.telemetrySlots = slots
     local assigned = 0
@@ -793,7 +902,7 @@ local function runHandshake(mspQueue, protocol)
 
   if not session.handshake.fcVariant and not handshakeInFlight.fcVariant then
     handshakeInFlight.fcVariant = true
-    local queued = mspQueue:add(handshake.buildFcVersionReadMessage(function(data)
+    local queued = mspQueue:add(ensureHandshake().buildFcVersionReadMessage(function(data)
       handshakeInFlight.fcVariant = false
       session.handshake.fcVariant = true
       session.fcVersion = data.fcVersion
@@ -812,7 +921,7 @@ local function runHandshake(mspQueue, protocol)
 
   if not session.handshake.mcuId and not handshakeInFlight.mcuId then
     handshakeInFlight.mcuId = true
-    local queued = mspQueue:add(handshake.buildUidReadMessage(function(mcuId)
+    local queued = mspQueue:add(ensureHandshake().buildUidReadMessage(function(mcuId)
       handshakeInFlight.mcuId = false
       session.handshake.mcuId = true
       session.mcuId = mcuId
@@ -833,7 +942,7 @@ local function runHandshake(mspQueue, protocol)
 
   if not session.handshake.craftName and not handshakeInFlight.craftName then
     handshakeInFlight.craftName = true
-    local queued = mspQueue:add(handshake.buildNameReadMessage(function(name)
+    local queued = mspQueue:add(ensureHandshake().buildNameReadMessage(function(name)
       handshakeInFlight.craftName = false
       session.handshake.craftName = true
       session.craftName = name
@@ -860,7 +969,7 @@ local function runHandshake(mspQueue, protocol)
 
   if not session.handshake.clockSynced and not handshakeInFlight.clockSynced then
     handshakeInFlight.clockSynced = true
-    local queued = mspQueue:add(handshake.buildRtcSyncMessage(function()
+    local queued = mspQueue:add(ensureHandshake().buildRtcSyncMessage(function()
       handshakeInFlight.clockSynced = false
       session.handshake.clockSynced = true
       session.clockSynced = true
@@ -877,7 +986,7 @@ local function runHandshake(mspQueue, protocol)
 
   if not session.handshake.batteryConfig and not handshakeInFlight.batteryConfig then
     handshakeInFlight.batteryConfig = true
-    local queued = mspQueue:add(mspBattery.buildBatteryConfigReadMessage(function(data)
+    local queued = mspQueue:add(ensureMspBattery().buildBatteryConfigReadMessage(function(data)
       handshakeInFlight.batteryConfig = false
       session.handshake.batteryConfig = true
       applyActiveProfileCells(data, session.batteryProfile)
@@ -896,7 +1005,7 @@ local function runHandshake(mspQueue, protocol)
 
   if not session.handshake.smartfuelConfig and not handshakeInFlight.smartfuelConfig then
     handshakeInFlight.smartfuelConfig = true
-    local queued = mspQueue:add(mspBattery.buildSmartfuelConfigReadMessage(function(data)
+    local queued = mspQueue:add(ensureMspBattery().buildSmartfuelConfigReadMessage(function(data)
       handshakeInFlight.smartfuelConfig = false
       session.handshake.smartfuelConfig = true
       session.smartfuelMode = data.mode
@@ -919,7 +1028,7 @@ local function runHandshake(mspQueue, protocol)
 
   if not session.handshake.governorConfig and not handshakeInFlight.governorConfig then
     handshakeInFlight.governorConfig = true
-    local queued = mspQueue:add(governorConfig.buildReadMessage(function(data)
+    local queued = mspQueue:add(ensureGovernorConfig().buildReadMessage(function(data)
       handshakeInFlight.governorConfig = false
       session.handshake.governorConfig = true
       session.governorMode = data.gov_mode
@@ -941,7 +1050,7 @@ local function runHandshake(mspQueue, protocol)
 
   if not session.handshake.rxMap and not handshakeInFlight.rxMap then
     handshakeInFlight.rxMap = true
-    local queued = mspQueue:add(rxMapApi.buildReadMessage(function(data)
+    local queued = mspQueue:add(ensureRxMapApi().buildReadMessage(function(data)
       handshakeInFlight.rxMap = false
       session.handshake.rxMap = true
       session.rxMap = data
@@ -974,6 +1083,7 @@ local function clearAircraftIdentity()
   session.modelPreferencesFile = nil
   session.modelPreferencesMcuId = nil
   session.modelStats = nil
+  session.powerAlerts = nil
 end
 
 -- The flight controller has stopped sending while the RF link is up (#2664). The
@@ -1019,6 +1129,17 @@ local function setConnected(value, mspQueue, protocol)
     -- but discard any still-unidentified bucket now that it is unresolvable.
     for ownerEpoch in pairs(pendingFlightStats) do
       if ownerEpoch < connectionEpoch then debugLog.print("[session] discarding flight stats from an unidentified connection") pendingFlightStats[ownerEpoch] = nil end
+    end
+    -- The flight log follows the stats: a flight whose controller never identified itself is
+    -- not written, since its line could only name the wrong craft or none.
+    for ownerEpoch in pairs(pendingFlightLog) do
+      if ownerEpoch < connectionEpoch then
+        debugLog.print("[session] flight log: discarding a flight from an unidentified connection")
+        pendingFlightLog[ownerEpoch] = nil
+      end
+    end
+    for ownerEpoch in pairs(flightCraftNameByConnectionEpoch) do
+      if ownerEpoch < connectionEpoch then flightCraftNameByConnectionEpoch[ownerEpoch] = nil end
     end
     for ownerEpoch in pairs(flightOwnerMcuIdByConnectionEpoch) do
       if ownerEpoch < connectionEpoch then flightOwnerMcuIdByConnectionEpoch[ownerEpoch] = nil end
@@ -1089,9 +1210,14 @@ local function setConnected(value, mspQueue, protocol)
     session.escStatusWord = nil
     session.escSignature = nil
     session.tempMcu = nil
+    session.voltage = nil
     session.becVoltage = nil
+    session.rescueSensor = nil
+    session.telemetryCellCount = nil
     session.mainPowerLost = false
-    mainPowerLatch.packSeen = false
+    session.mainPowerFalling = false
+    session.mainPowerBackAbove = mainPower.THRESHOLD_VOLTS
+    mainPower.resetLatch(mainPowerLatch)
     session.smartfuelMode = nil
     session.smartfuelVoltageFallPerSecond = nil
     session.smartfuelChargeDropPerSecond = nil
@@ -1136,8 +1262,8 @@ local function setConnected(value, mspQueue, protocol)
     session.telemetryFcSilent = nil
     telemetryWatchFrom = nil
     session.armDisableFlags = nil
-    localSmartFuel:reset()
-    smartfuelSensor:reset()
+    ensureLocalSmartFuel():reset()
+    ensureSmartfuelSensor():reset()
     if telemetrySensors then telemetrySensors.reset() end
     if frskySensors then frskySensors:reset() end
     if elrsSensors then elrsSensors.reset() end
@@ -1146,19 +1272,37 @@ local function setConnected(value, mspQueue, protocol)
   publish()
 end
 
--- Main power lost (#2358): evaluated on every voltage change, so the latch sees each
--- reading (the latch itself is declared with the requires, above setConnected()).
-local function updateMainPower()
-  session.mainPowerLost = mainPower.evaluate(
-    tonumber(session.voltage), tonumber(session.becVoltage), mainPowerLatch)
+-- Main power lost (#2358): evaluated on every telemetry tick, after the voltage, current
+-- and BEC readings of that tick, so the latch sees each reading (the latch itself is
+-- declared with the requires, above setConnected()). Every tick and not only on a voltage
+-- change since #2840: the unplug pattern is about time as well as voltage, and a reading
+-- that stops changing is what ends a fall that is only a sag.
+local function updateMainPower(now)
+  local config = session.batteryConfig
+  local armed = session.isArmed
+  if armed ~= true and armed ~= false then armed = nil end
+  local cellCount = tonumber(config and config.cellCount)
+  local lost, falling = mainPower.evaluate(
+    tonumber(session.voltage), tonumber(session.becVoltage), mainPowerLatch,
+    cellCount, tonumber(session.current), now, armed)
+  local backAbove = mainPower.backAboveVolts(mainPowerLatch, cellCount)
+  if lost ~= session.mainPowerLost or falling ~= session.mainPowerFalling
+    or backAbove ~= session.mainPowerBackAbove then
+    session.mainPowerLost = lost
+    session.mainPowerFalling = falling
+    session.mainPowerBackAbove = backAbove
+    publish()
+  end
 end
 
 local function updateVoltage(protocol)
   if not telemetrySensors then return end
-  local value = telemetrySensors.getValue(protocol, "voltage")
+  -- Read only while the link is up: a sensor can still answer with the last pack's reading after
+  -- the link drops, and the next connection must not judge that pack (audio_events announcePackNotFull).
+  local value = nil
+  if session.connected then value = telemetrySensors.getValue(protocol, "voltage") end
   if value ~= session.voltage then
     session.voltage = value
-    updateMainPower()
     publish()
   end
 end
@@ -1303,7 +1447,7 @@ local function updateProfiles(protocol)
   local batteryProfile = batteryProfileIndex.fromTelemetrySensor(config and config.batteryProfile or telemetrySensors.getValue(protocol, "battery_profile"))
   if batteryProfile ~= nil and batteryProfile ~= session.batteryProfile then
     session.batteryProfile = batteryProfile
-    if applyActiveProfileCells(session.batteryConfig, batteryProfile) then localSmartFuel:reset() end
+    if applyActiveProfileCells(session.batteryConfig, batteryProfile) then ensureLocalSmartFuel():reset() end
     publish()
   end
 end
@@ -1412,7 +1556,7 @@ local function setBatteryProfile(value)
   if batteryProfile == nil then return end
   if batteryProfile == session.batteryProfile then return end
   session.batteryProfile = batteryProfile
-  if applyActiveProfileCells(session.batteryConfig, batteryProfile) then localSmartFuel:reset() end
+  if applyActiveProfileCells(session.batteryConfig, batteryProfile) then ensureLocalSmartFuel():reset() end
   publish()
 end
 
@@ -1467,7 +1611,27 @@ local function updateBecVoltage(protocol)
   local value = telemetrySensors.getValue(protocol, "bec_voltage")
   if value ~= session.becVoltage then
     session.becVoltage = value
-    updateMainPower()
+    publish()
+  end
+end
+
+-- The rescue sensor, for a flight controller that sends no System Status word (#2880).
+local function updateRescueSensor(protocol)
+  if not telemetrySensors then return end
+  local value = telemetrySensors.getValue(protocol, "rescue")
+  if value ~= session.rescueSensor then
+    session.rescueSensor = value
+    publish()
+  end
+end
+
+-- The pack's cell count from telemetry, used by the On Connect pack check when the battery
+-- configuration says auto-detect (#2880).
+local function updateCellCount(protocol)
+  if not telemetrySensors then return end
+  local value = telemetrySensors.getValue(protocol, "cell_count")
+  if value ~= session.telemetryCellCount then
+    session.telemetryCellCount = value
     publish()
   end
 end
@@ -1507,11 +1671,32 @@ local function updateInfoPanelTelemetry(protocol)
 end
 
 local function updateFlightTimer(now)
+  -- Whether the timer held a flight across the link loss on the previous tick.
+  local heldBefore = session.flightResumable == true
   local changed, snapshot, event = flightTimer.update(session.connected, session.isArmed, now)
   local inProgress = flightTimer.inProgress and flightTimer.inProgress(now)
   local finishedFlight = event and (event.finishedSegment or 0) > 0
   local eventOwnerMcuId = flightOwnerMcuId
   local eventOwnerConnectionEpoch = flightOwnerConnectionEpoch
+  local eventOwnerCraftName = flightOwnerCraftName
+
+  -- A held flight that meets another flight controller: flight_stats resets its record to that
+  -- controller's values, so the record stops being this flight's (#2345).
+  if flightOwnerConnectionEpoch and flightOwnerMcuId and session.mcuId
+      and session.mcuId ~= flightOwnerMcuId then
+    flightCraftSwitched = true
+  end
+  -- The owner was on an earlier connection, and this connection has not read the same UID yet: the
+  -- link may be another flight controller. Its samples are not the owner's until the UID matches.
+  local ownerLinkUnconfirmed = flightOwnerMcuId ~= nil and flightOwnerConnectionEpoch ~= nil
+      and flightOwnerConnectionEpoch ~= connectionEpoch
+      and not (session.handshake.mcuId == true and session.mcuId == flightOwnerMcuId)
+  -- flight_stats leaves these samples out of the flight's extremes (lib/flight_stats.lua).
+  session.flightLinkUnconfirmed = ownerLinkUnconfirmed
+  -- The record as the previous tick left it: this tick's flight_stats update has not run yet.
+  -- A flight that closes while its link is unconfirmed is written without statistics (#2345).
+  local eventStatsOwned = flightRecord:holdsFlight() and not flightCraftSwitched
+      and not ownerLinkUnconfirmed
 
   -- A close/start tick belongs to the old flight for its event, then to a new
   -- flight for subsequent events. Capture the old owner above before latching
@@ -1519,6 +1704,8 @@ local function updateFlightTimer(now)
   if finishedFlight then
     flightOwnerMcuId = nil
     flightOwnerConnectionEpoch = nil
+    flightOwnerCraftName = nil
+    flightCraftSwitched = false
   end
   if inProgress and not flightOwnerConnectionEpoch then
     flightOwnerConnectionEpoch = connectionEpoch
@@ -1528,6 +1715,15 @@ local function updateFlightTimer(now)
       and session.handshake.mcuId == true and session.mcuId then
     flightOwnerMcuId = flightOwnerMcuId or session.mcuId
     flightOwnerMcuIdByConnectionEpoch[connectionEpoch] = flightOwnerMcuId
+  end
+  -- The name counts only once this connection has read it: session.craftName can still hold the
+  -- name of a previous controller until then (#2345).
+  if flightOwnerConnectionEpoch == connectionEpoch and session.handshake.craftName == true
+      and type(session.craftName) == "string" and session.craftName ~= "" then
+    flightOwnerCraftName = flightOwnerCraftName or session.craftName
+  end
+  if session.handshake.craftName == true and type(session.craftName) == "string" then
+    flightCraftNameByConnectionEpoch[connectionEpoch] = session.craftName
   end
   if not finishedFlight then
     eventOwnerMcuId = flightOwnerMcuId
@@ -1544,11 +1740,18 @@ local function updateFlightTimer(now)
     session.timerFlightCounted = snapshot.timerFlightCounted
     publish()
   end
+  -- Still the same flight after a link loss, not one that closed or began on this tick: flight_stats
+  -- keeps its record across the reconnect (#2345).
+  session.flightHeld = heldBefore and inProgress == true and not finishedFlight
 
   if event and eventOwnerConnectionEpoch
       and (event.flightCounted or (event.finishedSegment or 0) > 0) then
     if eventOwnerMcuId then
       flightOwnerMcuIdByConnectionEpoch[eventOwnerConnectionEpoch] = eventOwnerMcuId
+    end
+    -- A held flight keeps its owner's name across a reconnect, as it keeps the UID above.
+    if eventOwnerCraftName then
+      flightCraftNameByConnectionEpoch[eventOwnerConnectionEpoch] = eventOwnerCraftName
     end
     local pending = pendingFlightStats[eventOwnerConnectionEpoch]
     if not pending then
@@ -1559,6 +1762,20 @@ local function updateFlightTimer(now)
     if event.finishedSegment and event.finishedSegment > 0 then
       pending.lastflighttime = event.session or event.finishedSegment
       pending.totalflighttime = pending.totalflighttime + event.finishedSegment
+    end
+  end
+
+  -- The flight log (#2345): one line per finished flight, under the model the flight was flown as.
+  -- The line is copied now, while the record still holds this flight, and written once its owning
+  -- connection has confirmed its UID (below), like the stats. Statistics that do not belong to the
+  -- flight are left out, so the line is written in the five-column form.
+  if finishedFlight then
+    if eventOwnerConnectionEpoch then
+      local lines = pendingFlightLog[eventOwnerConnectionEpoch] or {}
+      pendingFlightLog[eventOwnerConnectionEpoch] = lines
+      lines[#lines + 1] = flightLog.entry(event, eventOwnerCraftName, eventStatsOwned and flightRecord or nil)
+    else
+      debugLog.print("[session] flight log: finished flight has no owning connection, not written")
     end
   end
 
@@ -1579,6 +1796,20 @@ local function updateFlightTimer(now)
         flightOwnerMcuIdByConnectionEpoch[connectionEpoch] or session.mcuId
     end
   end
+  -- Before the stats drain below: that drain clears the UID of the connections it settles.
+  for ownerEpoch, lines in pairs(pendingFlightLog) do
+    local ownerName = flightCraftNameByConnectionEpoch[ownerEpoch]
+    if flightOwnerMcuIdByConnectionEpoch[ownerEpoch] and ownerName ~= nil then
+      pendingFlightLog[ownerEpoch] = nil
+      for _, entry in ipairs(lines) do
+        if entry.craftName == nil then entry.craftName = ownerName end
+        local logged, reason = flightLog.writeEntry(entry)
+        if not logged then
+          debugLog.print("[session] flight log: line not written (" .. tostring(reason) .. ")")
+        end
+      end
+    end
+  end
   for ownerEpoch, pending in pairs(pendingFlightStats) do
     local ownerMcuId = flightOwnerMcuIdByConnectionEpoch[ownerEpoch]
     if ownerMcuId then
@@ -1587,23 +1818,25 @@ local function updateFlightTimer(now)
       if ownerIsConnectedModel then
         ownerPreferences, ownerPreferencesFile = session.modelPreferences, session.modelPreferencesFile
       else
-        ownerPreferences, ownerPreferencesFile = modelPreferences.load(ownerMcuId)
+        ownerPreferences, ownerPreferencesFile = ensureModelPreferences().load(ownerMcuId)
       end
-      local stats = modelPreferences.stats(ownerPreferences)
+      local stats = ensureModelPreferences().stats(ownerPreferences)
       stats.flightcount = (tonumber(stats.flightcount) or 0) + pending.flightcount
       if pending.lastflighttime then
         stats.lastflighttime = pending.lastflighttime
         stats.totalflighttime = (tonumber(stats.totalflighttime) or 0) + pending.totalflighttime
       end
-      ownerPreferences = modelPreferences.setStats(ownerPreferences, stats)
+      ownerPreferences = ensureModelPreferences().setStats(ownerPreferences, stats)
       if ownerIsConnectedModel then
         session.modelPreferences = ownerPreferences
         saveModelPreferences()
       else
-        modelPreferences.save(ownerPreferencesFile, ownerPreferences)
+        ensureModelPreferences().save(ownerPreferencesFile, ownerPreferences)
       end
       pendingFlightStats[ownerEpoch] = nil
-      if flightOwnerConnectionEpoch ~= ownerEpoch then
+      -- The UID also keys the flight-log rows still waiting for this connection's craft name
+      -- (see the drain above). Release it only when no such row is left.
+      if flightOwnerConnectionEpoch ~= ownerEpoch and pendingFlightLog[ownerEpoch] == nil then
         flightOwnerMcuIdByConnectionEpoch[ownerEpoch] = nil
       end
       if pending.lastflighttime and session.connected == true and session.mcuId == ownerMcuId then
@@ -1615,6 +1848,7 @@ local function updateFlightTimer(now)
   if not inProgress then
     flightOwnerMcuId = nil
     flightOwnerConnectionEpoch = nil
+    flightOwnerCraftName = nil
   end
 
   if not session.connected and not inProgress then
@@ -1626,7 +1860,7 @@ local function onModelStatsUpdate(payload)
   if type(payload) ~= "table" or type(payload.stats) ~= "table" then return end
   if not session.mcuId or payload.mcuId ~= session.mcuId then return end
   loadModelPreferences()
-  session.modelPreferences = modelPreferences.setStats(session.modelPreferences, payload.stats)
+  session.modelPreferences = ensureModelPreferences().setStats(session.modelPreferences, payload.stats)
   saveModelPreferences()
   scheduleStatsSync(0)
 end
@@ -1637,7 +1871,7 @@ local function onModelTimerUpdate(payload)
   if type(payload) ~= "table" then return end
   if not session.mcuId or payload.mcuId ~= session.mcuId then return end
   loadModelPreferences()
-  session.modelPreferences = modelPreferences.setTimerTarget(session.modelPreferences, payload.flighttime)
+  session.modelPreferences = ensureModelPreferences().setTimerTarget(session.modelPreferences, payload.flighttime)
   saveModelPreferences()
 end
 
@@ -1647,7 +1881,7 @@ local function onModelSmartfuelTypeUpdate(payload)
   if type(payload) ~= "table" then return end
   if not session.mcuId or payload.mcuId ~= session.mcuId then return end
   loadModelPreferences()
-  session.modelPreferences = modelPreferences.setSmartfuelModelType(session.modelPreferences, payload.smartfuelModelType)
+  session.modelPreferences = ensureModelPreferences().setSmartfuelModelType(session.modelPreferences, payload.smartfuelModelType)
   saveModelPreferences()
   updateModelSnapshots()
   publish()
@@ -1667,15 +1901,15 @@ local function onModelEscCurrentLimitUpdate(payload)
     -- A page clears only a figure that a page stored. The figure the pilot typed in on
     -- Setup > Power > Preferences stays when the ESC page reports no limit (#2744). A different
     -- limit that a page reads replaces it, as a page's figure (see the write below).
-    if modelPreferences.escCurrentLimitOrigin(before) ~= "page" then return end
-    updated = modelPreferences.setEscCurrentLimit(before, nil)
+    if ensureModelPreferences().escCurrentLimitOrigin(before) ~= "page" then return end
+    updated = ensureModelPreferences().setEscCurrentLimit(before, nil)
   else
-    updated = modelPreferences.setEscCurrentLimit(before, payload.amps, payload.origin)
+    updated = ensureModelPreferences().setEscCurrentLimit(before, payload.amps, payload.origin)
   end
   -- The same figure with another origin is still a change: the pilot typing in the figure a page
   -- stored makes it the pilot's (#2744).
-  if modelPreferences.escCurrentLimit(updated) == session.escCurrentLimit
-    and modelPreferences.escCurrentLimitOrigin(updated) == modelPreferences.escCurrentLimitOrigin(before) then
+  if ensureModelPreferences().escCurrentLimit(updated) == session.escCurrentLimit
+    and ensureModelPreferences().escCurrentLimitOrigin(updated) == ensureModelPreferences().escCurrentLimitOrigin(before) then
     return
   end
   session.modelPreferences = updated
@@ -1691,6 +1925,19 @@ end
 
 bus.subscribe("model.esc_current_limit.update", onModelEscCurrentLimitUpdate)
 
+-- Setup > Power > Alerts writes the model file itself. The cache here must take the same values,
+-- or the next save from this task would write the old BEC/RX alerts back.
+local function onModelPowerAlertsUpdate(payload)
+  if type(payload) ~= "table" or type(payload.alerts) ~= "table" then return end
+  if not session.mcuId or payload.mcuId ~= session.mcuId then return end
+  loadModelPreferences()
+  session.modelPreferences = modelPreferences.setPowerAlerts(session.modelPreferences, payload.alerts)
+  updateModelSnapshots()
+  publish()
+end
+
+bus.subscribe("model.power_alerts.update", onModelPowerAlertsUpdate)
+
 -- Setup > Power > Battery / SmartFuel each write straight to the FC (see
 -- app/pages/power_battery.lua and app/pages/power_smartfuel.lua's own
 -- onSaved hooks), but session.batteryConfig/smartfuelMode were only ever
@@ -1700,7 +1947,7 @@ bus.subscribe("model.esc_current_limit.update", onModelEscCurrentLimitUpdate)
 -- of the connection.
 local function onBatteryConfigSaved()
   if not session.connected then return end
-  bus.publish("msp.request", mspBattery.buildBatteryConfigReadMessage(function(data)
+  bus.publish("msp.request", ensureMspBattery().buildBatteryConfigReadMessage(function(data)
     applyActiveProfileCells(data, session.batteryProfile)
     session.batteryConfig = data
     session.handshake.batteryConfig = true
@@ -1709,7 +1956,7 @@ local function onBatteryConfigSaved()
     -- only ever lets fuel fall, never rise -- without a reset, a saved
     -- change here could never be reflected upward for the rest of this
     -- connection.
-    localSmartFuel:reset()
+    ensureLocalSmartFuel():reset()
     publish()
   end, function(reason)
     -- The saved change stays unconfirmed and session.batteryConfig keeps the
@@ -1725,26 +1972,34 @@ bus.subscribe("battery.config.saved", onBatteryConfigSaved)
 
 local function onSmartfuelConfigSaved()
   if not session.connected then return end
-  bus.publish("msp.request", mspBattery.buildSmartfuelConfigReadMessage(function(data)
+  bus.publish("msp.request", ensureMspBattery().buildSmartfuelConfigReadMessage(function(data)
     session.smartfuelMode = data.mode
     session.smartfuelVoltageFallPerSecond = data.voltageFallPerSecond
     session.smartfuelChargeDropPerSecond = data.chargeDropPerSecond
     session.handshake.smartfuelConfig = true
-    localSmartFuel:reset()
+    ensureLocalSmartFuel():reset()
     publish()
   end, function()
     session.smartfuelMode = 0
     session.handshake.smartfuelConfig = true
-    localSmartFuel:reset()
+    ensureLocalSmartFuel():reset()
     publish()
   end))
 end
 bus.subscribe("smartfuel.config.saved", onSmartfuelConfigSaved)
 
-local function onCraftNameSaved(name)
+-- The payload names the connection the save was sent on (configuration page: the epoch taken
+-- before its writes). A save acknowledged after a reconnect was written to the previous controller:
+-- its name must not become this connection's name. A payload without an epoch is refused too.
+local function onCraftNameSaved(payload)
   if not session.connected then return end
+  local name, saveEpoch = payload, nil
+  if type(payload) == "table" then name, saveEpoch = payload.name, payload.connectionEpoch end
+  if saveEpoch ~= connectionEpoch then return end
   if type(name) ~= "string" or name == "" then return end
   session.craftName = name
+  -- Saved to this connection's controller, so the name is known here now (see updateFlightTimer).
+  session.handshake.craftName = true
   recordCraftName()
   if settingsStore.syncNameEnabled(settingsStore.load()) and model and model.name
     and session.craftName and session.craftName ~= "" then
@@ -1805,10 +2060,10 @@ local function updateFuel(protocol)
   if session.smartfuelMode > 0 then
     local raw = telemetrySensors.getValue(protocol, "smartfuel")
     if raw then
-      percent = smartfuelReserve.applyPercent(raw, bc.consumptionWarningPercentage)
+      percent = ensureSmartfuelReserve().applyPercent(raw, bc.consumptionWarningPercentage)
     end
   else
-    percent, settling = localSmartFuel:update({
+    percent, settling = ensureLocalSmartFuel():update({
       voltage = telemetrySensors.getValue(protocol, "voltage"),
       consumption = telemetrySensors.getValue(protocol, "consumption"),
       cellCount = bc.cellCount,
@@ -1831,9 +2086,9 @@ local function updateFuel(protocol)
   --     last reading during the re-settle window.
   --   * settling == nil (real missing input) → clear the sensor as before.
   if percent == nil and settling then
-    smartfuelSensor:refresh()
+    ensureSmartfuelSensor():refresh()
   else
-    smartfuelSensor:set(percent, session.connected)
+    ensureSmartfuelSensor():set(percent, session.connected)
     if percent ~= session.fuelPercent then
       if session.fuelPercent == nil and percent ~= nil then
         debugLog.print("[session] fuelPercent now available: " .. tostring(percent) .. "% (mode=" .. tostring(session.smartfuelMode) .. ")")
@@ -1842,6 +2097,21 @@ local function updateFuel(protocol)
       publish()
     end
   end
+end
+
+-- Set by onModelSwitch(), cleared by the wakeup that acts on it.
+local modelSwitched = false
+
+-- Ethos switched to another model while this module stayed loaded. The next
+-- wakeup takes the link as down for one tick, so everything known about the old
+-- aircraft goes through the normal disconnect even when the new model's link is
+-- already up by then.
+local function onModelSwitch()
+  modelSwitched = true
+  -- The name belongs to the model that was left: restoring it on that
+  -- disconnect would rename the model that is active now.
+  originalModelName = nil
+  tlm = system.getSource({category = CATEGORY_SYSTEM_EVENT, member = TELEMETRY_ACTIVE})
 end
 
 local function wakeup(mspQueue, protocol, transport, simSensors)
@@ -1855,6 +2125,22 @@ local function wakeup(mspQueue, protocol, transport, simSensors)
   -- comment calling out exactly this flapping.
   if isSim and simSensors then
     telemetryActive = simSensors.telemetryState()
+  end
+
+  if modelSwitched then
+    modelSwitched = false
+    telemetryActive = false
+    -- A flight still open belongs to the aircraft that was left. End it as a
+    -- disarm would, while that aircraft's identity is known: the disconnect
+    -- below would otherwise hold both for the next link to resume, and that
+    -- link is another aircraft.
+    if flightTimer.inProgress(now) then
+      session.connected = true
+      session.isArmed = false
+      updateFlightTimer(now)
+    end
+    session.armedUnconfirmed = false
+    publish()
   end
 
   if protocol ~= session.mspTransport then
@@ -1919,6 +2205,9 @@ local function wakeup(mspQueue, protocol, transport, simSensors)
       updateEscStatus(sensorProtocol)
       updateMcuTemp(sensorProtocol)
       updateBecVoltage(sensorProtocol)
+      updateMainPower(now)
+      updateRescueSensor(sensorProtocol)
+      updateCellCount(sensorProtocol)
       updateFuel(sensorProtocol)
     end
 
@@ -1992,6 +2281,7 @@ end
 
 return {
   wakeup = wakeup,
+  onModelSwitch = onModelSwitch,
   setTelemetrySensors = setTelemetrySensors,
   setBatteryProfile = setBatteryProfile,
   isHandshakeComplete = isHandshakeComplete,

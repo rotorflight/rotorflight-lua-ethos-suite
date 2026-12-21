@@ -144,18 +144,21 @@ are documented one file per step, in the order the wizard runs them.
 | General | [settings/general.md](settings/general.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |
 | Themes | [settings/dashboard/theme.md](settings/dashboard/theme.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |
 | Settings | [settings/dashboard/settings.md](settings/dashboard/settings.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |
+| Toolbar | [settings/dashboard/toolbar.md](settings/dashboard/toolbar.md) | Always available offline without an active flight controller connection. | written |
 | Settings | [settings/activelook/settings.md](settings/activelook/settings.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |
 | Preflight | [settings/activelook/preflight.md](settings/activelook/preflight.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |
 | Inflight | [settings/activelook/inflight.md](settings/activelook/inflight.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |
 | Postflight | [settings/activelook/postflight.md](settings/activelook/postflight.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |
 | Alerts | [settings/activelook/alerts.md](settings/activelook/alerts.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |
-| Voltage | [settings/audio/events/voltage.md](settings/audio/events/voltage.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |
-| ESC temp | [settings/audio/events/esc.md](settings/audio/events/esc.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |
-| Fuel | [settings/audio/events/fuel.md](settings/audio/events/fuel.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |
-| State callouts | [settings/audio/events/state.md](settings/audio/events/state.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |
-| FC status | [settings/audio/events/status.md](settings/audio/events/status.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |
-| Link | [settings/audio/events/link.md](settings/audio/events/link.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |
-| Model callout | [settings/audio/events/announcement.md](settings/audio/events/announcement.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |
-| Switches | [settings/audio/switches.md](settings/audio/switches.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |
-| Timer | [settings/audio/timer.md](settings/audio/timer.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |
+| Voltage | [settings/audio/events/voltage.md](settings/audio/events/voltage.md) | Always available offline without an active flight controller connection. Editable while the model is armed. | written |
+| ESC | [settings/audio/events/esc.md](settings/audio/events/esc.md) | Always available offline without an active flight controller connection. Editable while the model is armed. | written |
+| Fuel | [settings/audio/events/fuel.md](settings/audio/events/fuel.md) | Always available offline without an active flight controller connection. Editable while the model is armed. | written |
+| Governor | [settings/audio/events/governor.md](settings/audio/events/governor.md) | Always available offline without an active flight controller connection. Editable while the model is armed. | written |
+| State callouts | [settings/audio/events/state.md](settings/audio/events/state.md) | Always available offline without an active flight controller connection. Editable while the model is armed. | written |
+| FC status | [settings/audio/events/status.md](settings/audio/events/status.md) | Always available offline without an active flight controller connection. Editable while the model is armed. | written |
+| Link | [settings/audio/events/link.md](settings/audio/events/link.md) | Always available offline without an active flight controller connection. Editable while the model is armed. | written |
+| Rescue | [settings/audio/events/rescue.md](settings/audio/events/rescue.md) | The switches can be changed at any time. The announcements need an active flight controller connection. | written |
+| On Connect | [settings/audio/events/connect.md](settings/audio/events/connect.md) | Always available offline without an active flight controller connection. Editable while the model is armed. | written |
+| Switches | [settings/audio/switches.md](settings/audio/switches.md) | Always available offline without an active flight controller connection. Editable while the model is armed. | written |
+| Timer | [settings/audio/timer.md](settings/audio/timer.md) | Always available offline without an active flight controller connection. Editable while the model is armed. | written |
 | Developer | [settings/developer.md](settings/developer.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. Hidden until *System* → *Settings* → *Developer* mode is active. | written |

@@ -1,0 +1,7 @@
+{
+  "id": "settings-save-budget",
+  "name": "A settings Save stays under the Ethos instruction limit",
+  "step": "Check the settings Save budget",
+  "script": "bin/perf/verify_settings_save_budget.lua",
+  "rationale": "Ethos aborts a Lua callback that runs 20000 VM instructions, and a Save runs the store's work and then every settings.update subscriber in one callback. Every local settings page used to normalize its settings three or four times on Save (the write and two or three clones, each over the whole schema), about 16500 instructions before the subscribers ran, and the Toolbar page's Save hit 'Max instructions count reached' in the simulator (issue #2892). settingsStore.commit() normalizes once and writes. This measures commit() on a Toolbar-sized settings table with the real INI writer, into a temporary file, and fails above 12000, which leaves headroom for the subscribers. The dashboard widget's settings.update handler runs in the same callback; it copies the normalized snapshot and must stay within 1000 (it measures 825; the old clone and dashboard() normalization measured 8882). The mutation check (the old sequence of save and two clones) fails it at 16575."
+}

@@ -28,28 +28,6 @@ end
 
 local THEME_DEFAULTS = {throttle_max = 100, rpm_min = 0, rpm_max = 5500, bec_min = 6.0, bec_warn = 8.0, bec_max = 12.0, esctemp_warn = 120, esctemp_max = 300}
 
-local function estimateCellCountFromVoltage(voltage)
-    voltage = tonumber(voltage) or 0
-    if voltage < 2 then return 0 end
-
-    local fullCell = 4.2
-    local emptyCell = 3.5
-    local minCells = 1
-    local maxCells = 14
-
-    for cells = maxCells, minCells, -1 do
-        local perCell = voltage / cells
-        if perCell >= emptyCell and perCell <= (fullCell + 0.15) then
-            return cells
-        end
-    end
-
-    local estimated = floor((voltage / fullCell) + 0.999)
-    if estimated < minCells then estimated = minCells end
-    if estimated > maxCells then estimated = maxCells end
-    return estimated
-end
-
 local function formatPackVoltage(voltage)
     voltage = tonumber(voltage) or 0
     if voltage <= 0 then return "--.-V" end
@@ -58,8 +36,8 @@ end
 
 local function formatCellVoltageAndCount(voltage)
     voltage = tonumber(voltage) or 0
+    -- No cell count (auto-detect without Cel#): a dash. The count is never guessed from the voltage.
     local cells = utils.getBatteryCellCount(0)
-    if cells <= 0 then cells = estimateCellCountFromVoltage(voltage) end
     if cells <= 0 then return "-" end
     if voltage <= 0 then return "--.--V (--S)" end
     return format("%.2fV (%dS)", voltage / cells, cells)
@@ -392,7 +370,7 @@ local function buildBoxes(W, H)
                 {value = "SPOOLUP", textcolor = colorMode.accentcolor},
                 {value = "RECOVERY", textcolor = colorMode.fillwarncolor},
                 {value = "ACTIVE", textcolor = colorMode.fillcolor},
-                {value = "@i18n(widgets.governor.THROFF)@", textcolor = colorMode.fillcritcolor}
+                {value = "THR OFF", textcolor = colorMode.fillcritcolor}
             }
         },
 
@@ -416,7 +394,7 @@ local function buildBoxes(W, H)
             max = getThemeValue("rpm_max"),
             thickness = math.max(3, opts.thickness - - 3),
             unit = "",
-            maxprefix = "Max: ",
+            maxprefix = "@i18n(widgets.dashboard.max)@: ",
             font = "FONT_XL",
             maxpaddingtop = opts.maxpaddingtop + 14,
             maxpaddingleft = opts.maxpaddingleft + -13,
@@ -454,7 +432,7 @@ local function buildBoxes(W, H)
             thickness = math.max(3, math.floor((opts.thickness - 10) )),
             font = "FONT_XL",
             maxfont = smallGaugeMaxFont,
-            maxprefix = "Max: ",
+            maxprefix = "@i18n(widgets.dashboard.max)@: ",
             maxpaddingtop = smallGaugeMaxTop,
             maxpaddingleft = 0,
             gaugepadding = math.max(18, math.floor(W * 0.035)),
@@ -493,7 +471,7 @@ local function buildBoxes(W, H)
             valuepaddingbottom = smallGaugeValueBottom,
             maxpaddingleft = 0,
             maxpaddingtop = smallGaugeMaxTop,
-            maxprefix = "Max: ",
+            maxprefix = "@i18n(widgets.dashboard.max)@: ",
             maxfont = smallGaugeMaxFont,
             font = "FONT_XL",
             gaugepadding = math.max(18, math.floor(W * 0.04)),

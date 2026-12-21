@@ -78,6 +78,23 @@ local function run(M)
   check("pwm count plain", M.pwmServoCount(4), 4)
   check("pwm count with bus", M.pwmServoCount(22), 4)
 
+  -- Output choice: on Bus each swash and tail servo is held at its bus slot (8 + servo),
+  -- numbered as before; on PWM the list is the PWM one, and a missing PWM servo stays missing.
+  local base = M.wizardServos(2, M.TAIL_VARIABLE, 4)
+  local pwm = M.outputServos(base, false)
+  check("output pwm count", #pwm, 4)
+  check("output pwm servo", pwm[2].servo, 1)
+  check("output number", pwm[4].number, 4)
+  local bus = M.outputServos(base, true)
+  check("output bus left slot", bus[2].servo, 9)
+  check("output bus left number", bus[2].number, 2)
+  check("output bus tail slot", bus[4].servo, 11)
+  check("output leaves input", base[2].servo, 1)
+  local short = M.wizardServos(4, M.TAIL_VARIABLE, 3)
+  check("pwm tail missing on PWM", M.outputServos(short, false)[4].missing, true)
+  check("bus tail not missing", M.outputServos(short, true)[4].missing, false)
+  check("bus tail slot past PWM count", M.outputServos(short, true)[4].servo, 11)
+
   -- Servo types.
   local cfg = {mid = 1520, min = -700, max = 700, rneg = 500, rpos = 500, rate = 50}
   check("type wide50", M.servoTypeOf(cfg), "wide50")
@@ -104,6 +121,28 @@ local function run(M)
   check("measured min", a, 1020)
   check("measured max", b, 1980)
   check("measured short", M.throttleFromMeasured(1400, 1600), nil)
+
+  -- Stick center: samples are {roll, pitch, yaw} in us (heli.test.js cases).
+  local st, c, ax = M.centreFromSamples({{1519, 1520, 1521}, {1520, 1521, 1520}, {1521, 1519, 1520}})
+  check("centre ok", st, "ok")
+  check("centre 1520", c, 1520)
+  check("centre is off", M.centreIsOff(1520, 1500), true)
+  check("centre not off", M.centreIsOff(1502, 1500), false)
+  check("centre no samples", M.centreFromSamples({}), "noSignal")
+  check("centre channel 0", M.centreFromSamples({{1500, 0, 1500}}), "noSignal")
+  check("centre moving", M.centreFromSamples({{1500, 1500, 1500}, {1530, 1500, 1500}}), "moving")
+  st, c, ax = M.centreFromSamples({{1520, 1540, 1520}})
+  check("centre trim", st, "trim")
+  check("centre trim value", c, 1527)
+  check("centre trim axis", ax, 2)
+  check("centre within 5 us", M.centreFromSamples({{1518, 1522, 1520}}), "ok")
+  st, c = M.centreFromSamples({{1700, 1700, 1700}})
+  check("centre range", st, "range")
+  check("centre first n", M.centreFromSamples({{1520, 1520, 1520}, {1600, 1500, 1500}}, 1), "ok")
+  check("suggested 1520", M.suggestedCentre({{1520, 1520, 1521}}, 1, 1500), 1520)
+  check("suggested right", M.suggestedCentre({{1501, 1500, 1500}}, 1, 1500), nil)
+  check("suggested elsewhere", M.suggestedCentre({{1590, 1590, 1590}}, 1, 1500), nil)
+  check("suggested trim", M.suggestedCentre({{1520, 1540, 1520}}, 1, 1500), nil)
 
   return failures
 end

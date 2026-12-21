@@ -126,6 +126,20 @@ local function loadPage(path)
   return assert(loadfile(path))()
 end
 
+-- Opens a leaf page with the menu's handler set and Back. A page can open
+-- another one (a jump out of a wizard, or a toolbar jump): that page takes the
+-- same handlers and the same Back. Menu and toolbar share this one wiring.
+local function openLeafPage(script, onBack, handlers)
+  loadPage(script).open({
+    onBack = onBack,
+    setEventHandler = handlers.setEventHandler,
+    setWakeupHandler = handlers.setWakeupHandler,
+    setPaintHandler = handlers.setPaintHandler,
+    setCleanupHandler = handlers.setCleanupHandler,
+    openScript = function(next) openLeafPage(next, onBack, handlers) end,
+  })
+end
+
 local function canOpenEntry(entry, taskGuard)
   if not taskGuard then return true end
   if not taskGuard.isRunning() then return false end
@@ -401,19 +415,12 @@ local function openScreen(nav, menus, rootEntries, screen, setEventHandler, setW
           if entry.menuId then
             openScreen(nav, menus, rootEntries, entry.menuId, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, taskGuard, armedState)
           elseif entry.script then
-            -- A page can open another one (a jump out of the wizard): that page takes the same handlers
-            -- and the same Back, which returns to this menu.
-            local function openPage(script)
-              loadPage(script).open({
-                onBack = goBack,
-                setEventHandler = setEventHandler,
-                setWakeupHandler = setWakeupHandler,
-                setPaintHandler = setPaintHandler,
-                setCleanupHandler = setCleanupHandler,
-                openScript = openPage,
-              })
-            end
-            openPage(entry.script)
+            openLeafPage(entry.script, goBack, {
+              setEventHandler = setEventHandler,
+              setWakeupHandler = setWakeupHandler,
+              setPaintHandler = setPaintHandler,
+              setCleanupHandler = setCleanupHandler,
+            })
           end
         end,
       })
@@ -528,6 +535,78 @@ end
 --   readArmed() and app/tool.lua's session.update subscription.
 function menu_container.openRoot(nav, rootEntries, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, menus, taskGuard, armedState)
   openScreen(nav, menus or {}, rootEntries, nil, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, taskGuard, armedState)
+end
+
+-- The entry the menus show for a target, and the screen that holds it, so a jump
+-- meets the same gates as a press on its tile. nil when no menu shows it.
+local function findTargetEntry(menus, rootEntries, matches)
+  local function scan(entries, screen, depth)
+    if depth > 8 then return nil end
+    for _, e in ipairs(entries or {}) do
+      if matches(e) then return e, screen end
+      if e.menuId and menus[e.menuId] then
+        local found, where = scan(menus[e.menuId].entries, e.menuId, depth + 1)
+        if found then return found, where end
+      end
+    end
+    return nil
+  end
+  return scan(rootEntries, nil, 0)
+end
+
+-- Opens a jump target from the dashboard toolbar instead of the root. The root
+-- goes on the navigation stack first, so Back from the target returns to the
+-- root as it would after a normal open. target is { menuId = ... } or
+-- { script = ... }. The target opens only if its tile would open now: the task
+-- and connection gates, the arming lock, and the guard of the screen it sits on.
+-- Otherwise the root opens, and a task that is not running gets its alert.
+function menu_container.openTarget(nav, menus, rootEntries, target, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, taskGuard, armedState)
+  menus = menus or {}
+  local function openBack(screen)
+    openScreen(nav, menus, rootEntries, screen, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, taskGuard, armedState)
+  end
+  local entry, where
+  if target and target.menuId then
+    entry, where = findTargetEntry(menus, rootEntries, function(e) return e.menuId == target.menuId end)
+  elseif target and target.script then
+    entry, where = findTargetEntry(menus, rootEntries, function(e) return e.script == target.script end)
+  end
+  if not entry then
+    openBack(nil)
+    return
+  end
+  if not canOpenEntry(entry, taskGuard) then
+    if taskGuard and (not taskGuard.isRunning()) and taskGuard.requestAlert then
+      taskGuard.requestAlert()
+    end
+    openBack(nil)
+    return
+  end
+  local screenGuard = where and menus[where] and menus[where].guard
+  if (entry.lockedWhileArmed == true and readArmed(armedState) == true) or not entryGuardAllows(entry, screenGuard) then
+    openBack(nil)
+    return
+  end
+  if entry.menuId then
+    nav.push(nil)
+    openBack(entry.menuId)
+    return
+  end
+  if not entry.script then
+    openBack(nil)
+    return
+  end
+  nav.push(nil)
+  local function back()
+    local _, parent = nav.pop()
+    openBack(parent)
+  end
+  openLeafPage(entry.script, back, {
+    setEventHandler = setEventHandler,
+    setWakeupHandler = setWakeupHandler,
+    setPaintHandler = setPaintHandler,
+    setCleanupHandler = setCleanupHandler,
+  })
 end
 
 return menu_container

@@ -28,7 +28,7 @@ Greyed out until the flight controller answers. Read-only while the model is arm
 
 ## Notes
 
-- Written to the flight controller EEPROM on Save. The flight controller takes these settings into the running governor only at start-up, so a save that changes one of them restarts the flight controller; without the restart the new value would be stored but not flown until the next power-up (#2780). A save that changes nothing does not restart. The restart is skipped while the model is armed. Turning the GOVERNOR feature on or off restarts it too (#2649).
+- Written to the flight controller EEPROM on Save. The flight controller takes these settings into the running governor only at start-up, so a save that changes one of them restarts the flight controller; without the restart the new value would be stored but not flown until the next power-up (#2780). A save that changes nothing does not restart, unless the restart of an earlier save was skipped or not seen ([Saving](../../../reference/saving.md#a-restart-that-was-not-seen)). The restart is skipped while the model is armed. Turning the GOVERNOR feature on or off restarts it too (#2649).
 
 ## Related
 

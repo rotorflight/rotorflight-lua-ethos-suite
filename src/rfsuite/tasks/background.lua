@@ -32,6 +32,8 @@ local logging = requireModule("tasks/logging.lua")
 local tuneHistory = requireModule("tasks/tune_history.lua")
 local audioEvents = requireModule("tasks/audio_events.lua")
 local audioSwitches = requireModule("tasks/audio_switches.lua")
+-- FC alerts as system toasts (Ethos 26.2+); does nothing without system.toast
+local statusToasts = requireModule("tasks/status_toasts.lua")
 local scheduler = Scheduler.new()
 local taskWatchdog = requireModule("lib/task_watchdog.lua")
 -- The same 3 s the tool waits for a heartbeat (app/tool.lua's
@@ -105,11 +107,9 @@ local function onSettingsUpdate(snapshot)
   memoryLogsEnabled = settingsStore.memoryLogsEnabled(snapshot)
 end
 
--- system.registerTask's `init` runs once for this task's whole lifetime,
--- not per model switch -- so if the radio's active model changes to one
--- with a different receiver protocol (S.Port <-> CRSF/ELRS) without the
--- background task itself reloading, `protocol`/`transport` would otherwise
--- stay stuck at whatever taskInit() first saw.
+-- The active model's receiver protocol (S.Port <-> CRSF/ELRS) can change
+-- without a model switch, when the pilot enables another RF module, and Ethos
+-- calls this task's `init` only at boot and on a model switch.
 --
 -- Detect-and-hold: only ACTS when detect()'s answer actually differs from
 -- the held `protocol` -- but still polls detect() itself every tick this
@@ -169,6 +169,9 @@ local function registerSubtasks()
   scheduler:add("audio_switches", 0.25, function()
     audioSwitches.wakeup(protocol)
   end)
+  scheduler:add("status_toasts", 0.25, function()
+    statusToasts.wakeup()
+  end)
   -- Only ever loadfile'd in taskInit, behind its own simulation check -- see
   -- tasks/sim_sensors.lua's own header for why it costs nothing otherwise.
   if simSensors then
@@ -204,17 +207,62 @@ local function revivePipeline(now)
     watchdog.revivals .. ")")
 end
 
-local function taskInit()
+-- Ethos calls `init` again on every model switch, in the same Lua state: the
+-- modules, their bus subscriptions and the settings are all still there. Doing
+-- the first-time setup again would add a second handler for each subscription
+-- and spend most of a callback's instruction limit, so only what belongs to the
+-- model that was left is dropped here.
+local function resumeAfterModelSwitch()
+  -- Through the old transport, as in checkTransportChange().
+  mspQueue:clear()
   transport, protocol, moduleNumber = mspTransportSelect.select()
   mspCommon.setTransport(transport)
-  session.setTelemetrySensors(telemetrySensors)
-  logging.setTelemetrySensors(telemetrySensors)
-  audioSwitches.setTelemetrySensors(telemetrySensors)
+  telemetrySensors.reset()
+  session.onModelSwitch()
+  -- Makes it look its switch sources up again.
+  audioSwitches.setSettings(settingsStore.load())
+  lastMemoryLogAt = nil
+  -- A fresh window rather than a minimum from the previous model. Guarded: if
+  -- no line was ever logged, the probe was never loaded.
+  if stackProbe then stackProbe.reset() end
+  -- A tick cut off by the switch is not a stall.
+  watchdog:beat()
+  registerSubtasks()
+  publishTaskStatus()
+end
+
+local started = false -- the one-time part of taskInit() has run
+local ready = false   -- finishInit() has run
+
+-- The part of the first init that needs the settings, run by taskWakeup() once
+-- they are read.
+local function finishInit()
   local initialSettings = settingsStore.load()
   logging.setSettings(initialSettings)
   audioEvents.setSettings(initialSettings)
   audioSwitches.setSettings(initialSettings)
   onSettingsUpdate(initialSettings)
+  -- Only ever loadfile'd here, behind this one check -- see
+  -- tasks/sim_sensors.lua's own header for why it costs nothing otherwise.
+  if system.getVersion().simulation == true then
+    simSensors = simSensors or requireModule("tasks/sim_sensors.lua")
+  end
+  registerSubtasks()
+  ready = true
+end
+
+local function taskInit()
+  if started then
+    -- Not ready: the first setup is still under way and simply carries on.
+    if ready then resumeAfterModelSwitch() end
+    return
+  end
+  started = true
+  transport, protocol, moduleNumber = mspTransportSelect.select()
+  mspCommon.setTransport(transport)
+  session.setTelemetrySensors(telemetrySensors)
+  logging.setTelemetrySensors(telemetrySensors)
+  audioSwitches.setTelemetrySensors(telemetrySensors)
   publishTaskStatus()
   bus.subscribe("settings.update", onSettingsUpdate)
   bus.subscribe("msp.request", function(message)
@@ -232,20 +280,16 @@ local function taskInit()
     end
     mspQueue:add(message)
   end)
-  lastMemoryLogAt = nil
-  -- A reloaded task (a model switch reloads it) starts a fresh window rather
-  -- than reporting a minimum from its previous life. Guarded: on a first boot
-  -- that has never logged a line, the probe was never loaded.
-  if stackProbe then stackProbe.reset() end
-  -- Only ever loadfile'd here, behind this one check -- see
-  -- tasks/sim_sensors.lua's own header for why it costs nothing otherwise.
-  if system.getVersion().simulation == true then
-    simSensors = simSensors or requireModule("tasks/sim_sensors.lua")
-  end
-  registerSubtasks()
 end
 
 local function taskWakeup()
+  if not ready then
+    -- A slice of settings.ini per tick: in one go it can take more than half of
+    -- the instructions Ethos allows this callback.
+    if settingsStore.loadStep() then finishInit() end
+    return
+  end
+
   local now = os.clock()
   if watchdog:due(now) then revivePipeline(now) end
   watchdog:start(now)
@@ -262,6 +306,8 @@ local function taskWakeup()
   if not lastTaskStatusAt or (now - lastTaskStatusAt) >= TASK_STATUS_INTERVAL then
     publishTaskStatus(now)
   end
+  -- Reads settings.ini again after a page saved it; nothing to do otherwise.
+  settingsStore.loadStep()
 end
 
 local function taskEvent()

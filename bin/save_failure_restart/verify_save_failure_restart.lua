@@ -12,6 +12,8 @@
 -- It pins:
 --   1. a save whose source writes were acknowledged and whose EEPROM write failed shows the "may already
 --      be using the new values" text, with a Restart FC button, and pressing it publishes MSP_REBOOT;
+--   6. an error in the page after the EEPROM write was acknowledged is not reported as a failed save;
+--   7. a dialog answered by a button is let go of;
 --   2. a save whose first source write itself failed shows the plain "not saved" text, without the restart;
 --   3. a save with no source written (every source skipped) shows the plain text, without the restart;
 --   4. a save whose first source was written and whose second source write failed shows the running
@@ -76,14 +78,22 @@ _G.KEY_ENTER_LONG, _G.KEY_RTN_BREAK, _G.KEY_EXIT_BREAK, _G.KEY_ENTER_BREAK = 5, 
 local scenario = {}
 local published = {}
 package.loaded["rfsuite.lib.bus"] = {
-  subscribe = function() end, unsubscribe = function() end,
+  subscribe = function(topic, handler) if topic == "session.update" and LAST_SESSION_UPDATE then handler(LAST_SESSION_UPDATE) end end,
+  unsubscribe = function() end,
   publish = function(topic, msg)
+    if topic == "session.update" then LAST_SESSION_UPDATE = msg return end
     if topic ~= "msp.request" or type(msg) ~= "table" then return end
     published[#published + 1] = msg.kind
     if msg.kind == "source" then
       if scenario.refuseKey == msg.key then msg.onError("refused") else msg.onWritten() end
     elseif msg.kind == "eeprom" then
-      if scenario.eepromRefused then msg.onError("refused") else msg.onWritten() end
+      if scenario.eepromRefused then
+        msg.onError("refused")
+      else
+        -- As tasks/msp/queue.lua _deliver(): an error in the callback is reported to onError.
+        local ok = pcall(msg.onWritten)
+        if not ok then msg.onError("callback_error") end
+      end
     elseif msg.kind == "reboot" then
       msg.onWritten()
     end
@@ -154,10 +164,12 @@ local function newRuntime(sources)
     sources = sources,
     opts = opts,
   })
+  rt.mcuId = "TEST-MCU"  -- a confirmed board: the page saves to it (#2869)
   rt:buildChrome()    -- registers the wakeup handler the runtime drives the dialogs from
   rt.busy = false     -- buildChrome() starts a load; the save starts from a loaded, idle page
   rt.dirty = true     -- a save needs unsaved changes (canSave)
   rt.loaded = true
+  rt.loadedMcuId = "TEST-MCU"  -- the board the data was read from (#2869)
   rt.data = {mixer = {value = 1}, yaw = {value = 2}}
   return rt, function() return wakeup end
 end
@@ -276,6 +288,56 @@ rt5e.armedUnconfirmed = false
 rt5e:restartAfterFailedSave()
 check("5e. restartAfterFailedSave() marks runtime busy and publishes MSP_REBOOT when disarmed",
   rt5e.busy == true and #published == 1 and published[1] == "reboot")
+
+-- 6. The FC acknowledged the EEPROM write, and the page's own work after it raised (out of memory,
+-- the instruction limit): the values are stored, so no "Save failed", and the page is usable again.
+scenario = {}
+dialogs, published = {}, {}
+local rt6, getWakeup6 = newRuntime({sourceFor("mixer", true)})
+rt6.onSaved = function() error("not enough memory") end
+rt6:performSave(function() end)
+for _ = 1, 5 do getWakeup6()() end
+check("6a. an error after the acknowledged EEPROM write shows no failure", lastDialog() == nil,
+  "message=" .. tostring(lastDialog() and lastDialog().message))
+check("6b. ... and the page is not left busy", rt6.busy == false and rt6.activeDialog == nil)
+
+-- 7. An answered dialog is let go of, so saves on a page that stays open do not add up.
+local rt7 = newRuntime({sourceFor("mixer", true)})
+local ran = 0
+for _ = 1, 3 do
+  local args = {buttons = {{label = "OK", action = function() ran = ran + 1; return true end}}}
+  rt7:openMessageDialog(args)
+  args.buttons[1].action()
+  args.buttons[1].action()
+end
+check("7a. each answered dialog ran its action once", ran == 3, "ran=" .. ran)
+check("7b. ... and none is kept", #rt7.messageDialogs == 0, "kept=" .. #rt7.messageDialogs)
+
+-- 8. A page that restarts the FC after a save owes that restart whatever else happens.
+local function rebootCount()
+  local count = 0
+  for _, kind in ipairs(published) do if kind == "reboot" then count = count + 1 end end
+  return count
+end
+scenario = {}
+dialogs, published = {}, {}
+local rt8a, getWakeup8a = newRuntime({sourceFor("mixer", true)})
+rt8a.rebootAfterSave = true
+rt8a.onSaved = function() error("not enough memory") end
+rt8a:performSave(function() end)
+for _ = 1, 5 do getWakeup8a()() end
+check("8a. an error in the page's own work still restarts the FC, once", rebootCount() == 1, rebootCount())
+
+published = {}
+local rt8b = newRuntime({sourceFor("mixer", true)})
+rt8b.rebootAfterSave = true
+local savedWith
+rt8b.onSaved = function(rt) savedWith = rt.data.mixer.value end
+rt8b:performSave(function() end)
+rt8b:dispose()
+check("8b. a page closed between the acknowledgement and its next wakeup still restarts the FC",
+  rebootCount() == 1, rebootCount())
+check("8c. ... and its onSaved ran with the saved data", savedWith == 1, savedWith)
 
 if SELF_TEST then
   if failures > 0 then

@@ -11,7 +11,12 @@ Source: `src/rfsuite/widgets/dashboard.lua`.
 Open it by sliding up on the dashboard, or with a long press of PAGE. Close it
 by sliding down or pressing the rotary down. It closes by itself after 10
 seconds without a touch or key press. While it is open the dashboard behind it
-is dimmed.
+is dimmed. The tiles share the full width of the bar, so the row is centred
+on the screen.
+What each tile opens is set under **System → Settings → Dashboard → Toolbar**; see
+[Toolbar settings](../pages/settings/dashboard/toolbar.md).
+
+![Toolbar tile row, centred](screenshots/toolbar-centred.png)
 
 | Tile | Does | Greyed out when |
 | --- | --- | --- |
@@ -36,6 +41,15 @@ fifteen seconds after the link came up when the flight controller reports neithe
 nor the System Status word. A flight controller whose arm-state reading arrives late, within
 that wait, is still held until the reading is in. A model that is already armed when the link comes up therefore
 gets none of those reads while it is armed, and the connect waits for the disarm.
+
+## Focus frame
+
+While the dashboard widget has focus, a 3 px yellow frame runs around it. Focus
+comes from the rotary: a short press on it selects the widget. The frame is the
+sign that the long PAGE press and the Exit key reach the toolbar and the info
+panel. Without it, a long PAGE press does nothing.
+
+![Dashboard with the focus frame](screenshots/focus-frame-2-focused.png)
 
 ## Armed warning
 
@@ -125,6 +139,17 @@ from System Config, the others from System Status, so each banner needs its
 own sensor selected. Critical problems are red, warnings amber. When
 more than one is active, the banner adds a count, for example
 `GYRO OVERFLOW (+2)`. The banner goes away by itself when the problem clears.
+
+On **Ethos 26.2 and later**, the same alert is shown as an Ethos system toast
+instead, by the suite's background task. It appears at the bottom of whatever
+screen is up, not only the dashboard, and works even if the dashboard is not
+loaded. A toast only stays up for a few seconds, so it appears when a problem
+starts and again when the top problem or the count changes. A critical (red)
+alert comes back every 30 seconds while it lasts, for 10 seconds each time; a
+warning (amber) shows once, for 6 seconds, each time it starts. A problem must
+hold for half a second before it is shown. Touch a toast to close it. The
+dashboard then draws no banner for these, so the alert is not shown twice; the
+"background task not running" banner stays on the dashboard.
 
 | Banner | Level | Shown while |
 | --- | --- | --- |

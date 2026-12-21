@@ -1,0 +1,7 @@
+{
+  "id": "audio-events-wakeup-measurement",
+  "name": "Audio event wakeup heap and instruction measurements",
+  "step": "Measure audio-events wakeup cost",
+  "script": "bin/perf/measure_audio_events_wakeup.lua",
+  "rationale": "Issue #2610 removed eight connection guards from the audio events announce* functions, because wakeup returns on a disconnected tick before any of them runs. This job measures the current production audio_events.lua: retained parse and runtime heap, connected and disconnected wakeup instructions, and the cost of ensureSettings() and rememberCurrent(). It fails when a disconnected wakeup costs as much as a connected one, which would mean the early return is gone. It also fails when the disconnect falling edge stops resetting what a reconnect must start over: the timer audio, the low-voltage hold, the repeat counts of every episode group, and the ESC temperature level. The --self-test strips each of those resets from a copy and requires the check to fail on it, so the check cannot go blind. Time-gated paths (hold, repeat and speakingUntil) are not sampled, because the clock is fixed; their behaviour is covered by bin/audio_events/verify_audio_events.lua."
+}

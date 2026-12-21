@@ -274,6 +274,11 @@ local function loadWorld(mut)
   local cache = {}
   local function shim(name)
     if cache[name] ~= nil then return cache[name] end
+    -- model_preferences reads the legacy audio events once, in its migration. Nothing is needed from them here.
+    if name == "lib/settings_store.lua" then
+      cache[name] = {load = function() return {events = {}} end, audioEvents = function(s) return s.events or {} end}
+      return cache[name]
+    end
     assert(LIB[name], "unexpected dependency in the library world: " .. tostring(name))
     local text = readReal(SRC .. "/" .. name)
     if mut and mut[name] then text = mut[name](text) end
@@ -472,7 +477,8 @@ local function newRig(sessionSource)
       return { print = function() end, msp = function() end, format = function() end,
         mspEnabled = function() return false end }
     elseif name == "lib/settings_store.lua" then
-      return { load = function() return {} end, simulatedApiVersionMode = function() return false end,
+      return { load = function() return {} end, audioEvents = function() return {} end,
+        simulatedApiVersionMode = function() return false end,
         syncNameEnabled = function() return false end }
     elseif name == "lib/battery_profile_index.lua" then
       return { fromTelemetrySensor = function() return nil end, index0 = function() return nil end }
@@ -603,16 +609,26 @@ local function partSession(sessionSource)
     check("a controller that answers with no name leaves the recorded one alone",
       storeOf(id):find('name="Goblin 800"', 1, true) ~= nil)
 
-    -- A rename published via craft.name.saved while connected updates session and store
-    blank.bus.publish("craft.name.saved", "Goblin 900")
+    -- A rename published via craft.name.saved while connected updates session and store. The
+    -- payload names the connection it was saved on: the epoch of the current snapshot.
+    local epoch = blank.bus.lastSnapshot and blank.bus.lastSnapshot.connectionEpoch
+    check("the session publishes the connection epoch", epoch ~= nil)
+    blank.bus.publish("craft.name.saved", {name = "Goblin 900", connectionEpoch = epoch})
     blank.tick()
     check("a rename via craft.name.saved updates the store immediately while connected",
       blank.bus.lastSnapshot and blank.bus.lastSnapshot.craftName == "Goblin 900"
         and storeOf(id):find('name="Goblin 900"', 1, true) ~= nil,
       "store: " .. tostring(storeOf(id)))
 
+    -- A save that was sent on an earlier connection is not this connection's name
+    blank.bus.publish("craft.name.saved", {name = "Goblin 1000", connectionEpoch = (epoch or 0) - 1})
+    blank.tick()
+    check("a save finished after a reconnect, on an earlier connection, is refused",
+      blank.bus.lastSnapshot and blank.bus.lastSnapshot.craftName == "Goblin 900"
+        and storeOf(id):find('name="Goblin 1000"', 1, true) == nil)
+
     -- An empty craft.name.saved is ignored
-    blank.bus.publish("craft.name.saved", "")
+    blank.bus.publish("craft.name.saved", {name = "", connectionEpoch = epoch})
     blank.tick()
     check("an empty craft.name.saved leaves the recorded name alone",
       blank.bus.lastSnapshot and blank.bus.lastSnapshot.craftName == "Goblin 900"
@@ -622,7 +638,7 @@ local function partSession(sessionSource)
   resetFs()
   do
     local offlineRig = newRig(sessionSource)
-    offlineRig.bus.publish("craft.name.saved", "Ignored")
+    offlineRig.bus.publish("craft.name.saved", {name = "Ignored", connectionEpoch = 1})
     check("craft.name.saved while disconnected writes no store", storeOf("unknown") == nil)
   end
 end

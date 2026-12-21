@@ -169,9 +169,10 @@ if page then
   check("page uses this codec", page:find("lib/msp_srxl2_esc_config.lua", 1, true) ~= nil)
 end
 
+local menuData = readFile(SUITE .. "/app/menu_data.lua")
 local tool = readFile(SUITE .. "/app/tool.lua")
-local row = tool and tool:match("[^\n]*app/pages/esc_motors_srxl2%.lua[^\n]*")
-check("menu row present in app/tool.lua", row ~= nil)
+local row = menuData and menuData:match("[^\n]*app/pages/esc_motors_srxl2%.lua[^\n]*")
+check("menu row present in app/menu_data.lua", row ~= nil)
 if row then
   -- ESC_SENSOR_PROTO_SRXL2 in the firmware's pg/esc_sensor.h enum, and
   -- lib/msp_esc_sensor_config.lua's SRXL2 from API 12.10.

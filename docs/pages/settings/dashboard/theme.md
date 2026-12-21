@@ -38,9 +38,10 @@ between. A suite update does not touch this folder, so your themes are kept.
 - If a user theme cannot be loaded, the dashboard shows **Default** in its
   place. That happens when its folder is gone, its `init.lua` or a phase file
   has an error, or a phase file is missing. The choice stays saved, so the
-  theme comes back when you fix or restore the folder. This page shows
-  **Default** for a theme whose folder is gone, though, and saving the page
-  stores that. The error is written to the Lua log as
+  theme comes back when you fix or restore the folder. This page shows a
+  stored theme whose folder is gone as `<folder> (not installed)` (a folder name longer than five characters is cut to five and `...`) instead of
+  **Default**, and saving the page keeps the stored choice until you pick
+  another theme. The error is written to the Lua log as
   `[dashboard] user theme ... not loaded, using Default`.
 - `@i18n(...)@` tags are not translated in user themes. Write titles as the
   plain text you want shown.

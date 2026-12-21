@@ -1,0 +1,7 @@
+{
+  "id": "settings-page-wiring",
+  "name": "The shared settings page saves, asks on Back with unsaved changes, and drops its state when Ethos closes the tool",
+  "step": "Check the Dashboard Toolbar settings page through the shared settings page wiring",
+  "script": "bin/settings_page/verify_settings_page.lua",
+  "rationale": "Issue #2890: the Save, Back and cleanup wiring was copied into settings_general.lua and settings_dashboard_toolbar.lua. The toolbar copy had got less wiring than the general one (the cleanup handler came later, found in review of PR #2889), so the two drifted. Both pages now use app/settings_page.lua.\n\nThe harness drives the real toolbar page and the real shared module: an edited slot saves once and publishes, a refused save shows the failure dialog and publishes nothing, Back with unsaved changes asks and Discard leaves and clears the handlers, a clean page leaves at once, and after Ethos closes the tool Back, Save and the slot setters do nothing. Checked by mutation: with the cleanup handler removed from the shared module the cleanup checks fail."
+}

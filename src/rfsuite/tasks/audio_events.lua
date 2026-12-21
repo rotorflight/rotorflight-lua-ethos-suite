@@ -47,12 +47,10 @@ local alertState = {}
 -- Minimum gap between "control limit" callouts while the controls keep
 -- hitting their limit.
 local CONTROL_LIMIT_REPEAT_SECONDS = 3
--- What separates "the pack is gone" from "the pack is low". A disconnected
--- main battery reads as no voltage at all, and the lowest a flight pack is
--- ever taken to is far above this, so nothing a discharge can reach falls
--- inside the window. The same number and the same test the EdgeTX suite's
--- lib/audio.lua uses (MAIN_POWER_LOST_VOLTS, Audio.mainPowerLost).
-local MAIN_POWER_LOST_VOLTS = mainPower.THRESHOLD_VOLTS
+-- What separates "the pack is gone" from "the pack is low" is decided in
+-- lib/main_power.lua (the 1.0 V test the EdgeTX suite's lib/audio.lua uses,
+-- plus a per-cell threshold and the unplug pattern since #2840); this task
+-- only reads the published flags.
 -- How often a main-power alert repeats while the pack stays gone.
 local MAIN_POWER_REPEAT_SECONDS = 10
 -- The sound each main-power announcement would like the sound packs to gain,
@@ -92,7 +90,28 @@ local TELEMETRY_LOST_SOUNDS = {
 local TELEMETRY_OK_SOUNDS = {
   {"events", "alerts/telemetryok.wav"},
 }
+-- A flight's Tune Advisor data written to the radio (tasks/tune_history.lua
+-- publishes "tune_history.saved"). Until then it is only in the flight
+-- controller's RAM, so this is the pilot's cue that the pack can come out.
+local TUNE_SAVED_SOUNDS = {
+  {"events", "alerts/tunesaved.wav"},
+}
+-- How long "Tune data saved" holds the speaking gate
+local TUNE_SAVED_SPEAK_SECONDS = 1.5
+-- Set by the save, cleared once spoken (or dropped with the setting off)
+local tuneSavedPending = false
 local craftNameAnnounced = false
+-- On Connect (#2880, as the EdgeTX suite). Each is latched per connection and cleared on a
+-- disconnect: the connected pack's profile is spoken once, the pack is judged once, and the
+-- SmartFuel level is spoken once.
+local batteryProfileAnnounced = false
+local packJudged = false
+local packVerdict = nil
+local packPerCell = nil
+local packVoltage = nil
+local packSpoken = false
+local initialFuelAnnounced = false
+local initialFuelWaitUntil = nil
 local lastSmartfuelAnnounced = nil
 -- Whether a numeric fuel reading has been evaluated yet, as opposed to merely
 -- being present. See announceSmartfuel() for why the two are not the same thing.
@@ -110,6 +129,10 @@ local adjChangedAt = nil
 -- window above that is what turns a burst of clicks into one announcement.
 local ADJ_SETTLE_SECONDS = 0.35
 local speakingUntil = 0
+-- The same deadline, but kept through a disconnect, which resets speakingUntil:
+-- a callout queued before the link went is still playing. announceTuneSaved()
+-- waits for it too. Reset by audio_events.reset().
+local spokenUntil = 0
 -- State changes that had to wait for the speaking gate in the current tick.
 -- Their key is left out of `previous` by rememberCurrent(), so the same change
 -- is compared again on the next tick and spoken then (issue #2503). Cleared by
@@ -137,8 +160,23 @@ local GOVERNOR_FILES = {
   [6] = "lost-hs.wav",
   [7] = "autorot.wav",
   [8] = "bailout.wav",
+  [9] = "bypass.wav",
   [100] = "disabled.wav",
   [101] = "disarmed.wav",
+}
+
+-- The setting that switches each governor state on or off (#2880). Only the states with a sound.
+local GOVERNOR_STATE_KEYS = {
+  [0] = "governor_state_off",
+  [1] = "governor_state_idle",
+  [2] = "governor_state_spoolup",
+  [3] = "governor_state_recovery",
+  [4] = "governor_state_active",
+  [5] = "governor_state_thr_off",
+  [6] = "governor_state_lost_hs",
+  [7] = "governor_state_autorot",
+  [8] = "governor_state_bailout",
+  [9] = "governor_state_bypass",
 }
 
 local SMARTFUEL_THRESHOLDS = {
@@ -167,12 +205,20 @@ local AUDIO_SESSION_KEYS = {
   "tempEsc",
   "becVoltage",
   "mainPowerLost",
+  "mainPowerFalling",
+  "mainPowerBackAbove",
   "fuelPercent",
   "adjFunction",
   "adjValue",
   "timerLive",
   "timerTarget",
   "smartfuelModelType",
+  "powerAlerts",
+  "tempMcu",
+  "current",
+  "escCurrentLimit",
+  "rescueSensor",
+  "telemetryCellCount",
 }
 
 local function fileExists(path)
@@ -263,6 +309,7 @@ end
 local function markSpoken(now, duration)
   local untilAt = now + duration
   if untilAt > speakingUntil then speakingUntil = untilAt end
+  if untilAt > spokenUntil then spokenUntil = untilAt end
 end
 
 local function updateRollingAverage(key, value, window)
@@ -350,8 +397,13 @@ local function onSettingsUpdate(snapshot)
   if events.adj_f ~= true then adjWavs = nil end
 end
 
+local function onTuneSaved()
+  tuneSavedPending = true
+end
+
 bus.subscribe("session.update", onSessionUpdate)
 bus.subscribe("settings.update", onSettingsUpdate)
+bus.subscribe("tune_history.saved", onTuneSaved)
 
 local function ensureSettings()
   if not settings then
@@ -468,13 +520,17 @@ local function announceBatteryProfile(now)
   -- change look like "no change" and go unspoken.
   local value = batteryProfileIndex.index0(session.batteryProfile)
   local last = batteryProfileIndex.index0(previous.batteryProfile)
-  if value == nil or last == nil or value == last then return end
+  if value == nil then return end
+  -- On connect the pack's profile is spoken once, as the EdgeTX suite does (#2880); after that
+  -- only a change is.
+  if batteryProfileAnnounced and (last == nil or value == last) then return end
 
   local capacity = batteryProfileCapacity(value)
   if not capacity then return end
   local cells = batteryProfileCellCount(value)
 
   if not canSpeak(now) then holdPrevious.batteryProfile = true; return end
+  batteryProfileAnnounced = true
   local spokenFor = SPEAK_WAV_SECONDS + SPEAK_NUM_SECONDS
   if cells then spokenFor = spokenFor + SPEAK_NUM_SECONDS + SPEAK_WAV_SECONDS end
   markSpoken(now, spokenFor)
@@ -490,7 +546,7 @@ end
 
 local function announceGovernor(now)
   if not events.governor then return end
-  if session.connected ~= true or session.isArmed ~= true then return end
+  if session.isArmed ~= true then return end
   local mode = tonumber(session.governorMode)
   if mode == nil or mode == 0 then return end
 
@@ -499,6 +555,9 @@ local function announceGovernor(now)
   if value == nil or last == nil or value == last then return end
   local file = GOVERNOR_FILES[math.floor(value)]
   if not file then return end
+  -- Each state has its own switch on Settings > Audio > Events > Governor (#2880).
+  local stateKey = GOVERNOR_STATE_KEYS[math.floor(value)]
+  if stateKey and events[stateKey] == false then return end
   if not canSpeak(now) then holdPrevious.governorState = true; return end
   markSpoken(now, SPEAK_WAV_SECONDS)
   playGovernor(file)
@@ -549,6 +608,17 @@ local function hapticFor(group)
   if events[group .. "_haptic"] then haptic() end
 end
 
+-- An unplugged pack does not read 0 V at once: the ESC's capacitors discharge slowly and
+-- the reading passes every battery threshold on the way down (#2840). While the session
+-- sees that happening (mainPowerFalling) or has already called it (mainPowerLost), Low
+-- voltage and the SmartFuel callouts stay quiet, so the pilot hears Main power lost first
+-- instead of a run of battery warnings. Only while the main power alert is switched on:
+-- with it off, holding them back would leave the pilot with nothing at all.
+local function batteryWarningsHeld()
+  if not events.main_power_lost then return false end
+  return session.mainPowerLost == true or session.mainPowerFalling == true
+end
+
 local function announceVoltage(now)
   if not events.voltage then
     lastAlertAt.voltage = nil
@@ -556,7 +626,9 @@ local function announceVoltage(now)
     lowVoltageHoldStart = nil
     return
   end
-  if session.connected ~= true then
+  -- Restart the hold too: a fall that turns out to be a sag after all gets the full
+  -- voltage_hold before Low voltage, as any other dip does.
+  if batteryWarningsHeld() then
     lowVoltageHoldStart = nil
     return
   end
@@ -582,6 +654,14 @@ local function announceVoltage(now)
 
   local cellVoltage = voltage / cellCount
   if cellVoltage >= warnCell then
+    -- A sounding alert clears only once the pack is voltage_reset millivolts per cell above the
+    -- warning line (#2880, as the EdgeTX suite). Between the line and that margin it stays silent
+    -- and keeps its place, so a pack hovering on the line does not call out every few seconds.
+    local reset = (tonumber(events.voltage_reset) or 100) / 1000
+    if lastAlertAt.voltage and cellVoltage < warnCell + reset then
+      lowVoltageHoldStart = nil
+      return
+    end
     lastAlertAt.voltage = nil
     endEpisode("voltage")
     lowVoltageHoldStart = nil
@@ -630,14 +710,14 @@ end
 -- whose pack is not measured at all quiet: the pack reads as gone rather than
 -- merely low, it has read a real voltage at some point this connection, and a
 -- BEC voltage is there beside it -- without one there is no evidence anything
--- is still powered. The same test as the EdgeTX suite's lib/audio.lua
--- (Audio.mainPowerLost); decoding "gone" as total voltage rather than per
--- cell is the other half of why this is its own function and not a branch of
--- announceVoltage(). Not armed-gated, for the same reason it is not there:
--- the pack-seen latch already keeps a bench setup with no pack attached quiet,
--- and a pack that goes while the model sits on the ground is still a fault.
--- The test itself is lib/main_power.lua, evaluated by tasks/session.lua on every voltage
--- change (#2358), so the audio alert and the dashboard banner cannot disagree.
+-- is still powered. It started as the same test as the EdgeTX suite's
+-- lib/audio.lua (Audio.mainPowerLost); #2840 added a per-cell threshold and
+-- the unplug pattern, see lib/main_power.lua. Not armed-gated, for the same
+-- reason it is not there: the pack-seen latch already keeps a bench setup with
+-- no pack attached quiet, and a pack that goes while the model sits on the
+-- ground is still a fault. The test itself is lib/main_power.lua, evaluated by
+-- tasks/session.lua on every telemetry tick (#2358, #2840), so the audio alert
+-- and the dashboard banner cannot disagree.
 local function mainPowerLost()
   return session.mainPowerLost == true
 end
@@ -653,13 +733,14 @@ local function announceMainPowerLost(now)
     mainPowerLostActive = false
     return
   end
-  if session.connected ~= true then return end
-
   local voltage = tonumber(session.voltage)
   if voltage == nil then return end
 
   if not mainPowerLost() then
-    if voltage > MAIN_POWER_LOST_VOLTS and mainPowerLostActive then
+    -- Above the line the pack was lost under (#2840, #2855): the per-cell line once that test
+    -- applies in this connection, 1.0 V otherwise. The session holds the latch and publishes it.
+    local backAbove = tonumber(session.mainPowerBackAbove) or mainPower.THRESHOLD_VOLTS
+    if voltage > backAbove and mainPowerLostActive then
       mainPowerLostActive = false
       lastAlertAt.main_power = nil
       -- The voice goes out whether or not a sound file resolves, the same as
@@ -721,6 +802,24 @@ local function announceTelemetryRecovered(now)
   haptic()
 end
 
+-- Spoken once per save, after whatever the disarm itself set off (the flight
+-- stats, a voltage callout) has finished. Not gated on the link: a pilot who
+-- unplugs the pack the moment the save lands still gets told it is safe.
+local function announceTuneSaved(now)
+  if not tuneSavedPending then return end
+  if not events.tune_saved then
+    tuneSavedPending = false
+    return
+  end
+  -- After any callout still playing, also one queued before a disconnect
+  if not canSpeak(now) or now < spokenUntil then return end
+  tuneSavedPending = false
+  local path = firstResolvedSound(TUNE_SAVED_SOUNDS)
+  if not path then return end
+  system.playFile(path)
+  markSpoken(now, TUNE_SAVED_SPEAK_SECONDS)
+end
+
 -- The flight controller has gone quiet while the RF link is up (#2664). session.lua
 -- decides that and publishes each edge; this announces it. A lost RF link is the
 -- radio's own announcement, so it is not spoken here.
@@ -733,38 +832,217 @@ local function watchFlightControllerTelemetry(now)
   if silent then announceTelemetryLost(now) else announceTelemetryRecovered(now) end
 end
 
+-- The ESC temperature (#2880, as the EdgeTX suite): two levels per model, Warning and Critical,
+-- set on Setup > Power > Alerts. Both speak the same file; only Critical vibrates. Recovering is
+-- silent. A level reached from below speaks at once and starts its own count of repeats, so a
+-- rise from Warning to Critical is not held back by the repeat spacing.
+local ESC_TEMP_NONE, ESC_TEMP_WARN, ESC_TEMP_CRITICAL = 0, 1, 2
+local ESC_TEMP_DEFAULT_WARN, ESC_TEMP_DEFAULT_CRITICAL = 90, 110
+local escTempLevel = ESC_TEMP_NONE
+
+local function escTempLevels()
+  local alerts = session.powerAlerts
+  local warn = tonumber(alerts and alerts.escTempWarn) or ESC_TEMP_DEFAULT_WARN
+  local critical = tonumber(alerts and alerts.escTempCritical) or ESC_TEMP_DEFAULT_CRITICAL
+  if critical < warn then critical = warn end
+  return warn, critical
+end
+
 local function announceEscTemp(now)
-  if not events.temp_esc then return end
-  if session.connected ~= true then return end
+  if not events.temp_esc then
+    lastAlertAt.temp_esc = nil
+    endEpisode("temp_esc")
+    escTempLevel = ESC_TEMP_NONE
+    return
+  end
 
   local temp = tonumber(session.tempEsc)
   if temp == nil then return end
-  local threshold = tonumber(events.escalertvalue) or 90
   local avgTemp = updateRollingAverage("temp_esc", temp, 5)
-  if avgTemp < threshold then
+  local warn, critical = escTempLevels()
+  local level = ESC_TEMP_NONE
+  if avgTemp >= critical then
+    level = ESC_TEMP_CRITICAL
+  elseif avgTemp >= warn then
+    level = ESC_TEMP_WARN
+  end
+  if level == ESC_TEMP_NONE then
     lastAlertAt.temp_esc = nil
     endEpisode("temp_esc")
+    escTempLevel = ESC_TEMP_NONE
     return
   end
+
+  if level > escTempLevel then
+    lastAlertAt.temp_esc = nil
+    endEpisode("temp_esc")
+  end
+  escTempLevel = level
 
   if lastAlertAt.temp_esc and (now - lastAlertAt.temp_esc) < 10 then return end
   if not mayAnnounce("temp_esc") then return end
   lastAlertAt.temp_esc = now
   countAnnouncement("temp_esc")
   playAlert("esctemp.wav")
-  hapticFor("temp_esc")
+  if level == ESC_TEMP_CRITICAL then hapticFor("temp_esc") end
 end
 
-local function announceBecRxVoltage(now)
-  if not (events.bec_voltage or events.rx_voltage) then return end
+-- Rescue (#2880, as the EdgeTX suite). Spoken on its two edges only: a rescue starting and a
+-- rescue ending. The phases in between are not spoken, and there is no repeat and no vibration.
+-- A first reading -- after a connect, or after both switches were off -- is only recorded, so a
+-- rescue already under way is not announced as if it had just begun. The reading is the System
+-- Status word when the flight controller sends it, otherwise the rescue sensor.
+local rescueLast = nil
+local RESCUE_SPEAK_SECONDS = 1.0
+
+local function rescueReading()
+  local status = session.systemStatus
+  if status and status.rescueState ~= nil then return tonumber(status.rescueState) end
+  return tonumber(session.rescueSensor)
+end
+
+local function announceRescue(now)
+  if not (events.rescue_active or events.rescue_off) or session.connected ~= true then
+    rescueLast = nil
+    return
+  end
+  local value = rescueReading()
+  if value == nil then return end
+  local active = value ~= 0
+  if rescueLast == nil then
+    rescueLast = active
+    return
+  end
+  if rescueLast == active then return end
+  -- Left unrecorded while an earlier callout plays, so the next wakeup speaks it.
+  if not canSpeak(now) then return end
+  rescueLast = active
+  if active and events.rescue_active then
+    markSpoken(now, RESCUE_SPEAK_SECONDS)
+    playAlert("rescue_on.wav")
+  elseif not active and events.rescue_off then
+    markSpoken(now, RESCUE_SPEAK_SECONDS)
+    playAlert("rescue_off.wav")
+  end
+end
+
+-- The flight controller's MCU temperature (#2880). The warning level speaks; the critical level
+-- speaks as well and vibrates. Both repeat every 10 s while the temperature holds.
+local function announceMcuTemp(now)
+  if not events.mcu_temperature then
+    lastAlertAt.mcu_temperature = nil
+    endEpisode("mcu_temperature")
+    return
+  end
   if session.connected ~= true then return end
 
+  local temp = tonumber(session.tempMcu)
+  if temp == nil then return end
+  local avgTemp = updateRollingAverage("mcu_temperature", temp, 5)
+  local warn = tonumber(events.mcu_threshold) or 80
+  if avgTemp < warn then
+    lastAlertAt.mcu_temperature = nil
+    endEpisode("mcu_temperature")
+    return
+  end
+
+  if lastAlertAt.mcu_temperature and (now - lastAlertAt.mcu_temperature) < 10 then return end
+  if not mayAnnounce("mcu_temperature") then return end
+  -- Same speech gate as the other announcements: it waits for a running one to finish.
+  if not canSpeak(now) then return end
+  lastAlertAt.mcu_temperature = now
+  countAnnouncement("mcu_temperature")
+  markSpoken(now, SPEAK_WAV_SECONDS)
+  playStatus("mcu.wav")
+  -- A critical line below the warning line is no critical level: it does not vibrate.
+  local critical = tonumber(events.mcu_critical) or 95
+  if critical >= warn and avgTemp >= critical then haptic() end
+end
+
+-- The ESC load (#2880): the current as a share of the model's speed controller limit
+-- (Setup > Power > Preferences). Armed only, as the EdgeTX suite does: on the ground the load says
+-- nothing about the flight. Two levels, each spoken once when it has held for esc_load_hold
+-- seconds; a level clears only ESC_LOAD_CLEAR_MARGIN percent below its line, so a load wobbling
+-- on a line does not speak again and again.
+local ESC_LOAD_CLEAR_MARGIN = 5
+local ESC_LOAD_NONE, ESC_LOAD_WARN, ESC_LOAD_CRITICAL = 0, 1, 2
+local escLoadLevel = ESC_LOAD_NONE
+-- The level a rise is waiting to reach, and when that wait began. A rise to another level starts
+-- its own hold: time spent above the warning line does not count toward the critical one.
+local escLoadPending = nil
+local escLoadRiseAt = nil
+
+local function resetEscLoadRise()
+  escLoadPending = nil
+  escLoadRiseAt = nil
+end
+
+local function announceEscLoad(now)
+  if not events.esc_load or session.connected ~= true or session.isArmed ~= true then
+    escLoadLevel = ESC_LOAD_NONE
+    resetEscLoadRise()
+    return
+  end
+
+  local current = tonumber(session.current)
+  local limit = tonumber(session.escCurrentLimit)
+  if current == nil or limit == nil or limit <= 0 then
+    resetEscLoadRise()
+    return
+  end
+  local load = current / limit * 100
+  local warn = tonumber(events.esc_load_warn) or 80
+  local critical = tonumber(events.esc_load_critical) or 100
+  -- A critical line below the warning line is no level: the load stays at the warning level.
+  if critical < warn then critical = math.huge end
+
+  local target
+  if load >= critical then
+    target = ESC_LOAD_CRITICAL
+  elseif escLoadLevel == ESC_LOAD_CRITICAL and load >= critical - ESC_LOAD_CLEAR_MARGIN then
+    -- Critical clears only ESC_LOAD_CLEAR_MARGIN below its own line, not at the warning line.
+    target = ESC_LOAD_CRITICAL
+  elseif load >= warn then
+    target = ESC_LOAD_WARN
+  elseif load < warn - ESC_LOAD_CLEAR_MARGIN then
+    target = ESC_LOAD_NONE
+  else
+    target = escLoadLevel
+  end
+
+  if target <= escLoadLevel then
+    escLoadLevel = target
+    resetEscLoadRise()
+    return
+  end
+
+  if escLoadPending ~= target or not escLoadRiseAt then
+    escLoadPending = target
+    escLoadRiseAt = now
+  end
+  local hold = tonumber(events.esc_load_hold) or 5
+  if (now - escLoadRiseAt) < hold then return end
+  if not canSpeak(now) then return end
+
+  escLoadLevel = target
+  resetEscLoadRise()
+  markSpoken(now, SPEAK_WAV_SECONDS + SPEAK_NUM_SECONDS)
+  playStatus("esc_load.wav")
+  playNumber(math.floor(load + 0.5), UNIT_PERCENT)
+  if target == ESC_LOAD_CRITICAL then haptic() end
+end
+
+-- The BEC and RX alerts are per model (Setup > Power > Alerts), so their switches and thresholds
+-- come from session.powerAlerts. Repeat and vibration of the RX alert stay in Audio > Events.
+local function announceBecRxVoltage(now)
+  local alerts = session.powerAlerts
+  if not alerts or not (alerts.becAlert or alerts.rxAlert) then return end
   local voltage = tonumber(session.becVoltage)
   if voltage == nil then return end
   local avgVoltage = updateRollingAverage("bec_voltage", voltage, 5)
 
-  if events.bec_voltage then
-    local threshold = tonumber(events.becalertvalue) or 6.5
+  if alerts.becAlert then
+    local threshold = tonumber(alerts.becalertvalue) or 6.5
     if avgVoltage < threshold then
       if not lastAlertAt.bec_voltage or (now - lastAlertAt.bec_voltage) >= 10 then
         lastAlertAt.bec_voltage = now
@@ -778,8 +1056,9 @@ local function announceBecRxVoltage(now)
     lastAlertAt.bec_voltage = nil
   end
 
-  if events.rx_voltage then
-    local threshold = tonumber(events.rxalertvalue) or 7.4
+  if alerts.rxAlert then
+    -- Fallback only: a model always has its value (lib/model_preferences.lua, default 7.5, as EdgeTX).
+    local threshold = tonumber(alerts.rxalertvalue) or 7.5
     if avgVoltage < threshold then
       if (not lastAlertAt.rx_voltage or (now - lastAlertAt.rx_voltage) >= 10) and mayAnnounce("rx_voltage") then
         lastAlertAt.rx_voltage = now
@@ -797,9 +1076,33 @@ local function announceBecRxVoltage(now)
   end
 end
 
+-- The callout levels in force. Below events.fuel_finer_below the step narrows to
+-- events.fuel_finer_step (#2880, as the EdgeTX suite): the coarse levels above the finer level,
+-- the finer level itself, then every finer step below it. Cached, so a wakeup allocates nothing
+-- while the settings stand still.
+local finerCache = {}
 local function smartfuelThresholds()
   local step = tonumber(events.smartfuelcallout) or 10
-  return SMARTFUEL_THRESHOLDS[step] or SMARTFUEL_THRESHOLDS[10]
+  local coarse = SMARTFUEL_THRESHOLDS[step] or SMARTFUEL_THRESHOLDS[10]
+  local below = tonumber(events.fuel_finer_below) or 0
+  if below <= 0 then return coarse end
+  local finer = tonumber(events.fuel_finer_step) or 5
+  if finerCache.coarse == coarse and finerCache.below == below and finerCache.finer == finer then
+    return finerCache.list
+  end
+  local list = {}
+  for i = 1, #coarse do
+    if coarse[i] > below then list[#list + 1] = coarse[i] end
+  end
+  list[#list + 1] = below
+  local level = below - (below % finer)
+  if level == below then level = level - finer end
+  while level >= finer do
+    list[#list + 1] = level
+    level = level - finer
+  end
+  finerCache.coarse, finerCache.below, finerCache.finer, finerCache.list = coarse, below, finer, list
+  return list
 end
 
 local function resetLowFuel()
@@ -836,7 +1139,10 @@ end
 -- reconnect or a pack change starts the seeding over.
 local function announceSmartfuel(now)
   if not events.smartfuel then return end
-  if session.connected ~= true then return end
+  -- A voltage-based SmartFuel runs down to 0 % while an unplugged pack's capacitors
+  -- discharge (#2840). Nothing is recorded while held, so a pack that comes back is
+  -- compared against what was last announced, as before.
+  if batteryWarningsHeld() then return end
 
   local value = tonumber(session.fuelPercent)
   if value == nil then return end
@@ -905,8 +1211,6 @@ local function announceAdjustment(now)
     adjChangedAt = nil
     return
   end
-  if session.connected ~= true then return end
-
   local adjFunction = tonumber(session.adjFunction)
   local adjValue = tonumber(session.adjValue)
   local previousFunction = tonumber(previous.adjFunction)
@@ -952,10 +1256,6 @@ local function announceTimer()
     return
   end
   if not timer.timeraudioenable then
-    resetTimerAudio()
-    return
-  end
-  if session.connected ~= true then
     resetTimerAudio()
     return
   end
@@ -1088,9 +1388,95 @@ local function rememberCurrent()
   for key in pairs(holdPrevious) do holdPrevious[key] = nil end
 end
 
+-- Pack Not Full (#2880, as the EdgeTX suite). The pack is judged once per connection, and only
+-- after the connect has finished: the battery configuration must have arrived and a voltage must
+-- be read on this connection, so a voltage left over from an unplugged pack is never judged. Not
+-- full means the voltage per cell is below the full cell voltage less the margin in millivolts per
+-- cell. The verdict is kept whether or not it is spoken; it is spoken only when the pilot has the
+-- check on, and only when the pack is not full.
+local PACK_FULL_SOUND = "notfull.wav"
+local PACK_FULL_FALLBACK_SOUND = "voltage.wav"
+
+local function packCellCount()
+  local cells = tonumber(session.batteryConfig and session.batteryConfig.cellCount) or 0
+  -- 0 is the flight controller's auto-detect: the cell count then comes from telemetry.
+  if cells <= 0 then cells = tonumber(session.telemetryCellCount) or 0 end
+  cells = math.floor(cells + 0.5)
+  if cells <= 0 then return nil end
+  return cells
+end
+
+local function announcePackNotFull(now)
+  if not initialized then return end
+  if not packJudged then
+    local config = session.batteryConfig
+    if type(config) ~= "table" then return end
+    local voltage = tonumber(session.voltage)
+    if voltage == nil or voltage <= 0 then return end
+    local cells = packCellCount()
+    if cells == nil then return end
+    local fullCell = tonumber(config.vbatFullCell)
+    if fullCell == nil or fullCell <= 0 then return end
+    local margin = tonumber(events.pack_not_full_margin) or 0
+    if margin < 0 then margin = 0 end
+
+    packJudged = true
+    packVerdict = voltage / cells < fullCell - (margin / 1000)
+    packPerCell = voltage / cells
+    packVoltage = voltage
+  end
+
+  if packSpoken or packVerdict ~= true or not events.pack_not_full then return end
+  if not canSpeak(now) then return end
+  packSpoken = true
+  local path = resolveSound("status", "alerts/" .. PACK_FULL_SOUND)
+    or resolveSound("status", "alerts/" .. PACK_FULL_FALLBACK_SOUND)
+  if path then system.playFile(path) end
+  markSpoken(now, SPEAK_WAV_SECONDS + SPEAK_NUM_SECONDS)
+  -- The voltage the pilot chose for the voltage callout: the cell voltage on 2, else the pack.
+  if tonumber(events.voltage_callout) == 2 then
+    playNumber(math.floor((packPerCell * 100) + 0.5) / 100, UNIT_VOLT, 2)
+  else
+    playNumber(math.floor((packVoltage * 10) + 0.5) / 10, UNIT_VOLT, 1)
+  end
+end
+
+-- SmartFuel once after connecting (#2880, as the EdgeTX suite). Spoken on the first reading above
+-- zero, or after INITIAL_FUEL_WAIT_SECONDS with the reading there is then. Held while the flight
+-- controller is silent. Independent of the SmartFuel switch, which governs the callouts after it.
+local INITIAL_FUEL_WAIT_SECONDS = 8.0
+
+local function announceInitialFuel(now)
+  if initialFuelAnnounced or not events.initial_fuel then return end
+  if session.connected ~= true or session.telemetryFcSilent == true then return end
+  local fuel = tonumber(session.fuelPercent)
+  if fuel == nil then return end
+  if initialFuelWaitUntil == nil then initialFuelWaitUntil = now + INITIAL_FUEL_WAIT_SECONDS end
+  if fuel <= 0 and now < initialFuelWaitUntil then return end
+  if not canSpeak(now) then return end
+  initialFuelAnnounced = true
+  playNumber(math.floor(fuel + 0.5), UNIT_PERCENT)
+  markSpoken(now, SPEAK_NUM_SECONDS)
+end
+
+-- Clears the On Connect latches, on a disconnect and on reset.
+local function resetConnectAnnouncements()
+  batteryProfileAnnounced = false
+  packJudged = false
+  packVerdict = nil
+  packPerCell = nil
+  packVoltage = nil
+  packSpoken = false
+  initialFuelAnnounced = false
+  initialFuelWaitUntil = nil
+end
+
 function audio_events.wakeup()
   ensureSettings()
   local now = os.clock()
+  announceTuneSaved(now)
+  -- The single source of truth for connection-dependent announcements: the announce* calls
+  -- below run only on the connected branch. The eight checks #2610 removed were redundant with it.
   if session.connected ~= true then
     -- Nothing writes the state reset below while the link is down, so only the
     -- first tick of an outage has anything to reset. Later ticks only keep
@@ -1104,6 +1490,7 @@ function audio_events.wakeup()
     -- announced here. The flight controller's silence is watched while the link is up.
     initialized = false
     craftNameAnnounced = false
+    resetConnectAnnouncements()
     resetFuelAnnouncements()
     adjWavs = nil
     pendingAdjFunction = false
@@ -1112,12 +1499,21 @@ function audio_events.wakeup()
     speakingUntil = 0
     mainPowerLostActive = false
     lowVoltageHoldStart = nil
+    -- The repeat counts and the ESC temperature level start over with the connection. The
+    -- disconnected path closes no episode of its own, so a condition still present after a
+    -- reconnect is a new episode, as the ESC load one already is.
+    for key in pairs(episodeCount) do episodeCount[key] = nil end
+    escTempLevel = ESC_TEMP_NONE
     -- connectionLostAt is deliberately NOT cleared here: it has to outlive the
     -- very disconnect that set it, or the recovery has nothing left to be
     -- gated on. announceTelemetryRecovered() drops it, by window or by the
     -- model answering.
     for key in pairs(rollingSamples) do rollingSamples[key] = nil end
     for key in pairs(lastAlertAt) do lastAlertAt[key] = nil end
+    -- announceEscLoad() does not run while the link is down, so its state is reset here: a
+    -- connection that comes back at critical load starts its own load episode.
+    escLoadLevel = ESC_LOAD_NONE
+    resetEscLoadRise()
     clearAlertState()
     rememberCurrent()
     return
@@ -1139,8 +1535,12 @@ function audio_events.wakeup()
     return
   end
 
+  -- Everything from here to rememberCurrent() runs on connected ticks only: the disconnected
+  -- path above returns before any of it. The announce* functions carry no session.connected
+  -- check of their own, so a new caller on another path must check the connection first.
   watchFlightControllerTelemetry(now)
   announceCraftName()
+  announcePackNotFull(now)
   announceArmed(now)
   announceProfile(now, "pidProfile", events.pid_profile, "profile.wav")
   announceProfile(now, "rateProfile", events.rate_profile, "rates.wav")
@@ -1150,9 +1550,13 @@ function audio_events.wakeup()
   announceControlLimit(now)
   announceVoltage(now)
   announceEscTemp(now)
+  announceMcuTemp(now)
+  announceEscLoad(now)
+  announceRescue(now)
   announceBecRxVoltage(now)
   announceMainPowerLost(now)
   announceSmartfuel(now)
+  announceInitialFuel(now)
   announceTimer()
   announceAdjustment(now)
   rememberCurrent()
@@ -1160,6 +1564,11 @@ end
 
 function audio_events.reset()
   lastSeenArmed = nil
+  resetConnectAnnouncements()
+  rescueLast = nil
+  escTempLevel = ESC_TEMP_NONE
+  escLoadLevel = ESC_LOAD_NONE
+  resetEscLoadRise()
   fcSilent = false
   initialized = false
   disconnectApplied = false
@@ -1176,6 +1585,8 @@ function audio_events.reset()
   speakingUntil = 0
   mainPowerLostActive = false
   connectionLostAt = nil
+  tuneSavedPending = false
+  spokenUntil = 0
   lowVoltageHoldStart = nil
   for key in pairs(rollingSamples) do rollingSamples[key] = nil end
 end
