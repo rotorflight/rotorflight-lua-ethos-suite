@@ -1691,6 +1691,8 @@ local function updateFlightTimer(now)
   local ownerLinkUnconfirmed = flightOwnerMcuId ~= nil and flightOwnerConnectionEpoch ~= nil
       and flightOwnerConnectionEpoch ~= connectionEpoch
       and not (session.handshake.mcuId == true and session.mcuId == flightOwnerMcuId)
+  -- flight_stats leaves these samples out of the flight's extremes (lib/flight_stats.lua).
+  session.flightLinkUnconfirmed = ownerLinkUnconfirmed
   -- The record as the previous tick left it: this tick's flight_stats update has not run yet.
   -- A flight that closes while its link is unconfirmed is written without statistics (#2345).
   local eventStatsOwned = flightRecord:holdsFlight() and not flightCraftSwitched

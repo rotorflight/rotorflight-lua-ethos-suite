@@ -153,15 +153,19 @@ local function headerIntact(path)
   return got == head
 end
 
+-- Moves a file. The return value of os.rename is not trusted: Ethos may return nothing on success
+-- (see lib/atomic_write.lua). The file state decides: the source is gone and the target is there.
+local function moveFile(from, to)
+  pcall(os.rename, from, to)
+  return fileSize(from) == nil and fileSize(to) ~= nil
+end
+
 -- Moves a file whose header is cut short out of the way, under the first free name of
 -- flights.broken.csv, flights.broken-2.csv, ... Nothing is deleted. Returns true when it moved.
 local function moveAside(path)
   for i = 1, 9 do
     local target = DATA_DIR .. (i == 1 and "/flights.broken.csv" or ("/flights.broken-" .. i .. ".csv"))
-    if fileSize(target) == nil then
-      local ok, moved = pcall(os.rename, path, target)
-      return ok and moved ~= nil and moved ~= false
-    end
+    if fileSize(target) == nil then return moveFile(path, target) end
   end
   return false
 end
@@ -189,8 +193,26 @@ function M.append(startedAt, craftName, seconds, columns)
     local intact = headerIntact(path)
     if intact == nil then return false, "unmeasurable" end
     if not intact then
-      if not moveAside(path) then return false, "header" end
-      before = nil
+      -- The new log is staged first, with its header and this flight. Then the broken file moves
+      -- aside and the staged file takes its name. If the swap fails, the flight stays in the staging
+      -- file, and the log itself is never left without a file it can read.
+      local stage = DATA_DIR .. "/flights.new.csv"
+      if fileSize(stage) ~= nil then pcall(os.remove, stage) end
+      local staged = M.CSV_HEADER .. line
+      local sf = io.open(stage, "wb")
+      if not sf then return false, "open" end
+      local okStage, res, stageErr = pcall(sf.write, sf, staged)
+      pcall(function() sf:close() end)
+      if not okStage or res == false or (res == nil and stageErr ~= nil) or fileSize(stage) ~= #staged then
+        pcall(os.remove, stage)
+        return false, "write"
+      end
+      if not moveAside(path) then
+        pcall(os.remove, stage)
+        return false, "header"
+      end
+      if not moveFile(stage, path) then return false, "header" end
+      return true
     end
   end
   if before == nil then

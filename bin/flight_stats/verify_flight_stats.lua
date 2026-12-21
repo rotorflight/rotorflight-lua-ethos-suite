@@ -301,6 +301,22 @@ do
   check("the next flight clears the landing", fs.stats.landing == nil)
 end
 
+-- A link that has not yet confirmed the owner's UID may be another flight controller (#2345): its
+-- samples are not counted in the flight's extremes until the UID matches.
+print("samples of a link whose UID is not confirmed are not counted")
+do
+  local fs = newFlightStats()
+  tick(fs, true, false)
+  tick(fs, true, true)
+  tick(fs, true, true, {throttlePercent = 60, tempEsc = 40})
+  local mode = tick(fs, true, true, {throttlePercent = 60, tempEsc = 90, flightLinkUnconfirmed = true})
+  check("the flight stays in flight while the UID is unconfirmed", mode == "inflight", tostring(mode))
+  check("an unconfirmed sample is not in the flight's maximum",
+    fs.stats.maxTempEsc == 40, tostring(fs.stats.maxTempEsc))
+  tick(fs, true, true, {throttlePercent = 60, tempEsc = 70, flightLinkUnconfirmed = false})
+  check("once the UID matches, samples count again", fs.stats.maxTempEsc == 70, tostring(fs.stats.maxTempEsc))
+end
+
 -- Issue #2372: the headspeed band of each PID profile (maxRpmP1..3, minRpmP1..3). Both ends
 -- are gated on the powered state; profiles 4 to 6 feed the overall extremes only; without a
 -- governor state a reading is booked to the profile it was taken on, four samples later.
