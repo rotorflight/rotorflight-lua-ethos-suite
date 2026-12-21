@@ -1829,15 +1829,15 @@ local function dashboardState(widget)
   return flightStats.layoutPhase(widget.flightmodeState or "preflight")
 end
 
--- Runs on every paint() and every prepare. settingsStore.dashboardTheme()
--- rebuilds and re-normalises the whole settings table (withDefaults()) to read
--- one section -- ~2k Lua instructions a call, measured with
--- bin/perf/measure_dashboard_instructions.lua, against Ethos's 20000-per-call
--- limit. Its result only changes with the snapshot or the theme, and
--- settingsHandler replaces the snapshot table (never edits it) on every
--- settings change, so identity is a sufficient key. setPreferences() still
--- runs each call: the theme configure pages edit the live prefs through
--- savePreference(), and this keeps resetting them exactly as before.
+-- Runs on every paint() and every prepare. settingsStore.dashboardTheme() copies
+-- one theme section (about 50 Lua instructions a call; before #2893 it normalised
+-- the whole settings table, about 4500, against Ethos's 20000-per-call limit).
+-- The copy is still kept, so it is not made on every paint. Its result only
+-- changes with the snapshot or the theme, and settingsHandler replaces the
+-- snapshot table (never edits it) on every settings change, so identity is a
+-- sufficient key. setPreferences() still runs each call: the theme configure
+-- pages edit the live prefs through savePreference(), and this keeps resetting
+-- them exactly as before.
 local function setDashboardPreferences(widget, theme)
   ensureDashboardSettings(widget)
   local snapshot = widget.settingsSnapshot

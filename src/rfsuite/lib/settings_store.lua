@@ -649,9 +649,15 @@ function settings_store.dashboard(settings)
   return tableClone.shallow(settings.dashboard)
 end
 
+-- Reads one theme's section. withDefaults() passes a theme section through without
+-- normalizing it, so this reads the section directly and returns the same values (#2893).
+-- The widget calls it on every settings change; normalizing the whole table cost ~4500
+-- instructions a call.
 function settings_store.dashboardTheme(settings, theme)
-  settings = settings_store.withDefaults(settings)
-  return tableClone.shallow(settings["dashboard." .. tostring(theme or "")])
+  local section = "dashboard." .. tostring(theme or "")
+  local values = type(settings) == "table" and settings[section] or nil
+  if type(values) ~= "table" or not themeSection(section) then values = nil end
+  return tableClone.shallow(values)
 end
 
 function settings_store.setDashboardTheme(settings, theme, values)
