@@ -307,39 +307,44 @@ function FlightStats:update(s, read, now)
 
   if mode == "inflight" then
     if previous == "preflight" or previous == "armed" then self:clear() end
+    -- A link that has not yet confirmed the owner's UID may be another flight controller: its samples
+    -- stay out of the flight's extremes until the UID matches (#2345). The phase still follows the link.
+    local sampling = s.flightLinkUnconfirmed ~= true
     local stats, rpm, current, throttle = self.stats, nil, nil, nil
-    for i = 1, #ROWS, 3 do
-      local name = ROWS[i]
-      local value = read(s, name)
-      local gated = name == "rpm" or name == "current"
-      sample(stats, ROWS[i + 1], ROWS[i + 2], name, value, gated)
-      if name == "rpm" then rpm = tonumber(value)
-      elseif name == "current" then current = tonumber(value)
-      elseif name == "throttle_percent" then throttle = tonumber(value) end
-    end
-
-    now = now or os.clock()
-    if self.gateAt == nil or now >= self.gateAt then
-      self.gateAt = now + GATE_INTERVAL
-      local governor = tonumber(s.governorState)
-      if governor and governor >= 1 and governor <= 9 then self.govStateSeen = true end
-      local gate, need
-      if self.govStateSeen then
-        gate = POWERED_GOVERNOR_STATE[governor] == true
-        need = POWERED_HOLD_SAMPLES
-      else
-        gate = (rpm or 0) >= SPINNING_RPM
-          and ((throttle or 0) >= DRIVEN_THROTTLE_PERCENT or (current or 0) >= DRIVEN_CURRENT)
-        need = POWERED_HOLD_SAMPLES + POWERED_TAIL_SAMPLES
+    if sampling then
+      for i = 1, #ROWS, 3 do
+        local name = ROWS[i]
+        local value = read(s, name)
+        local gated = name == "rpm" or name == "current"
+        sample(stats, ROWS[i + 1], ROWS[i + 2], name, value, gated)
+        if name == "rpm" then rpm = tonumber(value)
+        elseif name == "current" then current = tonumber(value)
+        elseif name == "throttle_percent" then throttle = tonumber(value) end
       end
-      self.poweredSamples = gate and self.poweredSamples + 1 or 0
-      self.powered = self.poweredSamples >= need
-      offerRpm(self, rpm, s.pidProfile)
-      offerMin(self, self.currentLine, "current", "minCurrent", current)
-    end
-    local entry = stats.rpm
-    if rpm and entry and entry.avg > 0 then
-      self.headspeedVariancePct = math.floor(math.abs(rpm - entry.avg) / entry.avg * 100 + 0.5)
+
+      now = now or os.clock()
+      if self.gateAt == nil or now >= self.gateAt then
+        self.gateAt = now + GATE_INTERVAL
+        local governor = tonumber(s.governorState)
+        if governor and governor >= 1 and governor <= 9 then self.govStateSeen = true end
+        local gate, need
+        if self.govStateSeen then
+          gate = POWERED_GOVERNOR_STATE[governor] == true
+          need = POWERED_HOLD_SAMPLES
+        else
+          gate = (rpm or 0) >= SPINNING_RPM
+            and ((throttle or 0) >= DRIVEN_THROTTLE_PERCENT or (current or 0) >= DRIVEN_CURRENT)
+          need = POWERED_HOLD_SAMPLES + POWERED_TAIL_SAMPLES
+        end
+        self.poweredSamples = gate and self.poweredSamples + 1 or 0
+        self.powered = self.poweredSamples >= need
+        offerRpm(self, rpm, s.pidProfile)
+        offerMin(self, self.currentLine, "current", "minCurrent", current)
+      end
+      local entry = stats.rpm
+      if rpm and entry and entry.avg > 0 then
+        self.headspeedVariancePct = math.floor(math.abs(rpm - entry.avg) / entry.avg * 100 + 0.5)
+      end
     end
   end
 

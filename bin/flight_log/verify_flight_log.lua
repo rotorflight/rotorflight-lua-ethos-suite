@@ -92,8 +92,16 @@ os.remove = function(path)
   if isLogs(path) then return realRemove(real(path)) end
   return realRemove(path)
 end
+-- renameSilent: a rename that happens but reports nothing (Ethos may do this). renameBlockTo: a
+-- rename into that path does not happen and reports nothing.
+local renameSilent, renameBlockTo = false, nil
 os.rename = function(from, to)
-  if isLogs(from) then return realRename(real(from), real(to)) end
+  if isLogs(from) then
+    if renameBlockTo and to == renameBlockTo then return nil end
+    local ok = realRename(real(from), real(to))
+    if renameSilent then return nil end
+    return ok
+  end
   return realRename(from, to)
 end
 
@@ -312,6 +320,56 @@ do
   check("the header is not replaced and the line starts on its own line",
     readAll(CSV) == HEADER .. "2026-12-21,23:45:00,Heli X,,50\n", readAll(CSV))
   check("no file is moved aside", readAll(BROKEN) == nil)
+end
+
+local STAGE = "LOGS:/rfsuite/flightlog/flights.new.csv"
+
+print("a rename that happens but reports nothing still counts as moved")
+do
+  os.remove(CSV)
+  os.remove(BROKEN)
+  os.remove(STAGE)
+  local cut = string.sub(HEADER, 1, 40)
+  writeAll(CSV, cut)
+  renameSilent = true
+  local ok, reason = flightLog.append("2026-12-21 23:50:00", "Heli X", 50, nil)
+  renameSilent = false
+  check("the flight is written", ok == true, tostring(reason))
+  check("the log starts with the full header and the flight",
+    readAll(CSV) == HEADER .. "2026-12-21,23:50:00,Heli X,,50\n", readAll(CSV))
+  check("the cut header is kept aside", readAll(BROKEN) == cut)
+  check("the staging file is gone", readAll(STAGE) == nil)
+end
+
+print("a cut header that cannot be moved aside leaves the log as it was")
+do
+  os.remove(CSV)
+  os.remove(BROKEN)
+  os.remove(STAGE)
+  local cut = string.sub(HEADER, 1, 40)
+  writeAll(CSV, cut)
+  renameBlockTo = BROKEN
+  local ok, reason = flightLog.append("2026-12-21 23:55:00", "Heli X", 50, nil)
+  renameBlockTo = nil
+  check("the append is refused with the reason header", ok == false and reason == "header", tostring(reason))
+  check("the file is left as it was", readAll(CSV) == cut, readAll(CSV))
+  check("nothing is moved and no staging file stays", readAll(BROKEN) == nil and readAll(STAGE) == nil)
+end
+
+print("a flight is kept in the staging file when the new log cannot be swapped in")
+do
+  os.remove(CSV)
+  os.remove(BROKEN)
+  os.remove(STAGE)
+  local cut = string.sub(HEADER, 1, 40)
+  writeAll(CSV, cut)
+  renameBlockTo = CSV
+  local ok, reason = flightLog.append("2026-12-22 00:05:00", "Heli X", 50, nil)
+  renameBlockTo = nil
+  check("the append is refused with the reason header", ok == false and reason == "header", tostring(reason))
+  check("the flight is kept in flights.new.csv",
+    readAll(STAGE) == HEADER .. "2026-12-22,00:05:00,Heli X,,50\n", tostring(readAll(STAGE)))
+  check("the cut header is kept aside", readAll(BROKEN) == cut)
 end
 
 print("a model name that starts like a spreadsheet formula is written as text")

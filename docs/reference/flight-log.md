@@ -54,9 +54,14 @@ cannot be opened or measured, and when the end of the file cannot be read: a lin
 fragment would be lost with it. Such a refusal is reported in the log.
 
 A file whose header was cut short (the very first write was interrupted inside the header) has no
-usable schema for a reader. It is moved aside to `flights.broken.csv` (or `flights.broken-2.csv`, and
-so on) and the log starts again with a full header. Nothing is deleted. If the file cannot be moved,
-the append is refused with the reason `header`, and the file stays as it was.
+usable schema for a reader. The new log is first written to `flights.new.csv`, with its header and the
+flight. The broken file is then moved aside to `flights.broken.csv` (or `flights.broken-2.csv`, and so
+on), and the new file takes the log's name. Nothing is deleted. Whether a move happened is judged by
+the files on the card, not by the return value of the rename, because Ethos may report nothing on
+success. If the broken file cannot be moved, the append is refused with the reason `header`, the log
+is left as it was and `flights.new.csv` is removed. If the new file cannot take the log's name, the
+append is refused with the reason `header` as well, and the flight stays in `flights.new.csv` for the
+pilot to recover.
 
 An append that was started can fail after the card has taken part or all of the line. A write
 that fails, or whose size on the card does not match the bytes written, is reported in the log
