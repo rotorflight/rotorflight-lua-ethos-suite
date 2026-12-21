@@ -236,6 +236,87 @@ do
   check("the next flight clears the landing", fs.stats.landing == nil)
 end
 
+-- Issue #2372: the headspeed band of each PID profile (maxRpmP1..3, minRpmP1..3). Both ends
+-- are gated on the powered state; profiles 4 to 6 feed the overall extremes only; without a
+-- governor state a reading is booked to the profile it was taken on, four samples later.
+print("headspeed band per PID profile")
+do
+  local g = newFlightStats()
+  tick(g, true, true)
+  for _ = 1, 3 do tick(g, true, true, sample(1500, 20, {governorState = 4, pidProfile = 1})) end
+  check("not under power yet: no band on profile 1",
+    g.bands.maxRpmP1 == nil and g.bands.minRpmP1 == nil)
+  tick(g, true, true, sample(1500, 20, {governorState = 4, pidProfile = 1}))
+  check("under power: profile 1 band starts at the reading",
+    g.bands.maxRpmP1 == 1500 and g.bands.minRpmP1 == 1500)
+  tick(g, true, true, sample(1600, 20, {governorState = 4, pidProfile = 1}))
+  check("the profile 1 maximum rises, its minimum stays",
+    g.bands.maxRpmP1 == 1600 and g.bands.minRpmP1 == 1500)
+
+  tick(g, true, true, sample(300, 0, {governorState = 2, pidProfile = 3}))
+  check("spool-up on profile 3 makes no band, neither end",
+    g.bands.maxRpmP3 == nil and g.bands.minRpmP3 == nil and g.stats.maxRpm == 1600)
+  for _ = 1, 4 do tick(g, true, true, sample(1700, 20, {governorState = 4, pidProfile = 1})) end
+  check("back under power: profile 1 takes its maximum from the reading",
+    g.bands.maxRpmP1 == 1700 and g.bands.minRpmP1 == 1500)
+
+  tick(g, true, true, sample(2400, 20, {governorState = 4, pidProfile = 4}))
+  check("profile 4 feeds the overall maximum only",
+    g.stats.maxRpm == 2400 and g.bands.maxRpmP4 == nil and g.bands.minRpmP4 == nil)
+
+  for _ = 1, 4 do tick(g, true, true, sample(1000, 20, {governorState = 4, pidProfile = 2})) end
+  check("profile 2 has its own band, profile 1 keeps its own",
+    g.bands.maxRpmP2 == 1000 and g.bands.minRpmP2 == 1000
+    and g.bands.maxRpmP1 == 1700 and g.bands.minRpmP1 == 1500)
+  check("the overall minimum is still the lowest powered reading",
+    g.stats.minRpm == 1000)
+  tick(g, true, false)
+  tick(g, true, true)
+  tick(g, true, true, sample(1300, 5, {governorState = 4, pidProfile = 1}))
+  check("a new flight clears the profile bands",
+    g.bands.maxRpmP1 == nil and g.bands.minRpmP1 == nil and g.bands.maxRpmP2 == nil)
+
+  local n = newFlightStats()
+  tick(n, true, true)
+  for _ = 1, 8 do tick(n, true, true, sample(1500, 10, {throttlePercent = 60, pidProfile = 1})) end
+  for _ = 1, 8 do tick(n, true, true, sample(1000, 10, {throttlePercent = 60, pidProfile = 2})) end
+  check("no governor: profile 1 band is the 1500 flown on profile 1",
+    n.bands.maxRpmP1 == 1500 and n.bands.minRpmP1 == 1500)
+  check("no governor: the 1500 read before the switch is not booked to profile 2",
+    n.bands.maxRpmP2 == 1000 and n.bands.minRpmP2 == 1000)
+
+  local f = newFlightStats()
+  tick(f, true, true)
+  for _ = 1, 8 do tick(f, true, true, sample(1500, 10, {throttlePercent = 60})) end
+  check("no profile reported: no band, the overall minimum is still taken",
+    f.bands.maxRpmP1 == nil and f.stats.minRpm == 1500)
+end
+
+-- Issue #2372 and the RAM budget: the profile path adds no allocation per tick. The
+-- collector is stopped, so the heap growth is every byte the ticks allocate.
+print("no allocation per tick")
+do
+  local m = newFlightStats()
+  local s = {connected = true, isArmed = true, mcuId = "craft-A", governorState = 4,
+    throttlePercent = 60, voltage = 22.2, rpm = 1500, current = 20, pidProfile = 1}
+  local function step(i)
+    s.rpm = 1400 + (i % 9) * 20
+    s.pidProfile = 1 + (i // 50) % 3
+    clock = clock + 0.5
+    m:update(s, READ, clock)
+  end
+  for i = 1, 200 do step(i) end
+  collectgarbage("stop")
+  local before = collectgarbage("count")
+  for i = 201, 2200 do step(i) end
+  local grown = collectgarbage("count") - before
+  collectgarbage("restart")
+  check("2000 flight ticks with profile switches allocate nothing",
+    grown < 0.5, string.format("%.2f KB", grown))
+  check("the bands were kept during those ticks",
+    m.bands.maxRpmP1 ~= nil and m.bands.maxRpmP2 ~= nil and m.bands.maxRpmP3 ~= nil)
+end
+
 print(string.rep("-", 60))
 print(string.format("checks: %d   failures: %d", checks, failures))
 if failures > 0 then
