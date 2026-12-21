@@ -48,6 +48,9 @@ local statCalls = 0
 -- Windows would write CRLF, so the size the card holds would not be the bytes the writer counted.
 -- When set, a read-only handle on a log file cannot seek: the tail of the file cannot be read.
 local tailUnreadable = false
+-- With tailUnreadable set: true makes seek return nil and an error message instead of raising, as
+-- a failed seek does in Lua 5.4 (the pcall around it then sees no exception).
+local tailSeekReturnsNil = false
 
 io.open = function(path, mode)
   if isLogs(path) then
@@ -57,7 +60,10 @@ io.open = function(path, mode)
     if f and tailUnreadable and mode:find("r") then
       -- Every method but seek goes to the real handle; seek fails the way an unsupported one does.
       return setmetatable({}, {__index = function(_, key)
-        if key == "seek" then return function() error("seek is not supported") end end
+        if key == "seek" then
+          if tailSeekReturnsNil then return function() return nil, "Invalid argument" end end
+          return function() error("seek is not supported") end
+        end
         return function(_, ...) return f[key](f, ...) end
       end})
     end
@@ -266,6 +272,62 @@ do
   check("and the file is left as it was", readAll(CSV) == before, readAll(CSV))
   ok = flightLog.append("2026-12-21 23:35:00", "Heli X", 50, nil)
   check("once the tail can be read again the next flight is written", ok == true)
+end
+
+print("a seek that returns nil (not an error) is also an unreadable tail")
+do
+  writeAll(CSV, HEADER .. "2026-12-21,17:00:00,Heli X,,95")  -- no newline at the end
+  local before = readAll(CSV)
+  tailUnreadable = true
+  tailSeekReturnsNil = true
+  local ok, reason = flightLog.append("2026-12-21 23:30:00", "Heli X", 50, nil)
+  tailUnreadable = false
+  tailSeekReturnsNil = false
+  check("the append is refused with the reason tail", ok == false and reason == "tail", tostring(reason))
+  check("and the file is left as it was", readAll(CSV) == before, readAll(CSV))
+end
+
+local BROKEN = "LOGS:/rfsuite/flightlog/flights.broken.csv"
+
+print("a header cut short is moved aside, and the log starts again with a full header")
+do
+  os.remove(CSV)
+  os.remove(BROKEN)
+  local cut = string.sub(HEADER, 1, 40)  -- the first write was interrupted inside the header
+  writeAll(CSV, cut)
+  local ok, reason = flightLog.append("2026-12-21 23:40:00", "Heli X", 50, nil)
+  check("the flight is written", ok == true, tostring(reason))
+  check("the file starts with the full header and holds the flight",
+    readAll(CSV) == HEADER .. "2026-12-21,23:40:00,Heli X,,50\n", readAll(CSV))
+  check("the cut header is kept aside, not deleted", readAll(BROKEN) == cut, tostring(readAll(BROKEN)))
+end
+
+print("a complete header without its line feed is kept, and the line feed is added")
+do
+  os.remove(CSV)
+  os.remove(BROKEN)
+  writeAll(CSV, string.sub(HEADER, 1, -2))
+  local ok, reason = flightLog.append("2026-12-21 23:45:00", "Heli X", 50, nil)
+  check("the flight is written", ok == true, tostring(reason))
+  check("the header is not replaced and the line starts on its own line",
+    readAll(CSV) == HEADER .. "2026-12-21,23:45:00,Heli X,,50\n", readAll(CSV))
+  check("no file is moved aside", readAll(BROKEN) == nil)
+end
+
+print("a model name that starts like a spreadsheet formula is written as text")
+do
+  fresh()
+  flightLog.append("2026-12-21 21:20:00", "=HYPERLINK(\"x\")", 30, nil)
+  flightLog.append("2026-12-21 21:25:00", "-Heli", 30, nil)
+  local lines = {}
+  for line in readAll(CSV):gmatch("[^\n]+") do lines[#lines + 1] = line end
+  local function model(line)
+    local fields = {}
+    for f in (line .. ","):gmatch("([^,]*),") do fields[#fields + 1] = f end
+    return fields[3]
+  end
+  check("= is prefixed with an apostrophe", model(lines[2]) == "'=HYPERLINK( x )", tostring(model(lines[2])))
+  check("- is prefixed with an apostrophe", model(lines[3]) == "'-Heli", tostring(model(lines[3])))
 end
 
 print("a model name with a quote or a line feed stays on one line")

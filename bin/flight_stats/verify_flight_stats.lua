@@ -263,6 +263,29 @@ do
   check("reconnect closes the flight and clears the landing", fs.stats.landing == nil)
 end
 
+print("the landing takes the cell count from Cel# on auto-detect")
+do
+  local fs = newFlightStats()
+  tick(fs, true, false)
+  tick(fs, true, true)
+  tick(fs, true, true, sample(2000, 30, {throttlePercent = 60, voltage = 22.2}))
+  tick(fs, true, false, {voltage = 21.0, batteryConfig = {cellCount = 0}, telemetryCellCount = 6})
+  check("auto-detect with Cel# = 6 gives the landing 6 cells",
+    fs.stats.landing ~= nil and fs.stats.landing.cells == 6,
+    fs.stats.landing and tostring(fs.stats.landing.cells) or "nil")
+end
+
+print("the landing has no cell count when auto-detect has no Cel#")
+do
+  local fs = newFlightStats()
+  tick(fs, true, false)
+  tick(fs, true, true)
+  tick(fs, true, true, sample(2000, 30, {throttlePercent = 60, voltage = 22.2}))
+  tick(fs, true, false, {voltage = 21.0, batteryConfig = {cellCount = 0}})
+  check("the landing is set, its cell count is unknown",
+    fs.stats.landing ~= nil and fs.stats.landing.voltage == 21.0 and fs.stats.landing.cells == nil)
+end
+
 print("the landing is dropped when the next flight starts")
 do
   local fs = newFlightStats()

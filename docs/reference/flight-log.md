@@ -22,7 +22,7 @@ date,time,model,battery_id,flight_s,mah,vcel_min,vcel_max,hs1_min,hs1_max,hs2_mi
 | Column | Meaning |
 | --- | --- |
 | `date`, `time` | When the flight started (armed, not disarmed), local time of the radio. |
-| `model` | The craft name of the flight controller that flew the flight, as read on its own connection. A comma, a double quote or a control character in the name is written as a space. |
+| `model` | The craft name of the flight controller that flew the flight, as read on its own connection. A comma, a double quote or a control character in the name is written as a space. A name that starts with `=`, `+`, `-` or `@` gets an apostrophe in front, so a spreadsheet shows it as text and does not run it as a formula. |
 | `battery_id` | Always empty for now. The battery pack registry is a separate feature, see [#2903](https://github.com/rotorflight/rotorflight-lua-ethos-suite/issues/2903). |
 | `flight_s` | Flight time in whole seconds. A flight held across a link loss counts its whole time. |
 | `mah` | Consumed capacity at the end of the flight, whole mAh. |
@@ -39,6 +39,9 @@ flight. A flight is written with the first five columns only when:
 
 - it never left the ground (armed and disarmed, no throttle or governor flight state);
 - another flight controller connected while the flight was held, so the statistics are that controller's;
+- a link came back while the flight was held, and the flight closed before that link had read the
+  owner's UID again. Until then the link may be another controller, so its samples are not counted
+  as the owner's and the line goes without statistics;
 - its statistics were lost to a reconnect after the flight had closed.
 
 ## Lines that are not written
@@ -49,6 +52,11 @@ UID and craft name is not written either: it is dropped when the next connection
 An append is refused, and the file is left as it was, when the start time is missing or the file
 cannot be opened or measured, and when the end of the file cannot be read: a line added onto a
 fragment would be lost with it. Such a refusal is reported in the log.
+
+A file whose header was cut short (the very first write was interrupted inside the header) has no
+usable schema for a reader. It is moved aside to `flights.broken.csv` (or `flights.broken-2.csv`, and
+so on) and the log starts again with a full header. Nothing is deleted. If the file cannot be moved,
+the append is refused with the reason `header`, and the file stays as it was.
 
 An append that was started can fail after the card has taken part or all of the line. A write
 that fails, or whose size on the card does not match the bytes written, is reported in the log

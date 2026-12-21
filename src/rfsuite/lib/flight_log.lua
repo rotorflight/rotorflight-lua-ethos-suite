@@ -78,7 +78,8 @@ local function endsMidLine(path, size)
   local f = io.open(path, "rb")
   if not f then return nil end
   local ok, last = pcall(function()
-    f:seek("set", size - 1)
+    -- A failed seek returns nil and a message rather than raising, so its result is checked too.
+    if f:seek("set", size - 1) == nil then return nil end
     return f:read(1)
   end)
   pcall(function() f:close() end)
@@ -123,10 +124,13 @@ end
 
 -- One line for one flight, ending in "\n". A comma in the model name would open a column that is
 -- not there, and a double quote or a control character (a line feed above all) would break the
--- record, so each of them is replaced by a space. `columns` may be nil for the five-column form.
+-- record, so each of them is replaced by a space. A name that starts with = + - or @ is written
+-- behind an apostrophe: a spreadsheet would otherwise run it as a formula. `columns` may be nil for
+-- the five-column form.
 function M.buildLine(startedAt, craftName, seconds, columns)
   local date, time = splitStart(startedAt)
   local model = (string.gsub(trim(craftName), "[,\"%c]", " "))
+  if string.match(model, "^[=+%-@]") then model = "'" .. model end
   local line = string.format("%s,%s,%s,,%d",
     date or "", time or "", model, math.floor(tonumber(seconds) or 0))
   if columns ~= nil then
@@ -137,11 +141,37 @@ function M.buildLine(startedAt, craftName, seconds, columns)
   return line .. "\n"
 end
 
+-- Whether the file starts with the header text (without its line feed). false when the file starts
+-- with something else or is cut short, nil when it cannot be read.
+local function headerIntact(path)
+  local f = io.open(path, "rb")
+  if not f then return nil end
+  local head = string.sub(M.CSV_HEADER, 1, -2)
+  local ok, got, err = pcall(function() return f:read(#head) end)
+  pcall(function() f:close() end)
+  if not ok or (got == nil and err ~= nil) then return nil end
+  return got == head
+end
+
+-- Moves a file whose header is cut short out of the way, under the first free name of
+-- flights.broken.csv, flights.broken-2.csv, ... Nothing is deleted. Returns true when it moved.
+local function moveAside(path)
+  for i = 1, 9 do
+    local target = DATA_DIR .. (i == 1 and "/flights.broken.csv" or ("/flights.broken-" .. i .. ".csv"))
+    if fileSize(target) == nil then
+      local ok, moved = pcall(os.rename, path, target)
+      return ok and moved ~= nil and moved ~= false
+    end
+  end
+  return false
+end
+
 -- Appends one flight. Returns true only when the file grew by exactly the bytes written. The second
 -- return names the step that refused: "start" (no start time), "open", "unmeasurable", "tail"
--- (the end of the file could not be read, so a fragment cannot be ruled out), "write" or
--- "unverified". A refusal before the write leaves the file as it was; "write" and "unverified"
--- can leave a complete row or part of one, see docs/reference/flight-log.md.
+-- (the end of the file could not be read, so a fragment cannot be ruled out), "header" (the file
+-- starts with a header cut short and cannot be moved aside), "write" or "unverified". A refusal
+-- before the write leaves the file as it was; "write" and "unverified" can leave a complete row or
+-- part of one, see docs/reference/flight-log.md.
 function M.append(startedAt, craftName, seconds, columns)
   if not splitStart(startedAt) then return false, "start" end
   local line = M.buildLine(startedAt, craftName, seconds, columns)
@@ -153,6 +183,16 @@ function M.append(startedAt, craftName, seconds, columns)
   -- be measured is a refusal: a header written into the middle of a log is a line the next
   -- reader drops, and a write that cannot be measured afterwards cannot be verified either.
   local before = fileSize(path)
+  -- A file that starts with a header cut short (the first write was interrupted inside it) has no
+  -- schema for its readers. It is moved aside, and the log starts again with a full header.
+  if before ~= nil and before > 0 then
+    local intact = headerIntact(path)
+    if intact == nil then return false, "unmeasurable" end
+    if not intact then
+      if not moveAside(path) then return false, "header" end
+      before = nil
+    end
+  end
   if before == nil then
     local created = io.open(path, "a")
     if not created then return false, "open" end

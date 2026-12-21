@@ -522,9 +522,15 @@ function render.wakeup(box)
         c._lastValidValue = nil
         c._lastValidDisplayValue = nil
         c._lastValidUnit = nil
-        if c._dotCount == nil then c._dotCount = 0 end
-        c._dotCount = (c._dotCount + 1) % 4
-        displayValue = LOADING_DOTS[c._dotCount + 1]
+        if source == "cellvoltage" and cellCount <= 0 then
+            -- The per-cell value needs a cell count that is not known (auto-detect without Cel#):
+            -- a dash, not loading dots that would never end.
+            displayValue = "-"
+        else
+            if c._dotCount == nil then c._dotCount = 0 end
+            c._dotCount = (c._dotCount + 1) % 4
+            displayValue = LOADING_DOTS[c._dotCount + 1]
+        end
         unit = nil
     end
 

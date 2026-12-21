@@ -211,6 +211,8 @@ function FlightStats:land(s, read)
   local voltage = tonumber((read(s, "voltage"))) -- read() also returns the unit
   if voltage == nil then return end
   local cells = s.batteryConfig and tonumber(s.batteryConfig.cellCount)
+  -- A configured count of 0 is auto-detect: the count comes from Cel#, as in live_sensors.
+  if cells == nil or cells <= 0 then cells = tonumber(s.telemetryCellCount) end
   self.stats.landing = {voltage = voltage, cells = cells}
 end
 

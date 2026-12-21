@@ -1686,8 +1686,15 @@ local function updateFlightTimer(now)
       and session.mcuId ~= flightOwnerMcuId then
     flightCraftSwitched = true
   end
+  -- The owner was on an earlier connection, and this connection has not read the same UID yet: the
+  -- link may be another flight controller. Its samples are not the owner's until the UID matches.
+  local ownerLinkUnconfirmed = flightOwnerMcuId ~= nil and flightOwnerConnectionEpoch ~= nil
+      and flightOwnerConnectionEpoch ~= connectionEpoch
+      and not (session.handshake.mcuId == true and session.mcuId == flightOwnerMcuId)
   -- The record as the previous tick left it: this tick's flight_stats update has not run yet.
+  -- A flight that closes while its link is unconfirmed is written without statistics (#2345).
   local eventStatsOwned = flightRecord:holdsFlight() and not flightCraftSwitched
+      and not ownerLinkUnconfirmed
 
   -- A close/start tick belongs to the old flight for its event, then to a new
   -- flight for subsequent events. Capture the old owner above before latching
