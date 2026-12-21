@@ -301,9 +301,9 @@ do
   local defaults = config.withDefaults({inflight_fuel_icon = "true", low_fuel_seconds = 12})
   check("existing settings preserved", defaults.inflight_fuel_icon and defaults.low_fuel_seconds == 12)
   check("all new automatic functions default off", not defaults.esc_temp_warning and not defaults.governor_lost_warning and not defaults.governor_status_overlays)
-  check("reuse audio Celsius threshold", config.escTempLimit(defaults, {escalertvalue = 100}) == 100)
+  check("reuse the model's ESC warning level", config.escTempLimit(defaults, {escTempWarn = 100}) == 100)
   defaults.esc_temp_use_audio_limit = false; defaults.esc_temp_limit = 95
-  check("own Celsius threshold", config.escTempLimit(defaults, {escalertvalue = 100}) == 95)
+  check("own Celsius threshold", config.escTempLimit(defaults, {escTempWarn = 100}) == 95)
   local clamped = config.withDefaults({esc_temp_limit = 900, governor_status_seconds = 100, governor_lost_seconds = 0})
   check("new settings clamped", clamped.esc_temp_limit == 300 and clamped.governor_status_seconds == 5 and clamped.governor_lost_seconds == 3)
 end
@@ -450,7 +450,7 @@ end
 local oldClock = os.clock
 local now, draws, bitmaps = 0, 0, 0
 local frame
-local settings = {general = {temperature_unit = 0}, events = {escalertvalue = 90},
+local settings = {general = {temperature_unit = 0}, events = {},
   activelook = config.withDefaults({enabled = true, esc_temp_use_audio_limit = false, low_fuel_warning = true, low_fuel_seconds = 8, inflight_fuel_icon = true,
     esc_temp_warning = true, esc_temp_seconds = 3, governor_lost_warning = true, governor_lost_seconds = 3})}
 local handlers = {}
@@ -600,7 +600,9 @@ os.clock = oldClock
 
 -- The new page uses the same persisted settings and converts C/F only at its boundary.
 do
-  local pageSettings = {general = {temperature_unit = 1}, events = {escalertvalue = 100}, activelook = {}}
+  -- The audio limit is the model's ESC warning level (Setup > Power > Alerts). The page gets it
+  -- from the session.update snapshot, as the real session publishes it; it has no global `rfsuite`.
+  local pageSettings = {general = {temperature_unit = 1}, events = {}, activelook = {}}
   local fields, ordered, panels, changes, line, preview = {}, {}, {}, 0, nil, nil
   local pageCleanup, setupButton, destination
   local staticFields = {}
@@ -641,6 +643,8 @@ do
     return panel
   end
   assert(loadfile(root .. "app/pages/settings_activelook_alerts.lua"))().open({})
+  -- Disconnected, as before: the snapshot only carries the model's alert levels.
+  handlers["session.update"]({powerAlerts = {escTempWarn = 100}})
   check("six independently expandable alert groups", #panels == 6)
   local availability = staticFields[""]
   local function status(value) return "@i18n(app.modules.settings.activelook_esc_" .. value .. ")@" end
@@ -732,6 +736,9 @@ do
   check("RF symbol setting is stored", pageSettings.activelook.rf_link_icon == false)
   check("RF threshold is enabled and stored", linkLimit.enabled and pageSettings.activelook.rf_link_limit == 45)
   changes = 0
+  -- The session publishes the alert levels with every snapshot (session.lua), so the earlier
+  -- status-only snapshots are followed by one that carries them again.
+  handlers["session.update"]({connected = true, isArmed = false, powerAlerts = {escTempWarn = 100}})
   local esc = f("activelook_esc_temp_warning")
   local audio = f("activelook_use_audio_limit")
   local limit = f("activelook_esc_temp_limit")
@@ -741,7 +748,8 @@ do
   check("audio limit shown in Fahrenheit", limit.get() == 212 and limit.unit == "°F")
   esc.set(true)
   check("shared threshold stays read-only and symbol becomes editable", audio.enabled and not limit.enabled and not ordered[9].enabled and ordered[9].get() == 0 and escIcon.enabled)
-  pageSettings.events.escalertvalue = 110
+  -- The last snapshot before this point was connected and disarmed; keep that state.
+  handlers["session.update"]({connected = true, isArmed = false, powerAlerts = {escTempWarn = 110}})
   pageSettings.events.temp_esc_repeats = 4
   check("locked ESC fields follow changed audio settings", not limit.enabled and not ordered[9].enabled
     and limit.get() == 230 and ordered[9].get() == 4)
@@ -768,7 +776,8 @@ do
   local chrome, dirty, refresh, cleanup, dialog, leaveTo
   local saves, publishes = 0, 0
   local originalLoad, originalClone, originalSave, originalSame = store.load, store.clone, store.save, store.same
-  local pageSettings = {general = {temperature_unit = 0}, events = {escalertvalue = 90}, activelook = config.withDefaults({})}
+  local originalCommit = store.commit
+  local pageSettings = {general = {temperature_unit = 0}, events = {}, activelook = config.withDefaults({})}
   store.load = function() return pageSettings end
   store.clone = function(s)
     local out = {}
@@ -780,6 +789,8 @@ do
   end
   store.same = function() error("full-suite normalization must not run in the ActiveLook dirty check") end
   store.save = function(s) saves = saves + 1; return true end
+  -- The page saves through commit(): one normalization, the table to publish and its baseline.
+  store.commit = function(s) saves = saves + 1; return store.clone(s), store.clone(s) end
   modules["lib/bus.lua"].publish = function() publishes = publishes + 1 end
   modules["app/close_key.lua"] = {shouldHandleClose = function() return false end}
   modules["app/header.lua"] = {build = function(title, opts)
@@ -818,6 +829,7 @@ do
   cleanup(); cleanup()
   check("shared cleanup is idempotent", publishes == 5)
   store.load, store.clone, store.save, store.same = originalLoad, originalClone, originalSave, originalSame
+  store.commit = originalCommit
 end
 
 print(string.format("ActiveLook alerts: %d checks passed", checks))

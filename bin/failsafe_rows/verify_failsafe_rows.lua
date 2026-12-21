@@ -49,11 +49,22 @@ end
 -- Stubs
 -- ---------------------------------------------------------------------------
 local requests = {}
+local sessionHandler = nil
+local function confirmBoard(mcuId)
+  if sessionHandler then sessionHandler({isArmed = false, mcuId = mcuId, handshake = {mcuId = true}}) end
+end
 local bus = {
   publish = function(topic, msg)
     if topic == "msp.request" then requests[#requests + 1] = msg end
   end,
-  subscribe = function() end,
+  -- lib/bus.lua replays the retained session.update to a new subscriber: here a board
+  -- whose UID this connection confirmed, so the page may save to it (#2869).
+  subscribe = function(topic, handler)
+    if topic == "session.update" then
+      sessionHandler = handler
+      confirmBoard("BOARD-A")
+    end
+  end,
   unsubscribe = function() end,
 }
 
@@ -225,6 +236,40 @@ do
 end
 
 -- ---------------------------------------------------------------------------
+-- 2b. #2869: the channels were read from BOARD-A; another board answering gets no write,
+--     neither from Save nor from a confirm dialog opened before the board changed.
+-- ---------------------------------------------------------------------------
+print("a save while another board answers")
+do
+  local function writeCount()
+    local n = 0
+    for _, msg in ipairs(requests) do if msg.command == 78 then n = n + 1 end end
+    return n
+  end
+  local function pressSave()
+    local before = #dialogs
+    headerOpts.onSave()
+    local confirm = #dialogs > before and dialogs[#dialogs] or nil
+    return confirm
+  end
+  openAnsweredBy(16)
+  choiceFields[1].set(2)
+  numberFields[1].set(1100)
+  confirmBoard("BOARD-B")
+  local confirm = pressSave()
+  if confirm and confirm.buttons then confirm.buttons[1].action() end
+  check("board B: Save writes nothing", writeCount() == 0, "writes=" .. writeCount())
+
+  confirmBoard("BOARD-A")
+  confirm = pressSave()
+  check("board A back: Save asks for confirmation", confirm ~= nil and confirm.buttons ~= nil)
+  confirmBoard("BOARD-B")
+  if confirm and confirm.buttons then confirm.buttons[1].action() end
+  check("board B answers while the confirm dialog is open: OK writes nothing", writeCount() == 0,
+    "writes=" .. writeCount())
+end
+
+-- ---------------------------------------------------------------------------
 -- 3. Other links: 18 channels answered, 18 rows.
 -- ---------------------------------------------------------------------------
 print("other links (18 channels)")
@@ -261,8 +306,8 @@ if selfTest then
   print()
   print("--self-test: the rows must be missing when they are built in the reply callback")
   local inCallback, moved = source:gsub(
-    "pendingReply = {data = data, focusFn = focusFn}",
-    "pendingReply = {data = data, focusFn = focusFn}; applyReplyNow()", 1)
+    "pendingReply = {data = data, focusFn = focusFn, mcuId = readMcuId}",
+    "pendingReply = {data = data, focusFn = focusFn, mcuId = readMcuId}; applyReplyNow()", 1)
   local declared
   inCallback, declared = inCallback:gsub("  local function loadData%(focusFn%)",
     "  local applyReplyNow\n  local function loadData(focusFn)", 1)

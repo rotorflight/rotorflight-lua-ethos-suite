@@ -562,5 +562,35 @@
     "english": "Tune data saved",
     "translation": "Dati di taratura salvati",
     "needs_translation": false
+  },
+  {
+    "file": "status/alerts/esc_load.wav",
+    "english": "ESC Load",
+    "translation": "Carico ESC",
+    "needs_translation": true
+  },
+  {
+    "file": "status/alerts/notfull.wav",
+    "english": "Pack not full",
+    "translation": "Batteria non piena",
+    "needs_translation": true
+  },
+  {
+    "file": "events/alerts/rescue_on.wav",
+    "english": "Rescue on",
+    "translation": "Soccorso attivo",
+    "needs_translation": true
+  },
+  {
+    "file": "events/alerts/rescue_off.wav",
+    "english": "Rescue off",
+    "translation": "Soccorso disattivato",
+    "needs_translation": true
+  },
+  {
+    "file": "events/gov/bypass.wav",
+    "english": "Governor - Bypass",
+    "translation": "Governatore - Bypass",
+    "needs_translation": true
   }
 ]

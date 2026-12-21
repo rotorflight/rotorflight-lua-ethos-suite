@@ -1,0 +1,7 @@
+{
+  "id": "dashboard-theme-read",
+  "name": "The dashboard reads its theme section without normalizing the whole settings table",
+  "step": "Check the dashboard theme section read",
+  "script": "bin/perf/verify_dashboard_theme_read.lua",
+  "rationale": "settingsStore.dashboardTheme() is called by the dashboard widget on every settings change, and by the settings pages. It used to run withDefaults() on the whole settings table to read one section, about 4500 Lua instructions a call on a full settings table (issue #2893). withDefaults() passes a theme section through without normalizing it, so the call now reads that section directly and copies it. This checks the result against the old implementation (withDefaults() and a copy) for every shipped theme and for the edge cases: a missing section, a section that is not a table, an empty or whitespace theme name, and a nil settings table. It also fails when one call takes more than 500 instructions. The measured cost is about 53 instructions; the old implementation measures about 4557 on the same table and fails the budget."
+}

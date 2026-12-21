@@ -18,6 +18,7 @@ local MSG_SAVE_TITLE = "@i18n(app.msg_save_settings)@"
 local MSG_SAVE_BODY = "@i18n(app.msg_save_current_page)@"
 
 local MODEL_DISABLED = "@i18n(app.modules.settings.dashboard_theme_panel_model_disabled)@"
+local NOT_INSTALLED_FMT = "@i18n(app.modules.settings.dashboard_theme_not_installed_fmt)@"
 local DEFAULT_THEME = "system/default"
 
 local THEME_DEFS = {
@@ -57,23 +58,19 @@ local function themeVisible(theme)
   return not (w and h and (w < (minRes.x or 0) or h < (minRes.y or 0)))
 end
 
--- Shipped themes first, then the pilot's own from SCRIPTS:/rfsuite.user/dashboard/,
--- read again each time the page opens.
-local function buildThemeChoices(userThemes)
-  local choices = {}
-  local modelChoices = {{MODEL_DISABLED, 0}}
-  local pathById = {}
-  local idByPath = {}
-  local fallbackId = 1
+-- Shipped themes first, then the pilot's own from SCRIPTS:/rfsuite.user/dashboard/.
+-- One dropdown's rows with the maps that turn a row id into a theme path and back.
+-- nextId is the next free row id, so a row added later cannot clash with these.
+local function buildThemeList(userThemes)
+  local list = {choices = {}, pathById = {}, idByPath = {}, fallbackId = 1}
 
   local function add(label, path)
-    local id = #choices + 1
-    choices[id] = {label, id}
-    modelChoices[#modelChoices + 1] = {label, id}
-    pathById[id] = path
-    idByPath[path] = id
-    idByPath[themeKey(path)] = id
-    if path == DEFAULT_THEME then fallbackId = id end
+    local id = #list.choices + 1
+    list.choices[id] = {label, id}
+    list.pathById[id] = path
+    list.idByPath[path] = id
+    list.idByPath[themeKey(path)] = id
+    if path == DEFAULT_THEME then list.fallbackId = id end
   end
 
   for _, theme in ipairs(THEME_DEFS) do
@@ -83,12 +80,65 @@ local function buildThemeChoices(userThemes)
     add(theme.label, theme.path)
   end
 
-  return choices, modelChoices, pathById, idByPath, fallbackId
+  list.nextId = #list.choices + 1
+  return list
 end
 
--- A user theme that is no longer in the folder is kept as stored: the choice
--- shows the fallback, and the widget draws Default, until the pilot picks
--- another theme or puts the folder back.
+-- An independent copy, so adding a row to one list never changes another.
+local function copyThemeList(list)
+  local copy = {choices = {}, pathById = {}, idByPath = {}, fallbackId = list.fallbackId, nextId = list.nextId}
+  for i, row in ipairs(list.choices) do copy.choices[i] = row end
+  for id, path in pairs(list.pathById) do copy.pathById[id] = path end
+  for key, id in pairs(list.idByPath) do copy.idByPath[key] = id end
+  return copy
+end
+
+-- The X18 choice field is 200px wide at FONT_STD. " (not installed)" takes about
+-- 107px and "..." 12px, so a folder name is cut to 5 characters at most: even
+-- five of the widest glyph (16px) fit. Characters are cut whole, never mid-sequence.
+local MISSING_NAME_CHARS = 5
+
+local function shortFolderName(folder)
+  local chars = {}
+  for ch in folder:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+    chars[#chars + 1] = ch
+  end
+  if #chars <= MISSING_NAME_CHARS then return folder end
+  return table.concat(chars, "", 1, MISSING_NAME_CHARS) .. "..."
+end
+
+-- A stored user theme whose folder is gone gets a row of its own, labelled
+-- "not installed", so the page does not show it as Default. The row goes only into
+-- the list it is given. Choosing it keeps the stored path, and copyPreflightToAll
+-- keeps it too. The widget still draws Default until the pilot picks another theme
+-- or puts the folder back.
+local function addMissingChoices(dashboard, list)
+  if type(dashboard) ~= "table" then return end
+  for _, key in ipairs({"theme_preflight", "theme_inflight", "theme_postflight"}) do
+    local path = dashboard[key]
+    if path and not list.idByPath[path] then
+      local source, folder = dashboardThemes.parse(path)
+      if source == "user" then
+        local id = list.nextId
+        list.nextId = id + 1
+        list.choices[#list.choices + 1] = {string.format(NOT_INSTALLED_FMT, shortFolderName(folder)), id}
+        list.pathById[id] = path
+        list.idByPath[path] = id
+        list.idByPath[themeKey(path)] = id
+      end
+    end
+  end
+end
+
+-- The model dropdowns: the disabled row, then the same themes as the global list.
+-- dashboard is the connected model's dashboard, or nil when no model is connected.
+local function modelListFor(themeList, dashboard)
+  local model = copyThemeList(themeList)
+  table.insert(model.choices, 1, {MODEL_DISABLED, 0})
+  addMissingChoices(dashboard, model)
+  return model
+end
+
 local function normalizeThemePath(path, allowDisabled, defaultPath)
   if allowDisabled and (path == nil or path == "" or path == "nil" or path == 0 or path == "0") then
     return "nil"
@@ -169,9 +219,23 @@ local function open(opts)
   local sessionHandler
   local fields = {}
 
-  local choices, modelChoices, pathById, idByPath, fallbackId = buildThemeChoices(dashboardThemes.listUser(true))
+  local baseList = buildThemeList(dashboardThemes.listUser(true))
+  local globalList = copyThemeList(baseList)
   settings.dashboard = normalizeDashboard(settings.dashboard, false)
+  addMissingChoices(settings.dashboard, globalList)
+  local choices, pathById, idByPath, fallbackId = globalList.choices, globalList.pathById, globalList.idByPath, globalList.fallbackId
   originalDashboard = tableClone.shallow(settings.dashboard)
+
+  -- The model dropdowns hold this one table for the page's life. On connect it is
+  -- refilled in place with the connected model's rows; modelMaps are the matching maps.
+  local modelChoices = {}
+  local modelMaps
+  local function useModelList(model)
+    for i = #modelChoices, 1, -1 do modelChoices[i] = nil end
+    for i, row in ipairs(model.choices) do modelChoices[i] = row end
+    modelMaps = model
+  end
+  useModelList(modelListFor(baseList, nil))
 
   local function modelEnabled()
     return session.connected == true and session.mcuId ~= nil and session.mcuId ~= ""
@@ -221,11 +285,14 @@ local function open(opts)
       modelPath = nil
       modelDashboard = normalizeDashboard(nil, true)
       originalModelDashboard = normalizeDashboard(nil, true)
+      useModelList(modelListFor(baseList, nil))
       return
     end
 
     modelPrefs, modelPath = modelPreferences.load(session.mcuId)
     modelPrefs.dashboard = normalizeDashboard(modelPrefs.dashboard, true)
+    -- The user themes are read again on connect, so one copied in while the page was open is listed.
+    useModelList(modelListFor(buildThemeList(dashboardThemes.listUser(true)), modelPrefs.dashboard))
     modelDashboard = modelPrefs.dashboard
     originalModelDashboard = tableClone.shallow(modelDashboard)
   end
@@ -271,7 +338,8 @@ local function open(opts)
     if disposed then return end
     settings.dashboard = normalizeDashboard(settings.dashboard, false)
     if settings.dashboard.use_same_theme then copyPreflightToAll(settings.dashboard, false, pathById, idByPath, fallbackId) end
-    if not settingsStore.save(settings) then
+    local published = settingsStore.commit(settings)
+    if not published then
       settingsSave.reportFailure(focusFn)
       return
     end
@@ -281,7 +349,7 @@ local function open(opts)
 
     if modelEnabled() and modelPrefs and modelPath then
       modelDashboard = normalizeDashboard(modelDashboard, true)
-      if modelDashboard.use_same_theme then copyPreflightToAll(modelDashboard, true, pathById, idByPath, fallbackId) end
+      if modelDashboard.use_same_theme then copyPreflightToAll(modelDashboard, true, modelMaps.pathById, modelMaps.idByPath, modelMaps.fallbackId) end
       if hasModelDashboardOverride(modelDashboard) then
         modelPrefs.dashboard = modelDashboard
       else
@@ -295,7 +363,7 @@ local function open(opts)
       end
     end
 
-    bus.publish("settings.update", settingsStore.clone(settings))
+    bus.publish("settings.update", published)
     updateSaveEnabled()
     if modelFailed then
       settingsSave.reportFailure(focusFn)
@@ -322,8 +390,8 @@ local function open(opts)
     })
   end
 
-  local function setTheme(target, key, value, allowDisabled)
-    target[key] = pathForChoice(value, pathById, allowDisabled)
+  local function setTheme(target, key, value, allowDisabled, paths)
+    target[key] = pathForChoice(value, paths, allowDisabled)
   end
 
   form.clear()
@@ -371,7 +439,7 @@ local function open(opts)
     end,
     function(value)
       if not settings then return end
-      setTheme(settings.dashboard, "theme_preflight", value, false)
+      setTheme(settings.dashboard, "theme_preflight", value, false, pathById)
       if globalUseSame() then copyPreflightToAll(settings.dashboard, false, pathById, idByPath, fallbackId) end
       updateSaveEnabled()
     end)
@@ -382,7 +450,7 @@ local function open(opts)
     end,
     function(value)
       if not settings then return end
-      setTheme(settings.dashboard, "theme_inflight", value, false)
+      setTheme(settings.dashboard, "theme_inflight", value, false, pathById)
       updateSaveEnabled()
     end)
 
@@ -392,7 +460,7 @@ local function open(opts)
     end,
     function(value)
       if not settings then return end
-      setTheme(settings.dashboard, "theme_postflight", value, false)
+      setTheme(settings.dashboard, "theme_postflight", value, false, pathById)
       updateSaveEnabled()
     end)
 
@@ -405,38 +473,38 @@ local function open(opts)
     end,
     function(value)
       modelDashboard.use_same_theme = value == true
-      if modelDashboard.use_same_theme then copyPreflightToAll(modelDashboard, true, pathById, idByPath, fallbackId) end
+      if modelDashboard.use_same_theme then copyPreflightToAll(modelDashboard, true, modelMaps.pathById, modelMaps.idByPath, modelMaps.fallbackId) end
       updateModelFields()
     end)
 
   fields.model_preflight = form.addChoiceField(modelPanel:addLine("@i18n(app.modules.settings.dashboard_theme_preflight)@"), nil, modelChoices,
     function()
-      return choiceForPath(modelDashboard and modelDashboard.theme_preflight, idByPath, fallbackId, true)
+      return choiceForPath(modelDashboard and modelDashboard.theme_preflight, modelMaps.idByPath, modelMaps.fallbackId, true)
     end,
     function(value)
       if not modelDashboard then return end
-      setTheme(modelDashboard, "theme_preflight", value, true)
-      if modelUseSame() then copyPreflightToAll(modelDashboard, true, pathById, idByPath, fallbackId) end
+      setTheme(modelDashboard, "theme_preflight", value, true, modelMaps.pathById)
+      if modelUseSame() then copyPreflightToAll(modelDashboard, true, modelMaps.pathById, modelMaps.idByPath, modelMaps.fallbackId) end
       updateSaveEnabled()
     end)
 
   fields.model_inflight = form.addChoiceField(modelPanel:addLine("@i18n(app.modules.settings.dashboard_theme_inflight)@"), nil, modelChoices,
     function()
-      return choiceForPath(modelDashboard and modelDashboard.theme_inflight, idByPath, fallbackId, true)
+      return choiceForPath(modelDashboard and modelDashboard.theme_inflight, modelMaps.idByPath, modelMaps.fallbackId, true)
     end,
     function(value)
       if not modelDashboard then return end
-      setTheme(modelDashboard, "theme_inflight", value, true)
+      setTheme(modelDashboard, "theme_inflight", value, true, modelMaps.pathById)
       updateSaveEnabled()
     end)
 
   fields.model_postflight = form.addChoiceField(modelPanel:addLine("@i18n(app.modules.settings.dashboard_theme_postflight)@"), nil, modelChoices,
     function()
-      return choiceForPath(modelDashboard and modelDashboard.theme_postflight, idByPath, fallbackId, true)
+      return choiceForPath(modelDashboard and modelDashboard.theme_postflight, modelMaps.idByPath, modelMaps.fallbackId, true)
     end,
     function(value)
       if not modelDashboard then return end
-      setTheme(modelDashboard, "theme_postflight", value, true)
+      setTheme(modelDashboard, "theme_postflight", value, true, modelMaps.pathById)
       updateSaveEnabled()
     end)
 

@@ -19,7 +19,7 @@ from its source line:
   title  last level of a PAGE_TITLE / header.build title: app/header.lua drops
          the leading breadcrumb levels to fit, so the page's own name must fit
          alone (178px, FONT_STD)
-  tile   a menu tile title in app/tool.lua (98px, FONT_S: the tile is 110px,
+  tile   a menu tile title in app/menu_data.lua (98px, FONT_S: the tile is 110px,
          less its frame padding). A tile title too wide is cut with "..." on
          the radio, which is accepted: it is listed, but does not fail the check
   label  a form label with a field beside it (215px, FONT_STD: the field starts
@@ -122,7 +122,7 @@ def classify(rel, bare):
     """Context of the tags on one tag-stripped source line, or None to skip it."""
     if TITLE_RE.search(bare):
         return "title"
-    if rel == "app/tool.lua" and TOOL_TILE_RE.search(bare):
+    if rel == "app/menu_data.lua" and TOOL_TILE_RE.search(bare):
         return "tile"
     if NOTE_RE.search(bare):
         return "note"

@@ -7,6 +7,7 @@
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 local bus = requireModule("lib/bus.lua")
+local boardId = requireModule("lib/board_id.lua")
 local closeKey = requireModule("app/close_key.lua")
 local header = requireModule("app/header.lua")
 local eeprom = requireModule("lib/msp_eeprom.lua")
@@ -213,6 +214,11 @@ local function open(opts)
   local channelSources = {}
   local autoDetectSlots = {}
   local isArmed = nil
+  -- The board answering now and the board the ranges were read from (#2869,
+  -- lib/board_id.lua): the ranges are saved only to the board they came from.
+  local mcuId = nil
+  local loadedMcuId = nil
+  local function sameBoard() return boardId.same(loadedMcuId, mcuId) end
   local sessionHandler = nil
 
   local function closeDialog(focusFn)
@@ -237,7 +243,7 @@ local function open(opts)
 
   local function setBusy()
     if headerHandle then
-      headerHandle.setSaveEnabled(loaded and dirty and not loading and not saving)
+      headerHandle.setSaveEnabled(loaded and dirty and not loading and not saving and sameBoard())
       headerHandle.setReloadEnabled(not saving)
     end
   end
@@ -354,6 +360,8 @@ local function open(opts)
     channelSources = {}
     setBusy()
     showProgress(MSG_LOADING_BODY)
+    -- The board as the reads go out: another one may answer before they return.
+    local readMcuId = mcuId
 
     local function readExtras()
       bus.publish("msp.request", mspModes.buildModeRangesExtraReadMessage(function(data)
@@ -372,6 +380,7 @@ local function open(opts)
         end
         buildModesFromRaw()
         loading = false
+        loadedMcuId = readMcuId
         loaded = true
         markDirty()
         closeDialog(focusFn)
@@ -570,6 +579,7 @@ local function open(opts)
   end
 
   local function performSave(focusFn)
+    if not sameBoard() then return end
     local slot = 1
     local total = #modeRanges
     saving = true
@@ -615,7 +625,7 @@ local function open(opts)
   end
 
   local function openSaveDialog()
-    if not loaded or loading or saving or not dirty then return end
+    if not loaded or loading or saving or not dirty or not sameBoard() then return end
     if hasActiveAutoDetect() then
       showInfo(PAGE_TITLE, "@i18n(app.modules.modes.msg_auto_detect_lock_save)@")
       return
@@ -654,6 +664,7 @@ local function open(opts)
 
   local function canSaveNow()
     return hasUnsavedChanges() and not loading and not saving and dialog == nil and isArmed ~= true and not hasActiveAutoDetect()
+      and sameBoard()
   end
 
   local function goBack()
@@ -817,6 +828,11 @@ local function open(opts)
   sessionHandler = function(update)
     if disposed then return end
     isArmed = update and update.isArmed
+    local board = boardId.confirmed(update)
+    if board ~= mcuId then
+      mcuId = board
+      setBusy()
+    end
   end
   bus.subscribe("session.update", sessionHandler)
 

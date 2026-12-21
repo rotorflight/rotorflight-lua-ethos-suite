@@ -3,6 +3,9 @@
 This overview shows the available dashboard themes and their preflight, inflight, and postflight screens.
 You can change them via the Suite Menu "Settings - Dashboard - Theme"
 
+The screenshots were taken in the Ethos 26.1.2 simulator (X20S, 800 × 480) with the widget on a
+full screen layout and the suite's own simulated telemetry. Bastion shows desktop previews instead.
+
 ## AERC
 
 | Preflight | Inflight | Postflight |
@@ -44,6 +47,12 @@ You can change them via the Suite Menu "Settings - Dashboard - Theme"
 | Preflight | Inflight | Postflight |
 | --- | --- | --- |
 | ![Gismo preflight](Gismo/preflight.png) | ![Gismo inflight](Gismo/inflight.png) | ![Gismo postflight](Gismo/postflight.png) |
+
+## HeliHUD
+
+| Preflight | Inflight | Postflight |
+| --- | --- | --- |
+| ![HeliHUD preflight](HeliHUD/preflight.png) | ![HeliHUD inflight](HeliHUD/inflight.png) | ![HeliHUD postflight](HeliHUD/postflight.png) |
 
 ## Kevd
 

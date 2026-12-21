@@ -1,6 +1,6 @@
 """Opens every page of the Rotorflight app and fails when one logs a Lua error.
 
-The menu is read from MENUS in src/rfsuite/app/tool.lua, so a new page is covered as
+The menu is read from MENUS in src/rfsuite/app/menu_data.lua, so a new page is covered as
 soon as it has a tile. Each tile is found on the screen by its English title (OCR),
 touched, and the page must load its script (the simulator and the radio log every
 loadFile()). The page is then left with RTN. One screenshot per page is saved.
@@ -46,12 +46,12 @@ def english(text, strings):
 
 
 def read_menus():
-    """{menu id: [entry]} from app/tool.lua, the root menu under ROOT. An entry is a
+    """{menu id: [entry]} from app/menu_data.lua, the root menu under ROOT. An entry is a
     dict: title (English), script or menu, and why it is skipped, if it is."""
     with open(os.path.join(REPO, 'bin', 'i18n', 'json', 'en.json'), encoding='utf-8') as f:
         strings = json.load(f)
     menus, current, in_menus = {}, None, False
-    with open(os.path.join(REPO, 'src', SUITE, 'app', 'tool.lua'), encoding='utf-8') as f:
+    with open(os.path.join(REPO, 'src', SUITE, 'app', 'menu_data.lua'), encoding='utf-8') as f:
         for line in f:
             if line.startswith('local ROOT_ENTRIES = {'):
                 current = ROOT

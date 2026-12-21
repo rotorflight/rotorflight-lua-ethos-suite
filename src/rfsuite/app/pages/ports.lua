@@ -7,6 +7,7 @@
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 local bus = requireModule("lib/bus.lua")
+local boardId = requireModule("lib/board_id.lua")
 local header = requireModule("app/header.lua")
 local closeKey = requireModule("app/close_key.lua")
 local memstats = requireModule("lib/memstats.lua")
@@ -253,6 +254,11 @@ local function open(opts)
   -- already have stored the shared apiVersionMinor before this page's handler runs.
   local lastApiMinor = nil
   local isArmed = nil
+  -- The board answering now and the board the rows were read from (#2869, lib/board_id.lua):
+  -- the rows are saved only to the board they came from.
+  local mcuId = nil
+  local loadedMcuId = nil
+  local function sameBoard() return boardId.same(loadedMcuId, mcuId) end
   local activeDialog = nil
   local confirmDialog = nil
   local headerHandle = nil
@@ -327,7 +333,7 @@ local function open(opts)
   local function setBusy(value)
     busy = value == true
     if headerHandle then
-      headerHandle.setSaveEnabled(loaded and dirty and not busy)
+      headerHandle.setSaveEnabled(loaded and dirty and not busy and sameBoard())
       headerHandle.setReloadEnabled(not busy)
     end
     for _, fieldInfo in pairs(fields) do
@@ -419,6 +425,8 @@ local function open(opts)
     saveNotice = nil
     setBusy(true)
     activeDialog = openProgress(MSG_LOADING_TITLE, MSG_LOADING_BODY)
+    -- The board as the read goes out: another one may answer before it returns.
+    local readMcuId = mcuId
 
     local function loadSerialPorts()
       bus.publish("msp.request", serialConfig.buildReadMessage(function(data)
@@ -427,6 +435,7 @@ local function open(opts)
         portsOriginal = clonePorts(filtered)
         portsWorking = clonePorts(filtered)
         loaded = true
+        loadedMcuId = readMcuId
         closeDialog(focusFn)
         setBusy(false)
         needsRender = true
@@ -455,7 +464,7 @@ local function open(opts)
   end
 
   local function performSave(focusFn)
-    if disposed or busy or not loaded or not dirty then return end
+    if disposed or busy or not loaded or not dirty or not sameBoard() then return end
     applyReceiverGuard()
     setBusy(true)
     activeDialog = openProgress(MSG_SAVING_TITLE, MSG_SAVING_BODY)
@@ -518,7 +527,7 @@ local function open(opts)
   end
 
   local function openSaveDialog()
-    if not loaded or not dirty or busy then return end
+    if not loaded or not dirty or busy or not sameBoard() then return end
     openConfirmDialog({
       title = MSG_SAVE_TITLE,
       message = MSG_SAVE_BODY,
@@ -542,6 +551,7 @@ local function open(opts)
 
   local function canSaveNow()
     return hasUnsavedChanges() and not busy and confirmDialog == nil and activeDialog == nil and isArmed ~= true
+      and sameBoard()
   end
 
   local function goBack()
@@ -685,6 +695,11 @@ local function open(opts)
   sessionHandler = function(update)
     if disposed then return end
     isArmed = update and update.isArmed
+    local board = boardId.confirmed(update)
+    if board ~= mcuId then
+      mcuId = board
+      setBusy(busy)
+    end
     -- The function choices depend on the minor version, so a change rebuilds the rows. A
     -- load that finished before the handshake would otherwise keep the list built without it.
     local minor = update and update.apiVersionMinor
@@ -725,7 +740,8 @@ local function open(opts)
         openSaveDialog()
       end
       if headerHandle then
-        headerHandle.setSaveEnabled(loaded and dirty and not busy)
+        -- The same predicate as setBusy(): a board change must keep Save off here too.
+        headerHandle.setSaveEnabled(loaded and dirty and not busy and sameBoard())
         headerHandle.setReloadEnabled(not busy)
       end
     end)

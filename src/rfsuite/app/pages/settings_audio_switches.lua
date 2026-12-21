@@ -72,12 +72,13 @@ local function open(opts)
 
   local function save(focusFn)
     if disposed then return end
-    if not settingsStore.save(settings) then
+    local published, baseline = settingsStore.commit(settings)
+    if not published then
       settingsSave.reportFailure(focusFn)
       return
     end
-    original = settingsStore.clone(settings)
-    bus.publish("settings.update", settingsStore.clone(settings))
+    original = baseline
+    bus.publish("settings.update", published)
     updateSaveEnabled()
     if focusFn then focusFn() end
   end

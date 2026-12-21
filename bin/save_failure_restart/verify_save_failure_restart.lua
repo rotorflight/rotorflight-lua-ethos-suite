@@ -78,8 +78,10 @@ _G.KEY_ENTER_LONG, _G.KEY_RTN_BREAK, _G.KEY_EXIT_BREAK, _G.KEY_ENTER_BREAK = 5, 
 local scenario = {}
 local published = {}
 package.loaded["rfsuite.lib.bus"] = {
-  subscribe = function() end, unsubscribe = function() end,
+  subscribe = function(topic, handler) if topic == "session.update" and LAST_SESSION_UPDATE then handler(LAST_SESSION_UPDATE) end end,
+  unsubscribe = function() end,
   publish = function(topic, msg)
+    if topic == "session.update" then LAST_SESSION_UPDATE = msg return end
     if topic ~= "msp.request" or type(msg) ~= "table" then return end
     published[#published + 1] = msg.kind
     if msg.kind == "source" then
@@ -162,10 +164,12 @@ local function newRuntime(sources)
     sources = sources,
     opts = opts,
   })
+  rt.mcuId = "TEST-MCU"  -- a confirmed board: the page saves to it (#2869)
   rt:buildChrome()    -- registers the wakeup handler the runtime drives the dialogs from
   rt.busy = false     -- buildChrome() starts a load; the save starts from a loaded, idle page
   rt.dirty = true     -- a save needs unsaved changes (canSave)
   rt.loaded = true
+  rt.loadedMcuId = "TEST-MCU"  -- the board the data was read from (#2869)
   rt.data = {mixer = {value = 1}, yaw = {value = 2}}
   return rt, function() return wakeup end
 end

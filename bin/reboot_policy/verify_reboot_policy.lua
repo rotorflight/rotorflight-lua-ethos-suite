@@ -198,7 +198,7 @@ local function publishSession(connected, apiVersion, isArmed)
       isArmed = isArmed,
       mcuId = "0123456789",
       connected = connected,
-      handshake = { apiVersion = apiVersion },
+      handshake = { apiVersion = apiVersion, mcuId = true },
     })
   end
 end
@@ -233,10 +233,12 @@ package.loaded["rfsuite.lib.msp_status"] = {
 }
 package.loaded["rfsuite.lib.bus"] = {
   subscribe = function(topic, handler)
+    if topic == "session.update" and LAST_SESSION_UPDATE and type(handler) == "function" then handler(LAST_SESSION_UPDATE) end
     if topic == "session.update" then sessionHandlers[#sessionHandlers + 1] = handler end
   end,
   unsubscribe = function() end,
   publish = function(topic, message)
+    if topic == "session.update" then LAST_SESSION_UPDATE = message return end
     if topic ~= "msp.request" or type(message) ~= "table" then return end
     if message.kind == "status" then
       message.processReply(message, STATUS_BYTES)
@@ -366,6 +368,8 @@ local function loadGovernorPages(splice)
       mod = dofile(path)
     end
     assert(type(mod) == "table" and type(mod.open) == "function", name .. " did not return an open()")
+    -- A confirmed board is connected (#2869): the page saves only to an identified board.
+    package.loaded["rfsuite.lib.bus"].publish("session.update", {connected = true, mcuId = "0123456789", handshake = {mcuId = true, apiVersion = true}})
     mod.open({})
     opened = opened + 1
   end
@@ -502,6 +506,14 @@ local function changedRebootCount(PageRuntimeClass, changed)
   loadPage(runtime, tick)
   if changed then runtime.data.gov_mode = 2 end
   savePage(runtime, tick)
+  -- The board restarts and comes back: the restart is seen, so it is no longer owed to the next
+  -- save of this board (page_runtime owedRestarts). Otherwise the next case inherits it.
+  publishSession(false, false, nil)
+  tick()
+  publishSession(true, false, nil)
+  tick()
+  publishSession(true, true, nil)
+  tick()
   return reboots
 end
 

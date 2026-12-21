@@ -217,6 +217,8 @@ end
 -- Opens the page on a bench with the given servo_count and ports, then the list.
 local function openList(servoCount, ports)
   sent, tiles, dialogs, lastHeaderOpts, runtimeRef, currentWake = {}, {}, {}, nil, nil, nil
+  -- A confirmed board is connected (#2869): the page saves only to an identified board.
+  assert(loadfile("lib/bus.lua"))().publish("session.update", {connected = true, mcuId = "TEST-MCU", handshake = {mcuId = true, apiVersion = true}})
   page.open({
     onBack = function() end,
     setWakeupHandler = function(fn) currentWake = fn end,

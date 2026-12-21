@@ -11,8 +11,72 @@ local header = requireModule("app/header.lua")
 local tileGrid = requireModule("app/tile_grid.lua")
 local settingsStore = requireModule("lib/settings_store.lua")
 local settingsSave = requireModule("app/settings_save.lua")
-local dashboardContext = requireModule("widgets/dashboard/context.lua")
 local dashboardThemes = requireModule("lib/dashboard_themes.lua")
+
+-- widgets/dashboard/context.lua is the ~90 kB theme/draw API. This page only
+-- needs it when a theme's configure.lua runs; only loading it for that keeps a
+-- visit to this grid (or Back out of it) from pulling the dashboard context
+-- onto the heap for the rest of the session. This module is loadfile()'d on
+-- every visit, so whether the context was already loaded is captured here.
+local CONTEXT_PATH = "widgets/dashboard/context.lua"
+-- requireModule() caches under its derived key; context.lua also self-registers
+-- under rfsuite.dashboard.context. Both names point at the one table and both
+-- have to be dropped when this page releases it.
+local CONTEXT_KEYS = {
+  "rfsuite." .. CONTEXT_PATH:gsub("%.lua$", ""):gsub("/", "."),
+  "rfsuite.dashboard.context",
+}
+local contextWasLoaded = package.loaded[CONTEXT_KEYS[1]] ~= nil or package.loaded[CONTEXT_KEYS[2]] ~= nil
+local loadedContextHere = false
+-- Also keep the reference directly: callers such as the test loader can supply
+-- the module without registering either package.loaded key.
+local contextRef = nil
+
+local function existingDashboardContext()
+  return package.loaded[CONTEXT_KEYS[1]] or package.loaded[CONTEXT_KEYS[2]] or contextRef
+end
+
+local function ensureDashboardContext()
+  local context = existingDashboardContext()
+  if context then
+    contextRef = context
+    return context
+  end
+  if not contextWasLoaded then loadedContextHere = true end
+  context = requireModule(CONTEXT_PATH)
+  contextRef = context
+  return context
+end
+
+-- Drops the context only when this page loaded it and the dashboard widget has
+-- not taken ownership of it (widgets/dashboard.lua sets widgetOwned in
+-- ensureDashboardContext(); it keeps its own reference for the session).
+local function releaseDashboardContext()
+  local context = existingDashboardContext()
+  if not context then return end
+  context.widgets.dashboard.setPreferences(nil)
+  contextRef = nil
+  if not loadedContextHere or context.widgetOwned then return end
+  package.loaded[CONTEXT_KEYS[1]] = nil
+  package.loaded[CONTEXT_KEYS[2]] = nil
+  loadedContextHere = false
+end
+
+-- The icon masks are owned by this page's grid; drop them when the page closes
+-- so their bitmaps are not held for the rest of the session.
+local function clearThemeIcons()
+  local cache = dashboardThemes.settingsCache
+  if cache then cache.themeIcons = nil end
+end
+
+local function settingsCache()
+  local cache = dashboardThemes.settingsCache
+  if not cache then
+    cache = {}
+    dashboardThemes.settingsCache = cache
+  end
+  return cache
+end
 
 local PAGE_TITLE = "@i18n(app.modules.settings.name)@ / @i18n(app.modules.settings.dashboard)@ / @i18n(app.modules.settings.dashboard_settings)@"
 local NO_THEMES = "@i18n(app.modules.settings.no_themes_available_to_configure)@"
@@ -66,7 +130,8 @@ end
 -- compiling each theme's configure.lua chunk into memory, eliminating an
 -- acute allocation spike on radios near the Lua heap ceiling (#2295, #2530).
 local function configuredThemes()
-  local cached = dashboardContext.session.dashboardConfiguredThemes
+  local cache = settingsCache()
+  local cached = cache.configuredThemes
   if cached then return cached end
 
   local themes = {}
@@ -83,7 +148,7 @@ local function configuredThemes()
       end
     end
   end
-  dashboardContext.session.dashboardConfiguredThemes = themes
+  cache.configuredThemes = themes
   return themes
 end
 
@@ -113,12 +178,13 @@ end
 
 local function saveThemePrefs(settings, themeModule, key)
   if themeModule and themeModule.write then themeModule.write() end
-  settingsStore.setDashboardTheme(settings, key, dashboardContext.widgets.dashboard.preferences())
-  if not settingsStore.save(settings) then
+  settingsStore.setDashboardTheme(settings, key, ensureDashboardContext().widgets.dashboard.preferences())
+  local published = settingsStore.commit(settings)
+  if not published then
     settingsSave.reportFailure()
     return
   end
-  bus.publish("settings.update", settingsStore.clone(settings))
+  bus.publish("settings.update", published)
 end
 
 local function open(opts)
@@ -137,11 +203,15 @@ local function open(opts)
     if disposed then return end
     disposed = true
     clearHandlers()
-    dashboardContext.widgets.dashboard.setPreferences(nil)
+    releaseDashboardContext()
+    clearThemeIcons()
     if opts.onBack then opts.onBack() end
   end
 
   local function openTheme(theme)
+    -- Ensure first: the theme's configure.lua requires the same module, and
+    -- loading it through the helper is what records that this page owns it.
+    local dashboardContext = ensureDashboardContext()
     local themeModule = assert(loadfile(theme.configure))()
 
     form.clear()
@@ -171,7 +241,8 @@ local function open(opts)
     clearHandlers()
     if opts.setCleanupHandler then
       opts.setCleanupHandler(function()
-        dashboardContext.widgets.dashboard.setPreferences(nil)
+        releaseDashboardContext()
+        clearThemeIcons()
       end)
     end
 
@@ -186,7 +257,7 @@ local function open(opts)
   local function openThemeGrid()
     form.clear()
     clearHandlers()
-    dashboardContext.widgets.dashboard.setPreferences(nil)
+    releaseDashboardContext()
 
     if opts.setEventHandler then
       opts.setEventHandler(function(category, value)
@@ -205,10 +276,11 @@ local function open(opts)
     local col = 0
     local buttons = {}
 
-    local iconCache = dashboardContext.session.dashboardThemeIconCache
+    local cache = settingsCache()
+    local iconCache = cache.themeIcons
     if not iconCache then
       iconCache = {}
-      dashboardContext.session.dashboardThemeIconCache = iconCache
+      cache.themeIcons = iconCache
     end
 
     for i, theme in ipairs(themes) do

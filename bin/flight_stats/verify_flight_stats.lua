@@ -171,16 +171,39 @@ do
   tick(z, true, true, sample(0, 10, {governorState = 9, throttlePercent = 60}))
   check("BYPASS counts as powered, and 0 rpm is never the minimum", z.stats.minRpm == 1500)
 
-  -- Without a governor state: driven for 2 s, and the reading of 2 s ago is offered.
+  -- Without a governor state: driven for 4 s, and a reading is offered 2 s later, only if it
+  -- was itself under the gate when taken.
   local f = newFlightStats()
   tick(f, true, true)
-  for _ = 1, 7 do tick(f, true, true, sample(1500, 10, {throttlePercent = 60})) end
-  check("no governor: driven for less than 4 s in total, no minimum yet", f.stats.minRpm == nil)
+  for _ = 1, 11 do tick(f, true, true, sample(1500, 10, {throttlePercent = 60})) end
+  check("no governor: eleven driven ticks, no minimum yet", f.stats.minRpm == nil)
   tick(f, true, true, sample(1500, 10, {throttlePercent = 60}))
-  check("no governor: driven 2 s plus 2 s, the minimum is taken", f.stats.minRpm == 1500)
+  check("no governor: driven 4 s plus 2 s, the minimum is taken", f.stats.minRpm == 1500)
   for _ = 1, 3 do tick(f, true, true, sample(600, 10, {throttlePercent = 60})) end
   tick(f, true, true, sample(600, 0, {throttlePercent = 0}))
   check("no governor: the head slowing at the end of a driven stretch never counts", f.stats.minRpm == 1500)
+
+  -- Without a governor state, a spool-up ramp under throttle is not under power yet: its
+  -- readings below the steady head never set the minimum or the profile band.
+  local r = newFlightStats()
+  tick(r, true, true)
+  local ramp = {900, 1000, 1100, 1200, 1300, 1400}
+  for _ = 1, 9 do ramp[#ramp + 1] = 1500 end
+  for _, rpm in ipairs(ramp) do tick(r, true, true, sample(rpm, 10, {throttlePercent = 60, pidProfile = 1})) end
+  check("no governor: the spool-up ramp sets neither the minimum nor the profile 1 band",
+    r.stats.minRpm == 1500 and r.bands.minRpmP1 == 1500 and r.bands.maxRpmP1 == 1500,
+    string.format("minRpm=%s minP1=%s maxP1=%s", tostring(r.stats.minRpm),
+      tostring(r.bands.minRpmP1), tostring(r.bands.maxRpmP1)))
+
+  -- The same for the current: the ramp's readings before the first offered one never set its minimum.
+  local c = newFlightStats()
+  tick(c, true, true)
+  local amps = {2, 4, 6, 8, 10, 12, 14, 16}
+  for _ = 1, 10 do amps[#amps + 1] = 20 end
+  for _, a in ipairs(amps) do tick(c, true, true, sample(1500, a, {throttlePercent = 60})) end
+  check("no governor: the current ramp of a spool-up does not set the current minimum",
+    c.stats.minCurrent == 16 and c.stats.current.min == 16,
+    string.format("minCurrent=%s", tostring(c.stats.minCurrent)))
 
   -- A new flight closes the gate again.
   tick(g, true, false)
@@ -234,6 +257,87 @@ do
     fs.stats.landing ~= nil)
   tick(fs, true, true, sample(2000, 30, {throttlePercent = 60, voltage = 22.0}))
   check("the next flight clears the landing", fs.stats.landing == nil)
+end
+
+-- Issue #2372: the headspeed band of each PID profile (maxRpmP1..3, minRpmP1..3). Both ends
+-- are gated on the powered state; profiles 4 to 6 feed the overall extremes only; without a
+-- governor state a reading is booked to the profile it was taken on, four samples later.
+print("headspeed band per PID profile")
+do
+  local g = newFlightStats()
+  tick(g, true, true)
+  for _ = 1, 3 do tick(g, true, true, sample(1500, 20, {governorState = 4, pidProfile = 1})) end
+  check("not under power yet: no band on profile 1",
+    g.bands.maxRpmP1 == nil and g.bands.minRpmP1 == nil)
+  tick(g, true, true, sample(1500, 20, {governorState = 4, pidProfile = 1}))
+  check("under power: profile 1 band starts at the reading",
+    g.bands.maxRpmP1 == 1500 and g.bands.minRpmP1 == 1500)
+  tick(g, true, true, sample(1600, 20, {governorState = 4, pidProfile = 1}))
+  check("the profile 1 maximum rises, its minimum stays",
+    g.bands.maxRpmP1 == 1600 and g.bands.minRpmP1 == 1500)
+
+  tick(g, true, true, sample(300, 0, {governorState = 2, pidProfile = 3}))
+  check("spool-up on profile 3 makes no band, neither end",
+    g.bands.maxRpmP3 == nil and g.bands.minRpmP3 == nil and g.stats.maxRpm == 1600)
+  for _ = 1, 4 do tick(g, true, true, sample(1700, 20, {governorState = 4, pidProfile = 1})) end
+  check("back under power: profile 1 takes its maximum from the reading",
+    g.bands.maxRpmP1 == 1700 and g.bands.minRpmP1 == 1500)
+
+  tick(g, true, true, sample(2400, 20, {governorState = 4, pidProfile = 4}))
+  check("profile 4 feeds the overall maximum only",
+    g.stats.maxRpm == 2400 and g.bands.maxRpmP4 == nil and g.bands.minRpmP4 == nil)
+
+  for _ = 1, 4 do tick(g, true, true, sample(1000, 20, {governorState = 4, pidProfile = 2})) end
+  check("profile 2 has its own band, profile 1 keeps its own",
+    g.bands.maxRpmP2 == 1000 and g.bands.minRpmP2 == 1000
+    and g.bands.maxRpmP1 == 1700 and g.bands.minRpmP1 == 1500)
+  check("the overall minimum is still the lowest powered reading",
+    g.stats.minRpm == 1000)
+  tick(g, true, false)
+  tick(g, true, true)
+  tick(g, true, true, sample(1300, 5, {governorState = 4, pidProfile = 1}))
+  check("a new flight clears the profile bands",
+    g.bands.maxRpmP1 == nil and g.bands.minRpmP1 == nil and g.bands.maxRpmP2 == nil)
+
+  local n = newFlightStats()
+  tick(n, true, true)
+  for _ = 1, 8 do tick(n, true, true, sample(1500, 10, {throttlePercent = 60, pidProfile = 1})) end
+  for _ = 1, 8 do tick(n, true, true, sample(1000, 10, {throttlePercent = 60, pidProfile = 2})) end
+  check("no governor: profile 1 band is the 1500 flown on profile 1",
+    n.bands.maxRpmP1 == 1500 and n.bands.minRpmP1 == 1500)
+  check("no governor: the 1500 read before the switch is not booked to profile 2",
+    n.bands.maxRpmP2 == 1000 and n.bands.minRpmP2 == 1000)
+
+  local f = newFlightStats()
+  tick(f, true, true)
+  for _ = 1, 12 do tick(f, true, true, sample(1500, 10, {throttlePercent = 60})) end
+  check("no profile reported: no band, the overall minimum is still taken",
+    f.bands.maxRpmP1 == nil and f.stats.minRpm == 1500)
+end
+
+-- Issue #2372 and the RAM budget: the profile path adds no allocation per tick. The
+-- collector is stopped, so the heap growth is every byte the ticks allocate.
+print("no allocation per tick")
+do
+  local m = newFlightStats()
+  local s = {connected = true, isArmed = true, mcuId = "craft-A", governorState = 4,
+    throttlePercent = 60, voltage = 22.2, rpm = 1500, current = 20, pidProfile = 1}
+  local function step(i)
+    s.rpm = 1400 + (i % 9) * 20
+    s.pidProfile = 1 + (i // 50) % 3
+    clock = clock + 0.5
+    m:update(s, READ, clock)
+  end
+  for i = 1, 200 do step(i) end
+  collectgarbage("stop")
+  local before = collectgarbage("count")
+  for i = 201, 2200 do step(i) end
+  local grown = collectgarbage("count") - before
+  collectgarbage("restart")
+  check("2000 flight ticks with profile switches allocate nothing",
+    grown < 0.5, string.format("%.2f KB", grown))
+  check("the bands were kept during those ticks",
+    m.bands.maxRpmP1 ~= nil and m.bands.maxRpmP2 ~= nil and m.bands.maxRpmP3 ~= nil)
 end
 
 print(string.rep("-", 60))

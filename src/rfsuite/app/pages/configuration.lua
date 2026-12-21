@@ -199,6 +199,11 @@ local function open(opts)
     -- shared default "pidProfile".
     profileField = "none",
     rebootAfterSave = true,
+    -- The fields are built once, from the first read (buildFields() below): the craft
+    -- name field cannot be refilled and the PID loop speed choices come from that
+    -- board's gyro rate. So the page stays with the board it was read from (#2869): no
+    -- automatic reload for another board, and Save and Reload wait for that board.
+    bindsControls = true,
     unloadPackageKeys = {
       "rfsuite.lib.msp_name",
       "rfsuite.lib.msp_advanced_config",

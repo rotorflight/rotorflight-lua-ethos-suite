@@ -341,5 +341,20 @@ check("an FC that never reports arm flags: the Erase tile stays enabled",
 check("an FC that never reports arm flags: the Battery tile stays enabled",
   enabled(TILE.battery) == true)
 
+-- 9. The tile row is centred: the same space left of the first tile as right of
+--    the last one, and one rectangle per tile. Against the old six-slot layout the
+--    row sits 0 px from the left edge and one slot short on the right, so this fails there.
+openToolbar()
+local rects = state.toolbarRects or {}
+local screenW = lcd.getWindowSize()
+check("the toolbar has one rectangle per tile", #rects == 5, #rects)
+if #rects == 5 then
+  local left = rects[1].x
+  local right = screenW - (rects[5].x + rects[5].w)
+  check("the tile row is centred (equal space left and right)",
+    math.abs(left - right) < 1,
+    string.format("left %.1f px, right %.1f px", left, right))
+end
+
 print(string.format("\n%d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)

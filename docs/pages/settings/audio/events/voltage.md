@@ -6,13 +6,13 @@ sidebar_position: 10
 
 # Voltage
 
-Callouts for the three supply rails the suite watches: the flight pack, the BEC and the receiver.
+Callouts for the flight pack and the main power, and the repeat settings of the receiver voltage alert.
 
 ## Where to find it
 
 *System* → *Settings* → *Audio* → *Events* → *Voltage*
 
-Always available offline without an active flight controller connection. Read-only while the model is armed.
+Always available offline without an active flight controller connection. Editable while the model is armed.
 
 ## Settings
 
@@ -22,20 +22,25 @@ Always available offline without an active flight controller connection. Read-on
 | *Voltage callout* | What the low-voltage callout says once it fires: *Alert only* (the default, no number), *Pack voltage* (e.g. "22.4 volts") or *Cell voltage* (the average cell, e.g. "3.65 volts"). Greyed out while *Low voltage alert* is off. |
 | *Hold time* | Seconds the pack must stay below the warning cell voltage before the alert fires, 0.0 to 10.0, default 2.0. This is what filters a momentary voltage sag. Greyed out while *Low voltage alert* is off. |
 | *Repeat interval* | Seconds between repeats of a standing low-voltage callout. Range 5 to 120, default 10. Greyed out while *Low voltage alert* is off. |
-| *Max repeats* | How many times one low-voltage episode may call out. 0 (default) repeats for as long as the pack stays low; 1 to 10 stops after that many callouts. An episode ends when the pack recovers, and a new one starts its count again. Greyed out while *Low voltage alert* is off. |
+| *Max repeats* | How many times one low-voltage episode may call out. 0 (default) repeats for as long as the pack stays low; 1 to 10 stops after that many callouts. An episode ends when the pack recovers or the telemetry link is lost, and a new one starts its count again. Greyed out while *Low voltage alert* is off. |
 | *Vibrate* | Vibrates the radio with the low-voltage callout. Off by default. Greyed out while *Low voltage alert* is off. |
 | *Main power lost* | Calls out a main pack that has gone while the flight controller stays alive on a BEC or a backup battery (a backup guard or a separate receiver pack). Off by default. |
-| *BEC voltage alert* | Calls out when the BEC supply falls below its threshold. |
-| *BEC threshold* | The voltage that counts as low, in volts to one decimal. Range 3.0 to 15.0, default 6.5. Greyed out while *BEC voltage alert* is off. |
-| *RX voltage alert* | Calls out when the receiver supply falls below its threshold. |
-| *RX threshold* | The voltage that counts as low, in volts to one decimal. Range 3.0 to 15.0, default 7.4. Greyed out while *RX voltage alert* is off. |
-| *RX max repeats* | How many times one receiver-voltage episode may call out, as *Max repeats* above. 0 (default) repeats for as long as the voltage stays low. Greyed out while *RX voltage alert* is off. |
-| *RX vibrate* | Vibrates the radio with the receiver-voltage callout. On by default. Greyed out while *RX voltage alert* is off. |
+| *Reset margin* | How far, in millivolts per cell, the pack must come back above the warning cell voltage before a sounding low-voltage alert counts as cleared. Range 50 to 500 mV, default 100 mV (0.1 V per cell). Greyed out while *Low voltage alert* is off. |
+| *[RX] Max repeats* | How many times one receiver-voltage episode may call out, as *Max repeats* above. 0 (default) repeats for as long as the voltage stays low. A lost telemetry link ends the episode, as for *Max repeats*. The RX alert itself is switched on and set per model in *Setup* → *Power* → *Alerts*. |
+| *[RX] Vibrate* | Vibrates the radio with the receiver-voltage callout. On by default. The RX alert itself is switched on per model in *Setup* → *Power* → *Alerts*. |
+
+The BEC and RX voltage alerts, with their switches and thresholds, are set per model on the
+[Setup → Power → Alerts](../../../setup/power/alerts.md) page. Before this change they were on this
+page, shared by every model.
 
 ## Notes
 
 - Changes are saved to the radio's settings store, not to the flight controller. Nothing here
   is written to flight controller EEPROM.
+- The reset margin keeps a pack that hovers on the warning line from calling out again and again:
+  while the alert is sounding, the pack has to come back above the line by the reset margin before
+  the alert clears. Between the line and that margin the alert stays silent and waits for its
+  repeat interval.
 - The low-voltage alert waits out voltage sag. An aggressive 3D maneuver pulls the pack below
   the warning cell voltage for a fraction of a second and it recovers immediately; the alert
   only fires once the reading has stayed below the threshold for *Hold time*. Set *Hold time*

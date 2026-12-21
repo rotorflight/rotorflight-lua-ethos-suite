@@ -49,6 +49,11 @@ local dashboard_themes = {
   USER_DIR = USER_DIR,
   DEFAULT_PATH = "system/" .. DEFAULT_FOLDER,
   DEFAULT_KEY = DEFAULT_FOLDER,
+  -- Session caches of the Dashboard Settings page (the configured theme list
+  -- and its icon masks). That page is loadfile()'d per visit, and this registry
+  -- is loaded at boot, so its caches live here rather than pulling in
+  -- widgets/dashboard/context.lua just to hold them.
+  settingsCache = {},
 }
 
 -- One path segment, no spaces: the folder name ends up in an INI section
