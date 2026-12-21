@@ -1,0 +1,41 @@
+# Flight Log (CSV)
+
+Every finished flight is appended as one line to a CSV file on the SD card. The file is meant to
+be read off the radio, in a spreadsheet or with any text editor.
+
+## File
+
+`LOGS:/rfsuite/flightlog/flights.csv`
+
+Written by `lib/flight_log.lua`, once per flight, when the flight ends (the disarm). The header
+is written once, when the file is created. A flight that ends after a link loss is written when
+it ends, under the time it started.
+
+## Columns
+
+```
+date,time,model,battery_id,flight_s,mah,vcel_min,vcel_max,hs1_min,hs1_max,hs2_min,hs2_max,hs3_min,hs3_max,curr_min,curr_max,tesc_min,tesc_max,vbec_min,vbec_max,sags,sag_min
+```
+
+| Column | Meaning |
+| --- | --- |
+| `date`, `time` | When the flight started (armed, not disarmed), local time of the radio. |
+| `model` | The craft name the flight controller reported at the start of the flight. A comma in the name is written as a space. |
+| `battery_id` | Empty. The battery registry comes with the Flight Log tool. |
+| `flight_s` | Flight time in whole seconds. A flight held across a link loss counts its whole time. |
+| `mah` | Consumed capacity at the end of the flight, whole mAh. |
+| `vcel_min`, `vcel_max` | Lowest and highest cell voltage. |
+| `hs1_min` … `hs3_max` | Headspeed band of PID profile 1, 2 and 3, in rpm. Only while the rotor was under power. |
+| `curr_min`, `curr_max` | Lowest and highest current, in A. The minimum is taken only under power. |
+| `tesc_min`, `tesc_max` | Lowest and highest ESC temperature, in °C. |
+| `vbec_min`, `vbec_max` | Lowest and highest BEC voltage. |
+| `sags`, `sag_min` | Not recorded yet; always empty. |
+
+A column that the flight did not measure is empty. A flight whose statistics were lost (for
+example a reconnect after the flight) is written as a line with the first five columns only.
+
+## Lines that are not written
+
+A flight with no start time is not written. A write whose size on the card does not match the
+bytes written is reported in the log and not assumed to have worked. In both cases the flight
+is missing from the file; the rest of the file is unchanged.

@@ -47,6 +47,8 @@ local flightRecord = requireModule("lib/flight_stats.lua").new()
 -- The sensor values the dashboard shows, read here for the extremes (#2344).
 local liveSensors = requireModule("lib/live_sensors.lua")
 local debugLog = requireModule("lib/debug_log.lua")
+-- One CSV line per finished flight (#2345, part 1).
+local flightLog = requireModule("lib/flight_log.lua")
 local rxMapApi = nil
 
 -- Connect- and feature-only modules, loaded on first use instead of at boot
@@ -254,6 +256,8 @@ local session = {
 -- session.mcuId to a different connected controller before the held flight
 -- closes, so flight-time events must not use the current link's preferences.
 local flightOwnerMcuId = nil
+-- The model a flight is logged under: the craft name the session knew when the flight began (#2345).
+local flightOwnerCraftName = nil
 -- Bind each held flight to the connection that first observed it armed. A UID
 -- received by a later connection must never claim a flight whose owner was
 -- unidentified when it started.
@@ -1649,6 +1653,7 @@ local function updateFlightTimer(now)
   local finishedFlight = event and (event.finishedSegment or 0) > 0
   local eventOwnerMcuId = flightOwnerMcuId
   local eventOwnerConnectionEpoch = flightOwnerConnectionEpoch
+  local eventOwnerCraftName = flightOwnerCraftName
 
   -- A close/start tick belongs to the old flight for its event, then to a new
   -- flight for subsequent events. Capture the old owner above before latching
@@ -1656,6 +1661,7 @@ local function updateFlightTimer(now)
   if finishedFlight then
     flightOwnerMcuId = nil
     flightOwnerConnectionEpoch = nil
+    flightOwnerCraftName = nil
   end
   if inProgress and not flightOwnerConnectionEpoch then
     flightOwnerConnectionEpoch = connectionEpoch
@@ -1665,6 +1671,10 @@ local function updateFlightTimer(now)
       and session.handshake.mcuId == true and session.mcuId then
     flightOwnerMcuId = flightOwnerMcuId or session.mcuId
     flightOwnerMcuIdByConnectionEpoch[connectionEpoch] = flightOwnerMcuId
+  end
+  if flightOwnerConnectionEpoch == connectionEpoch
+      and type(session.craftName) == "string" and session.craftName ~= "" then
+    flightOwnerCraftName = flightOwnerCraftName or session.craftName
   end
   if not finishedFlight then
     eventOwnerMcuId = flightOwnerMcuId
@@ -1696,6 +1706,15 @@ local function updateFlightTimer(now)
     if event.finishedSegment and event.finishedSegment > 0 then
       pending.lastflighttime = event.session or event.finishedSegment
       pending.totalflighttime = pending.totalflighttime + event.finishedSegment
+    end
+  end
+
+  -- The flight log (#2345): one line per finished flight, under the model the flight was flown as.
+  -- The flight record still holds this flight here; it is only reset when the next one starts.
+  if finishedFlight then
+    local logged, reason = flightLog.recordFlight(event, eventOwnerCraftName, flightRecord)
+    if not logged then
+      debugLog.print("[session] flight log: line not written (" .. tostring(reason) .. ")")
     end
   end
 
@@ -1752,6 +1771,7 @@ local function updateFlightTimer(now)
   if not inProgress then
     flightOwnerMcuId = nil
     flightOwnerConnectionEpoch = nil
+    flightOwnerCraftName = nil
   end
 
   if not session.connected and not inProgress then
