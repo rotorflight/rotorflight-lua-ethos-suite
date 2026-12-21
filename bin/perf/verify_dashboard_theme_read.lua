@@ -19,7 +19,8 @@ local H = dofile(scriptDir() .. "/instruction_harness.lua")
 
 local LIMIT = H.LIMIT
 local print = H.print -- the harness replaces the global print
--- What one dashboardTheme() call may take. The old call took about 2000 (the widget comment).
+-- What one dashboardTheme() call may take. The old call took about 4557 on the full settings
+-- table (measured below, with the old implementation as the reference).
 local BUDGET = 500
 
 -- The themes shipped with the suite (lib/dashboard_themes.lua, SHIPPED).
@@ -110,6 +111,13 @@ local cases = {
   {"a settings table with no dashboard sections", {dashboard = {theme = "system/kevd"}}, "kevd"},
   {"a theme section that is empty", {["dashboard.kse4"] = {}}, "kse4"},
 }
+-- A fresh install has no saved section for its themes yet. Each shipped theme is removed in turn
+-- from a full table, so every shipped theme is checked on the missing-section path too.
+for _, theme in ipairs(SHIPPED_THEMES) do
+  local input = fullSettings()
+  input["dashboard." .. theme] = nil
+  cases[#cases + 1] = {"a shipped theme with no saved section: " .. theme, input, theme}
+end
 for _, case in ipairs(cases) do
   local label, input, theme = case[1], case[2], case[3]
   local ok, got = pcall(settingsStore.dashboardTheme, input, theme)
