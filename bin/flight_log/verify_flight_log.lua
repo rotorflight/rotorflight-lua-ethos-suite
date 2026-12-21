@@ -46,11 +46,22 @@ local statCalls = 0
 
 -- Write modes are opened binary: Ethos does no newline translation, and a text-mode handle on
 -- Windows would write CRLF, so the size the card holds would not be the bytes the writer counted.
+-- When set, a read-only handle on a log file cannot seek: the tail of the file cannot be read.
+local tailUnreadable = false
+
 io.open = function(path, mode)
   if isLogs(path) then
     mode = mode or "r"
     if not mode:find("b") and not mode:find("r") then mode = mode .. "b" end
-    return realOpen(real(path), mode)
+    local f = realOpen(real(path), mode)
+    if f and tailUnreadable and mode:find("r") then
+      -- Every method but seek goes to the real handle; seek fails the way an unsupported one does.
+      return setmetatable({}, {__index = function(_, key)
+        if key == "seek" then return function() error("seek is not supported") end end
+        return function(_, ...) return f[key](f, ...) end
+      end})
+    end
+    return f
   end
   return realOpen(path, mode)
 end
@@ -242,6 +253,31 @@ do
   check("the fragment stays a line of its own, and the new flight is a line of its own",
     #lines == 3 and lines[2] == "2026-12-21,17:00:00,Heli X,,95" and lines[3] == "2026-12-21,23:00:00,Heli X,,50",
     text)
+end
+
+print("a tail that cannot be read is a refusal, not an append onto a fragment")
+do
+  writeAll(CSV, HEADER .. "2026-12-21,17:00:00,Heli X,,95")  -- no newline at the end
+  local before = readAll(CSV)
+  tailUnreadable = true
+  local ok, reason = flightLog.append("2026-12-21 23:30:00", "Heli X", 50, nil)
+  tailUnreadable = false
+  check("the append is refused with the reason tail", ok == false and reason == "tail", tostring(reason))
+  check("and the file is left as it was", readAll(CSV) == before, readAll(CSV))
+  ok = flightLog.append("2026-12-21 23:35:00", "Heli X", 50, nil)
+  check("once the tail can be read again the next flight is written", ok == true)
+end
+
+print("a model name with a quote or a line feed stays on one line")
+do
+  fresh()
+  flightLog.append("2026-12-21 21:10:00", 'Heli "X"\nY\r', 30, nil)
+  local text = readAll(CSV)
+  local lines = {}
+  for line in text:gmatch("[^\n]+") do lines[#lines + 1] = line end
+  check("the header and one flight line, no record split", #lines == 2, text)
+  check("the quote and the control characters become spaces",
+    #lines == 2 and fields(lines[2])[3] == "Heli  X  Y", tostring(lines[2]))
 end
 
 print("the flight timer hands over the start time")

@@ -517,6 +517,8 @@ end
 local function flush()
   bus.publish("session.update", {
     connected = session.connected,
+    -- Which connection the pages' values belong to: a save names it (see onCraftNameSaved).
+    connectionEpoch = connectionEpoch,
     voltage = session.voltage,
     fcVersion = session.fcVersion,
     rfVersion = session.rfVersion,
@@ -1823,7 +1825,9 @@ local function updateFlightTimer(now)
         ensureModelPreferences().save(ownerPreferencesFile, ownerPreferences)
       end
       pendingFlightStats[ownerEpoch] = nil
-      if flightOwnerConnectionEpoch ~= ownerEpoch then
+      -- The UID also keys the flight-log rows still waiting for this connection's craft name
+      -- (see the drain above). Release it only when no such row is left.
+      if flightOwnerConnectionEpoch ~= ownerEpoch and pendingFlightLog[ownerEpoch] == nil then
         flightOwnerMcuIdByConnectionEpoch[ownerEpoch] = nil
       end
       if pending.lastflighttime and session.connected == true and session.mcuId == ownerMcuId then
@@ -1975,8 +1979,14 @@ local function onSmartfuelConfigSaved()
 end
 bus.subscribe("smartfuel.config.saved", onSmartfuelConfigSaved)
 
-local function onCraftNameSaved(name)
+-- The payload names the connection the save was sent on (configuration page: the epoch taken
+-- before its writes). A save acknowledged after a reconnect was written to the previous controller:
+-- its name must not become this connection's name. A payload without an epoch is refused too.
+local function onCraftNameSaved(payload)
   if not session.connected then return end
+  local name, saveEpoch = payload, nil
+  if type(payload) == "table" then name, saveEpoch = payload.name, payload.connectionEpoch end
+  if saveEpoch ~= connectionEpoch then return end
   if type(name) ~= "string" or name == "" then return end
   session.craftName = name
   -- Saved to this connection's controller, so the name is known here now (see updateFlightTimer).

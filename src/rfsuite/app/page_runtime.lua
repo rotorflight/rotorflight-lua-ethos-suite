@@ -1610,6 +1610,9 @@ function PageRuntime:onSessionUpdate(update)
   -- See the declaration above: tasks/session.lua's snapshot carries it, and the
   -- subscription this handler already exists for is the only sanctioned way in.
   self.apiVersionMinor = update.apiVersionMinor
+  -- The connection these values belong to. A save takes it before its writes (beforeSave) and
+  -- names it when it is done, so a save finished on a later connection can be told apart.
+  self.connectionEpoch = update.connectionEpoch
   -- The reboot wait's two signals (see updateRebootWait()): whether the link is
   -- up, and whether the FC is answering MSP again. handshake is copied as
   -- booleans by tasks/session.lua's flush(), so `== true` is the whole test;

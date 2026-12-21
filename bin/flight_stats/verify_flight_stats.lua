@@ -379,6 +379,33 @@ do
   check("without the hold the extremes are cleared", fs.stats.maxRpm == nil and not fs:holdsFlight())
 end
 
+print("a held flight that reconnects armed keeps its record when the arm state is unknown offline")
+do
+  -- The session reports isArmed as nil while the link is down, so the offline tick sees
+  -- armed=false and the reconnect looks like a new arming unless the hold is honoured.
+  local fs = newFlightStats()
+  tick(fs, true, true)
+  tick(fs, true, true, sample(2000, 30, {throttlePercent = 60}))
+  check("the link loss with the arm state unknown is offline", tick(fs, false, nil) == "offline")
+  check("the armed reconnect of a held flight stays inflight",
+    tick(fs, true, true, {flightHeld = true}) == "inflight")
+  check("and keeps the extremes from before the drop", fs.stats.maxRpm == 2000 and fs:holdsFlight())
+  check("the next flying tick keeps them too",
+    tick(fs, true, true, sample(1800, 30, {throttlePercent = 60})) == "inflight"
+    and fs.stats.maxRpm == 2000)
+end
+
+print("a new arming after a held flight's reconnect has ended starts clean")
+do
+  local fs = newFlightStats()
+  tick(fs, true, true)
+  tick(fs, true, true, sample(2000, 30, {throttlePercent = 60}))
+  tick(fs, false, nil)
+  check("a reconnect armed without the hold is a new arming",
+    tick(fs, true, true, {flightHeld = false}) == "armed")
+  check("and clears the extremes", fs.stats.maxRpm == nil and not fs:holdsFlight())
+end
+
 print(string.rep("-", 60))
 print(string.format("checks: %d   failures: %d", checks, failures))
 if failures > 0 then

@@ -71,17 +71,19 @@ local function fileSize(path)
   return tonumber(info.size)
 end
 
--- Whether the file's last byte is anything but "\n". Read through a seek, guarded: if the handle
--- cannot do that, the answer is false and the line is appended as it is.
+-- The file's last byte: true when it is anything but "\n", false when the file ends a line, and nil
+-- when the tail cannot be read (open, seek or read failed). A nil is not a "no": the file may end
+-- in a fragment, and a line appended onto a fragment would be lost with it, so the caller refuses.
 local function endsMidLine(path, size)
   local f = io.open(path, "rb")
-  if not f then return false end
+  if not f then return nil end
   local ok, last = pcall(function()
     f:seek("set", size - 1)
     return f:read(1)
   end)
   pcall(function() f:close() end)
-  return ok and type(last) == "string" and last ~= "" and last ~= "\n"
+  if not ok or type(last) ~= "string" or last == "" then return nil end
+  return last ~= "\n"
 end
 
 local function statField(stats, key)
@@ -120,10 +122,11 @@ local function splitStart(startedAt)
 end
 
 -- One line for one flight, ending in "\n". A comma in the model name would open a column that is
--- not there, so it is replaced. `columns` may be nil for the five-column form.
+-- not there, and a double quote or a control character (a line feed above all) would break the
+-- record, so each of them is replaced by a space. `columns` may be nil for the five-column form.
 function M.buildLine(startedAt, craftName, seconds, columns)
   local date, time = splitStart(startedAt)
-  local model = (string.gsub(trim(craftName), ",", " "))
+  local model = (string.gsub(trim(craftName), "[,\"%c]", " "))
   local line = string.format("%s,%s,%s,,%d",
     date or "", time or "", model, math.floor(tonumber(seconds) or 0))
   if columns ~= nil then
@@ -135,8 +138,10 @@ function M.buildLine(startedAt, craftName, seconds, columns)
 end
 
 -- Appends one flight. Returns true only when the file grew by exactly the bytes written. The second
--- return names the step that refused: "start" (no start time), "open", "unmeasurable", "write"
--- or "unverified".
+-- return names the step that refused: "start" (no start time), "open", "unmeasurable", "tail"
+-- (the end of the file could not be read, so a fragment cannot be ruled out), "write" or
+-- "unverified". A refusal before the write leaves the file as it was; "write" and "unverified"
+-- can leave a complete row or part of one, see docs/reference/flight-log.md.
 function M.append(startedAt, craftName, seconds, columns)
   if not splitStart(startedAt) then return false, "start" end
   local line = M.buildLine(startedAt, craftName, seconds, columns)
@@ -161,8 +166,10 @@ function M.append(startedAt, craftName, seconds, columns)
   local data = line
   if before == 0 then
     data = M.CSV_HEADER .. data
-  elseif endsMidLine(path, before) then
-    data = "\n" .. data
+  else
+    local midLine = endsMidLine(path, before)
+    if midLine == nil then return false, "tail" end
+    if midLine then data = "\n" .. data end
   end
 
   local f = io.open(path, "a")

@@ -280,11 +280,14 @@ function FlightStats:update(s, read, now)
   end
 
   -- `flown` is set exactly while the phase is inflight, postflight or offline.
+  -- A held flight that reconnects armed is the same flight: the session reports the arm state
+  -- as unknown while the link is down, so the offline tick has lastArmed=false, and this must
+  -- not start a new arming (which would clear the extremes of the flight the timer still holds).
   local mode
   if self.flown and not connected then
     self.flown = true
     mode = "offline"
-  elseif armed and not self.lastArmed then
+  elseif armed and not self.lastArmed and not (self.flown and s.flightHeld == true) then
     self.flown = false
     mode = "armed"
   elseif flying then

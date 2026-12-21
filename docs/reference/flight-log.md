@@ -22,7 +22,7 @@ date,time,model,battery_id,flight_s,mah,vcel_min,vcel_max,hs1_min,hs1_max,hs2_mi
 | Column | Meaning |
 | --- | --- |
 | `date`, `time` | When the flight started (armed, not disarmed), local time of the radio. |
-| `model` | The craft name of the flight controller that flew the flight, as read on its own connection. A comma in the name is written as a space. |
+| `model` | The craft name of the flight controller that flew the flight, as read on its own connection. A comma, a double quote or a control character in the name is written as a space. |
 | `battery_id` | Empty. The battery registry comes with the Flight Log tool. |
 | `flight_s` | Flight time in whole seconds. A flight held across a link loss counts its whole time. |
 | `mah` | Consumed capacity at the end of the flight, whole mAh. |
@@ -44,6 +44,15 @@ flight. A flight is written with the first five columns only when:
 ## Lines that are not written
 
 A flight with no start time is not written. A flight whose flight controller never confirms its
-UID and craft name is not written either: it is dropped when the next connection starts. A write whose size on
-the card does not match the bytes written is reported in the log and not assumed to have worked.
-In every case the flight is missing from the file; the rest of the file is unchanged.
+UID and craft name is not written either: it is dropped when the next connection starts.
+
+An append is refused, and the file is left as it was, when the start time is missing or the file
+cannot be opened or measured, and when the end of the file cannot be read: a line added onto a
+fragment would be lost with it. Such a refusal is reported in the log.
+
+An append that was started can fail after the card has taken part or all of the line. A write
+that fails, or whose size on the card does not match the bytes written, is reported in the log
+and not assumed to have worked. Afterwards the file may hold the complete row (the size check
+failed, not the write), or only part of it. A part is a fragment without its line feed; the next
+flight is then written on a line of its own, so the fragment stays in the file as a line the
+reader must skip.
