@@ -79,12 +79,15 @@ local function pageSave()
 end
 
 print("settings save budget")
+-- H.measure() catches errors and returns only the count, so the outcome is recorded inside.
+local saveOk, saveResult
 H.start()
-local cost = H.measure(pageSave)
+local cost = H.measure(function() saveOk, saveResult = pcall(pageSave) end)
 H.stop()
 os.remove(BASE .. "-settings.ini")
 os.remove(BASE .. "-settings.ini.tmp")
 
+check("a Save completes", saveOk, tostring(saveResult))
 check(string.format("a Save takes %d, within its %d budget", cost, BUDGET), cost <= BUDGET)
 check(string.format("a Save takes %d, under the %d limit", cost, LIMIT), cost < LIMIT)
 
@@ -93,12 +96,16 @@ check(string.format("a Save takes %d, under the %d limit", cost, LIMIT), cost < 
 requireModule("widgets/dashboard.lua").init({})
 local def = assert(H.registered.widgets[1], "dashboard did not register a widget")
 local widget = def.create()
-H.measure(def.wakeup, widget) -- subscribes the settings.update handler
+local wakeOk, wakeErr = pcall(def.wakeup, widget) -- subscribes the settings.update handler
+check("the dashboard widget subscribes its settings handler",
+  wakeOk and type(widget.settingsHandler) == "function", tostring(wakeErr))
 local published = settingsStore.withDefaults(settings)
-local bus = requireModule("lib/bus.lua")
+-- Called directly, so an error in the handler is not swallowed by the bus.
+local handlerOk, handlerErr
 H.start()
-local handlerCost = H.measure(bus.publish, "settings.update", published)
+local handlerCost = H.measure(function() handlerOk, handlerErr = pcall(widget.settingsHandler, published) end)
 H.stop()
+check("the dashboard handler runs to the end", handlerOk, tostring(handlerErr))
 check(string.format("the dashboard handler takes %d, within %d", handlerCost, HANDLER_BUDGET),
   handlerCost <= HANDLER_BUDGET)
 
