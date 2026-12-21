@@ -140,6 +140,17 @@ own sensor selected. Critical problems are red, warnings amber. When
 more than one is active, the banner adds a count, for example
 `GYRO OVERFLOW (+2)`. The banner goes away by itself when the problem clears.
 
+On **Ethos 26.2 and later**, the same alert is shown as an Ethos system toast
+instead, by the suite's background task. It appears at the bottom of whatever
+screen is up, not only the dashboard, and works even if the dashboard is not
+loaded. A toast only stays up for a few seconds, so it appears when a problem
+starts and again when the top problem or the count changes. A critical (red)
+alert comes back every 30 seconds while it lasts, for 10 seconds each time; a
+warning (amber) shows once, for 6 seconds, each time it starts. A problem must
+hold for half a second before it is shown. Touch a toast to close it. The
+dashboard then draws no banner for these, so the alert is not shown twice; the
+"background task not running" banner stays on the dashboard.
+
 | Banner | Level | Shown while |
 | --- | --- | --- |
 | FAILSAFE | Critical | The FC is in a failsafe phase. |

@@ -32,6 +32,8 @@ local logging = requireModule("tasks/logging.lua")
 local tuneHistory = requireModule("tasks/tune_history.lua")
 local audioEvents = requireModule("tasks/audio_events.lua")
 local audioSwitches = requireModule("tasks/audio_switches.lua")
+-- FC alerts as system toasts (Ethos 26.2+); does nothing without system.toast
+local statusToasts = requireModule("tasks/status_toasts.lua")
 local scheduler = Scheduler.new()
 local taskWatchdog = requireModule("lib/task_watchdog.lua")
 -- The same 3 s the tool waits for a heartbeat (app/tool.lua's
@@ -166,6 +168,9 @@ local function registerSubtasks()
   end)
   scheduler:add("audio_switches", 0.25, function()
     audioSwitches.wakeup(protocol)
+  end)
+  scheduler:add("status_toasts", 0.25, function()
+    statusToasts.wakeup()
   end)
   -- Only ever loadfile'd in taskInit, behind its own simulation check -- see
   -- tasks/sim_sensors.lua's own header for why it costs nothing otherwise.
