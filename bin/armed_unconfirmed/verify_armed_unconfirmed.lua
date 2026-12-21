@@ -289,7 +289,8 @@ end
 -- ---------------------------------------------------------------------------
 
 local function readFile(path)
-  local f = assert(io.open(path, "r"))
+  -- Binary mode: text mode on Windows drops the CR of the CRLF sources the splices match (#2899).
+  local f = assert(io.open(path, "rb"))
   local source = f:read("*a")
   f:close()
   return source
