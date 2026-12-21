@@ -131,6 +131,25 @@ do
     c.stats.minCellVoltage ~= nil and math.abs(c.stats.minCellVoltage - 3.7) < 1e-9)
   check("no cell count, no cell voltage", r.stats.minCellVoltage == nil)
 
+  -- Auto-detect (batteryConfig.cellCount 0) takes the cell count the radio reads from Cel#
+  -- (session.telemetryCellCount), as EdgeTX does; a configured count is taken before it.
+  local auto = newFlightStats()
+  tick(auto, true, true)
+  tick(auto, true, true, sample(1500, 10, {governorState = 4, batteryConfig = {cellCount = 0}, telemetryCellCount = 6}))
+  check("auto-detect uses the Cel# count (22.2 V over 6 cells)",
+    auto.stats.minCellVoltage ~= nil and math.abs(auto.stats.minCellVoltage - 3.7) < 1e-9,
+    tostring(auto.stats.minCellVoltage))
+  local configured = newFlightStats()
+  tick(configured, true, true)
+  tick(configured, true, true, sample(1500, 10, {governorState = 4, batteryConfig = {cellCount = 4}, telemetryCellCount = 6}))
+  check("a configured count is taken before Cel# (22.2 V over 4 cells)",
+    configured.stats.minCellVoltage ~= nil and math.abs(configured.stats.minCellVoltage - 5.55) < 1e-9,
+    tostring(configured.stats.minCellVoltage))
+  local unknown = newFlightStats()
+  tick(unknown, true, true)
+  tick(unknown, true, true, sample(1500, 10, {governorState = 4, batteryConfig = {cellCount = 0}}))
+  check("auto-detect without Cel# has no cell voltage", unknown.stats.minCellVoltage == nil)
+
   local before = r.stats.rpm.count
   tick(r, true, true, {governorState = 4, rpm = nil})
   check("a missing value is skipped, not recorded as zero", r.stats.rpm.count == before)

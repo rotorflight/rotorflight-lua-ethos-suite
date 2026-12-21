@@ -254,7 +254,9 @@ local function sensorValue(widget, name)
   local protocol = liveProtocol(widget)
   if name == "voltage" then return widget.voltage or liveSensorValue(protocol, name), "V" end
   if name == "cell_voltage" then
+    -- A configured count of 0 is auto-detect: the count the radio reads from Cel#, as in EdgeTX.
     local cells = widget.batteryConfig and tonumber(widget.batteryConfig.cellCount)
+    if cells == nil or cells <= 0 then cells = tonumber(widget.telemetryCellCount) end
     local voltage = tonumber(widget.voltage) or tonumber(liveSensorValue(protocol, "voltage"))
     if cells and cells > 0 and voltage then return voltage / cells, "V" end
     return nil, "V"

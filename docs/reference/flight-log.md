@@ -26,7 +26,7 @@ date,time,model,battery_id,flight_s,mah,vcel_min,vcel_max,hs1_min,hs1_max,hs2_mi
 | `battery_id` | Always empty for now. The battery pack registry is a separate feature, see [#2903](https://github.com/rotorflight/rotorflight-lua-ethos-suite/issues/2903). |
 | `flight_s` | Flight time in whole seconds. A flight held across a link loss counts its whole time. |
 | `mah` | Consumed capacity at the end of the flight, whole mAh. |
-| `vcel_min`, `vcel_max` | Lowest and highest cell voltage. |
+| `vcel_min`, `vcel_max` | Lowest and highest cell voltage: the pack voltage over the cell count. The cell count is the configured one, or the one the radio reads from the `Cel#` telemetry sensor when the battery is set to auto-detect. Empty when neither is known. |
 | `hs1_min` … `hs3_max` | Headspeed band of PID profile 1, 2 and 3, in rpm. Only while the rotor was under power. |
 | `curr_min`, `curr_max` | Lowest and highest current, in A. The minimum is taken only under power. |
 | `tesc_min`, `tesc_max` | Lowest and highest ESC temperature, in °C. |
