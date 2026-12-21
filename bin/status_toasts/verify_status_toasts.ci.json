@@ -1,0 +1,7 @@
+{
+  "id": "verify-status-toasts",
+  "name": "Check FC alerts as Ethos system toasts",
+  "step": "Check FC alerts as Ethos system toasts",
+  "script": "bin/status_toasts/verify_status_toasts.lua",
+  "rationale": "On Ethos 26.2+ (system.toast) the background task shows the FC alert that used to be\nonly the dashboard's footer banner as a system toast, so it shows on any screen and without\nthe dashboard; the dashboard then draws no alert banner, only \"background task not running\".\nlib/status_alert.lua picks the alert for both (main power lost, unsupported firmware, the top\nFC status rule with its count).\n\nThe harness checks that priority order, and drives tasks/status_toasts.lua with system.toast,\nlcd.RGB, the bus and os.clock stubbed: an alert must hold 0.5 s before it is toasted, a change\n(including the count) is toasted again, a critical alert repeats every 30 s as a red 10 s toast,\na warning is an amber 6 s toast shown once, a cleared or reconnected alert is toasted again, and\nnothing is toasted without system.toast. It also checks the background task loads and schedules\nthe task and the dashboard skips its alert banner when system.toast exists."
+}
