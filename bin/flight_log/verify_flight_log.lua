@@ -180,6 +180,32 @@ do
   check("five columns, the header alone is the format", line == "2026-12-21,20:00:00,Heli X,,60", tostring(line))
 end
 
+print("a flight copied at its end, written once its owner is known (#2345)")
+do
+  fresh()
+  local record = {stats = {maxConsumption = 500.2}, bands = {}}
+  local entry = flightLog.entry({startedAt = "2026-12-21 22:30:00", finishedSegment = 90}, "Heli X", record)
+  -- The record moves on after the flight: a later flight's values must not reach the entry.
+  record.stats.maxConsumption = 9999
+  record.stats.minCellVoltage = 3.2
+  local ok = flightLog.writeEntry(entry)
+  check("the entry is written", ok == true)
+  local line = readAll(CSV):match("\n([^\n]*)\n?$")
+  check("with the statistics it had when the flight ended",
+    line == "2026-12-21,22:30:00,Heli X,,90,500" .. string.rep(",", 16), tostring(line))
+
+  fresh()
+  local bare = flightLog.entry({startedAt = "2026-12-21 23:00:00", finishedSegment = 75}, "Heli X", nil)
+  check("an entry without a record has no columns", bare.columns == nil)
+  flightLog.writeEntry(bare)
+  line = readAll(CSV):match("\n([^\n]*)\n?$")
+  check("and is the five-column line", line == "2026-12-21,23:00:00,Heli X,,75", tostring(line))
+
+  local refused, reason = flightLog.writeEntry(nil)
+  check("nothing to write is refused", refused == false and reason == "start", tostring(reason))
+  check("a malformed event makes no entry", flightLog.entry(nil, "Heli X", nil) == nil)
+end
+
 print("the model name")
 do
   fresh()

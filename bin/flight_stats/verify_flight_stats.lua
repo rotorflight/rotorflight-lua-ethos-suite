@@ -340,6 +340,45 @@ do
     m.bands.maxRpmP1 ~= nil and m.bands.maxRpmP2 ~= nil and m.bands.maxRpmP3 ~= nil)
 end
 
+print("the flight log's claim on the record (#2345)")
+do
+  local fs = newFlightStats()
+  tick(fs, true, false)
+  check("a preflight record does not hold a flight", fs:holdsFlight() == false)
+  tick(fs, true, true)
+  check("arming does not hold a flight", fs:holdsFlight() == false)
+  tick(fs, true, true, sample(2000, 30, {throttlePercent = 60}))
+  check("a flight that flew holds its flight", fs:holdsFlight() == true)
+  tick(fs, true, false)
+  check("disarming keeps the flight", fs:holdsFlight() == true)
+  tick(fs, true, true)
+  check("re-arming claims no flight", fs:holdsFlight() == false)
+  tick(fs, true, false)
+  check("a short arm-and-disarm after a flight holds no flight", fs:holdsFlight() == false)
+end
+
+print("a held flight keeps its record across a reconnect")
+do
+  local fs = newFlightStats()
+  tick(fs, true, true)
+  tick(fs, true, true, sample(2000, 30, {throttlePercent = 60}))
+  check("the flight is recorded before the drop", fs.stats.maxRpm == 2000)
+  check("the link loss is offline", tick(fs, false, true) == "offline")
+  check("the reconnect of a held flight stays inflight",
+    tick(fs, true, true, {flightHeld = true}) == "inflight")
+  check("and keeps the extremes from before the drop", fs.stats.maxRpm == 2000 and fs:holdsFlight())
+end
+
+print("a reconnect that is not a held flight starts clean")
+do
+  local fs = newFlightStats()
+  tick(fs, true, true)
+  tick(fs, true, true, sample(2000, 30, {throttlePercent = 60}))
+  tick(fs, false, true)
+  tick(fs, true, true, {flightHeld = false})
+  check("without the hold the extremes are cleared", fs.stats.maxRpm == nil and not fs:holdsFlight())
+end
+
 print(string.rep("-", 60))
 print(string.format("checks: %d   failures: %d", checks, failures))
 if failures > 0 then

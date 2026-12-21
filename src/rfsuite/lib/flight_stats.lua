@@ -222,6 +222,13 @@ function FlightStats:reset()
   self:clear()
 end
 
+-- True while the record holds the statistics of a flight that flew. Arming clears it, so an
+-- armed-and-disarmed flight that never left the ground has none, and the flight log writes
+-- that flight without them (#2345).
+function FlightStats:holdsFlight()
+  return self.flown == true
+end
+
 function flight_stats.new()
   -- Four more slots of rpmLine hold the profile register (see offerRpm).
   local self = setmetatable({stats = {}, bands = {}, rpmLine = {}, currentLine = {}}, FlightStats)
@@ -242,8 +249,10 @@ function FlightStats:update(s, read, now)
     if self.lastMcuId and self.lastMcuId ~= mcuId then self:reset() end
     self.lastMcuId = mcuId
   end
-  -- The link is back: a finished flight is closed, the extremes start empty.
-  if connected and not self.prevConnected then
+  -- The link is back: a finished flight is closed, the extremes start empty. A flight the flight
+  -- timer still holds (s.flightHeld, set by the session) is the same flight: its extremes from
+  -- before the drop stay, so the flight log writes them with the flight (#2345).
+  if connected and not self.prevConnected and not s.flightHeld then
     if previous == "postflight" or previous == "offline" then self:reset() else self:clear() end
   end
 

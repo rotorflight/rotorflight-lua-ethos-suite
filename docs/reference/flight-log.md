@@ -9,7 +9,9 @@ be read off the radio, in a spreadsheet or with any text editor.
 
 Written by `lib/flight_log.lua`, once per flight, when the flight ends (the disarm). The header
 is written once, when the file is created. A flight that ends after a link loss is written when
-it ends, under the time it started.
+it ends, under the time it started. A flight is written once the flight controller that flew it
+has confirmed its UID and its craft name; a flight whose controller never confirms both is not
+written (see below).
 
 ## Columns
 
@@ -20,7 +22,7 @@ date,time,model,battery_id,flight_s,mah,vcel_min,vcel_max,hs1_min,hs1_max,hs2_mi
 | Column | Meaning |
 | --- | --- |
 | `date`, `time` | When the flight started (armed, not disarmed), local time of the radio. |
-| `model` | The craft name the flight controller reported at the start of the flight. A comma in the name is written as a space. |
+| `model` | The craft name of the flight controller that flew the flight, as read on its own connection. A comma in the name is written as a space. |
 | `battery_id` | Empty. The battery registry comes with the Flight Log tool. |
 | `flight_s` | Flight time in whole seconds. A flight held across a link loss counts its whole time. |
 | `mah` | Consumed capacity at the end of the flight, whole mAh. |
@@ -31,11 +33,17 @@ date,time,model,battery_id,flight_s,mah,vcel_min,vcel_max,hs1_min,hs1_max,hs2_mi
 | `vbec_min`, `vbec_max` | Lowest and highest BEC voltage. |
 | `sags`, `sag_min` | Not recorded yet; always empty. |
 
-A column that the flight did not measure is empty. A flight whose statistics were lost (for
-example a reconnect after the flight) is written as a line with the first five columns only.
+A column that the flight did not measure is empty. A flight held across a link loss keeps the
+statistics it had before the drop. The statistics are written only when they belong to the
+flight. A flight is written with the first five columns only when:
+
+- it never left the ground (armed and disarmed, no throttle or governor flight state);
+- another flight controller connected while the flight was held, so the statistics are that controller's;
+- its statistics were lost to a reconnect after the flight had closed.
 
 ## Lines that are not written
 
-A flight with no start time is not written. A write whose size on the card does not match the
-bytes written is reported in the log and not assumed to have worked. In both cases the flight
-is missing from the file; the rest of the file is unchanged.
+A flight with no start time is not written. A flight whose flight controller never confirms its
+UID and craft name is not written either: it is dropped when the next connection starts. A write whose size on
+the card does not match the bytes written is reported in the log and not assumed to have worked.
+In every case the flight is missing from the file; the rest of the file is unchanged.

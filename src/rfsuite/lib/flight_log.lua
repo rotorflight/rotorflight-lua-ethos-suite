@@ -178,17 +178,37 @@ function M.append(startedAt, craftName, seconds, columns)
   return true
 end
 
--- The flight that the flight timer has just closed: `event` carries its start time and seconds,
--- `craftName` the model it was flown as, `record` the session's flight_stats object. The record
--- may be nil or empty when the flight's statistics were lost (a reconnect after the flight); the
--- line is then written in the five-column form.
-function M.recordFlight(event, craftName, record)
-  if type(event) ~= "table" then return false, "start" end
+-- The flight that the flight timer has just closed, as a line that is not written yet: `event`
+-- carries its start time and seconds, `craftName` the model it was flown as, `record` the
+-- session's flight_stats object, or nil when the statistics do not belong to this flight. The
+-- statistics are copied now: the record moves on once the next flight starts, and the line may
+-- only be written once its flight controller is known (see writeEntry). Returns nil for a
+-- malformed event.
+function M.entry(event, craftName, record)
+  if type(event) ~= "table" then return nil end
   local columns = nil
   if type(record) == "table" and type(record.stats) == "table" then
     columns = M.columnsFrom(record)
   end
-  return M.append(event.startedAt, craftName, event.finishedSegment, columns)
+  return {
+    startedAt = event.startedAt,
+    craftName = craftName,
+    seconds = event.finishedSegment,
+    columns = columns,
+  }
+end
+
+-- Writes an entry from M.entry. Returns true only when the file grew by the bytes written.
+function M.writeEntry(entry)
+  if type(entry) ~= "table" then return false, "start" end
+  return M.append(entry.startedAt, entry.craftName, entry.seconds, entry.columns)
+end
+
+-- The flight that the flight timer has just closed, written at once. The five-column form is
+-- written when the record is nil or holds no statistics.
+function M.recordFlight(event, craftName, record)
+  if type(event) ~= "table" then return false, "start" end
+  return M.writeEntry(M.entry(event, craftName, record))
 end
 
 package.loaded["rfsuite.lib.flight_log"] = M
