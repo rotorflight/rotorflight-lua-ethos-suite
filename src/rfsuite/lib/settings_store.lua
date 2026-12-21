@@ -511,13 +511,28 @@ function settings_store.startupGlassesEnabled()
   return value
 end
 
-function settings_store.save(settings)
+-- Writes a table that withDefaults() has already normalized.
+local function writeNormalized(normalized)
   safeMkdir(SETTINGS_DIR)
   -- Read back rather than kept: the file turns "5" into 5.
   cached = nil
   unreadable = false
   dropReader()
-  return ini.save_ini_file(SETTINGS_PATH, settings_store.withDefaults(settings))
+  return ini.save_ini_file(SETTINGS_PATH, normalized)
+end
+
+function settings_store.save(settings)
+  return writeNormalized(settings_store.withDefaults(settings))
+end
+
+-- A settings page's Save (issue #2892). Normalizes once: the table returned first is the
+-- one to publish, the second a copy of it for the page's baseline. Returns nil when the
+-- file cannot be written. Normalizing again for each copy ran a Save past the instruction
+-- limit of its callback.
+function settings_store.commit(settings)
+  local normalized = settings_store.withDefaults(settings)
+  if not writeNormalized(normalized) then return nil end
+  return normalized, tableClone.nested(normalized)
 end
 
 function settings_store.clone(settings)

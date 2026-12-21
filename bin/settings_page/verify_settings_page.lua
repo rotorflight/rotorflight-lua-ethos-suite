@@ -117,15 +117,21 @@ local function deepsame(a, b)
   return true
 end
 
-local store = {saveCalls = 0, saveResult = true, stored = {dashboard = {}, general = {}}}
+local store = {saveCalls = 0, cloneCalls = 0, saveResult = true, stored = {dashboard = {}, general = {}}}
 store.load = function() return deepcopy(store.stored) end
-store.clone = deepcopy
-store.same = deepsame
-store.save = function(settings)
-  store.saveCalls = store.saveCalls + 1
-  if store.saveResult then store.stored = deepcopy(settings) end
-  return store.saveResult
+store.clone = function(settings)
+  store.cloneCalls = store.cloneCalls + 1
+  return deepcopy(settings)
 end
+store.same = deepsame
+-- The real commit() normalizes once and returns the table to publish and its baseline copy (issue #2892).
+store.commit = function(settings)
+  store.saveCalls = store.saveCalls + 1
+  if not store.saveResult then return nil end
+  store.stored = deepcopy(settings)
+  return deepcopy(settings), deepcopy(settings)
+end
+store.save = function(settings) return store.commit(settings) ~= nil end
 package.loaded["rfsuite.lib.settings_store"] = store
 
 local bus = requireModule("lib/bus.lua")
@@ -213,8 +219,14 @@ check("a real edit lights the Save button", lastSaveEnabled() == true, tostring(
 headerOpts.onSave()
 local confirm = dialogs[#dialogs]
 check("Save asks for confirmation", confirm ~= nil and confirm.title == "@i18n(app.msg_save_settings)@")
+local clonesBeforeSave = store.cloneCalls
 if confirm and confirm.buttons and confirm.buttons[1] then confirm.buttons[1].action() end
 check("the store is asked to save once", store.saveCalls == 1, "saveCalls=" .. store.saveCalls)
+-- Each clone normalizes the whole schema (issue #2892). This harness only shows that the page
+-- itself does not clone on Save; the normalization count of the real commit() is measured by
+-- bin/perf/verify_settings_save_budget.lua.
+check("the page clones nothing on Save", store.cloneCalls - clonesBeforeSave == 0,
+      "clones=" .. (store.cloneCalls - clonesBeforeSave))
 check("the saved slot holds the chosen target",
       store.stored.dashboard[toolbarTargets.slotKey(1)] == newId,
       tostring(store.stored.dashboard[toolbarTargets.slotKey(1)]))
