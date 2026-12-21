@@ -1256,6 +1256,18 @@ local function repeatChecks()
       rig.count("esctemp.wav") == 0 and #rig.haptics == 0,
       rig.count("esctemp.wav") .. " spoken, " .. #rig.haptics .. " haptic(s)")
   end
+  -- A link that drops while the ESC is in the Warning band starts the next connection as a new
+  -- episode: with temp_esc_repeats = 1 the still-hot ESC is announced again after the reconnect.
+  do
+    local rig = escRig({temp_esc = true, temp_esc_repeats = 1})
+    escTemp(rig, 1, 100)
+    rig.setClock(2); rig.step({connected = false})
+    escTemp(rig, 3, 100)   -- the first connected tick after the drop only initializes the task
+    escTemp(rig, 4, 100)
+    check("after a reconnect, a still-hot ESC in the Warning band is announced again",
+      rig.count("esctemp.wav") == 2,
+      rig.count("esctemp.wav") .. " spoken")
+  end
 end
 
 local function telemetryLinkChecks()
@@ -1815,6 +1827,23 @@ local function voltageResetChecks()
     rig.countLow() == 2, "lowvoltage.wav played " .. rig.countLow() .. "x")
 end
 
+-- A link that drops while a repeat-limited low-voltage alert is sounding starts the next
+-- connection as a new episode: voltage_repeats = 1 allows one call-out per episode, so the
+-- still-low pack is called out again after the reconnect.
+local function reconnectEpisodeChecks()
+  local rig = newVoltageRig({voltage = true, voltage_hold = 0, voltage_callout = 0,
+    voltage_repeat_interval = 10, voltage_repeats = 1})
+  rig.setClock(0); rig.step(20.4)   -- seed
+  rig.setClock(1); rig.step(20.4)   -- fires (no hold)
+  check("the low voltage alert fires once before the link drops", rig.countLow() == 1,
+    "lowvoltage.wav played " .. rig.countLow() .. "x")
+  rig.setClock(2); rig.publish({connected = false})
+  rig.setClock(3); rig.step(20.4)   -- the first connected tick after the drop only initializes
+  rig.setClock(4); rig.step(20.4)   -- still low: a new episode, called out again
+  check("after a reconnect, a still-low pack is called out again", rig.countLow() == 2,
+    "lowvoltage.wav played " .. rig.countLow() .. "x")
+end
+
 -- Rescue (#2880): spoken on the two edges only, and only under the switch of that edge.
 local function rescueChecks()
   local function playedWith(rig, name)
@@ -2131,6 +2160,7 @@ out("")
 out("case 8: the low-voltage hold filter and spoken callout")
 voltageChecks()
 voltageResetChecks()
+reconnectEpisodeChecks()
 rescueChecks()
 mcuAndEscLoadLimitChecks()
 

@@ -1497,6 +1497,11 @@ function audio_events.wakeup()
     speakingUntil = 0
     mainPowerLostActive = false
     lowVoltageHoldStart = nil
+    -- The repeat counts and the ESC temperature level start over with the connection. The
+    -- disconnected path closes no episode of its own, so a condition still present after a
+    -- reconnect is a new episode, as the ESC load one already is.
+    for key in pairs(episodeCount) do episodeCount[key] = nil end
+    escTempLevel = ESC_TEMP_NONE
     -- connectionLostAt is deliberately NOT cleared here: it has to outlive the
     -- very disconnect that set it, or the recovery has nothing left to be
     -- gated on. announceTelemetryRecovered() drops it, by window or by the
@@ -1528,6 +1533,9 @@ function audio_events.wakeup()
     return
   end
 
+  -- Everything from here to rememberCurrent() runs on connected ticks only: the disconnected
+  -- path above returns before any of it. The announce* functions carry no session.connected
+  -- check of their own, so a new caller on another path must check the connection first.
   watchFlightControllerTelemetry(now)
   announceCraftName()
   announcePackNotFull(now)

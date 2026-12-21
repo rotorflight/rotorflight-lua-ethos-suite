@@ -22,11 +22,11 @@ Always available offline without an active flight controller connection. Editabl
 | *Voltage callout* | What the low-voltage callout says once it fires: *Alert only* (the default, no number), *Pack voltage* (e.g. "22.4 volts") or *Cell voltage* (the average cell, e.g. "3.65 volts"). Greyed out while *Low voltage alert* is off. |
 | *Hold time* | Seconds the pack must stay below the warning cell voltage before the alert fires, 0.0 to 10.0, default 2.0. This is what filters a momentary voltage sag. Greyed out while *Low voltage alert* is off. |
 | *Repeat interval* | Seconds between repeats of a standing low-voltage callout. Range 5 to 120, default 10. Greyed out while *Low voltage alert* is off. |
-| *Max repeats* | How many times one low-voltage episode may call out. 0 (default) repeats for as long as the pack stays low; 1 to 10 stops after that many callouts. An episode ends when the pack recovers, and a new one starts its count again. Greyed out while *Low voltage alert* is off. |
+| *Max repeats* | How many times one low-voltage episode may call out. 0 (default) repeats for as long as the pack stays low; 1 to 10 stops after that many callouts. An episode ends when the pack recovers or the telemetry link is lost, and a new one starts its count again. Greyed out while *Low voltage alert* is off. |
 | *Vibrate* | Vibrates the radio with the low-voltage callout. Off by default. Greyed out while *Low voltage alert* is off. |
 | *Main power lost* | Calls out a main pack that has gone while the flight controller stays alive on a BEC or a backup battery (a backup guard or a separate receiver pack). Off by default. |
 | *Reset margin* | How far, in millivolts per cell, the pack must come back above the warning cell voltage before a sounding low-voltage alert counts as cleared. Range 50 to 500 mV, default 100 mV (0.1 V per cell). Greyed out while *Low voltage alert* is off. |
-| *[RX] Max repeats* | How many times one receiver-voltage episode may call out, as *Max repeats* above. 0 (default) repeats for as long as the voltage stays low. The RX alert itself is switched on and set per model in *Setup* → *Power* → *Alerts*. |
+| *[RX] Max repeats* | How many times one receiver-voltage episode may call out, as *Max repeats* above. 0 (default) repeats for as long as the voltage stays low. A lost telemetry link ends the episode, as for *Max repeats*. The RX alert itself is switched on and set per model in *Setup* → *Power* → *Alerts*. |
 | *[RX] Vibrate* | Vibrates the radio with the receiver-voltage callout. On by default. The RX alert itself is switched on per model in *Setup* → *Power* → *Alerts*. |
 
 The BEC and RX voltage alerts, with their switches and thresholds, are set per model on the
