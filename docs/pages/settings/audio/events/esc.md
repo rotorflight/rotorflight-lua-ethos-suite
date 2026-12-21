@@ -23,7 +23,7 @@ The warning and critical levels are not on this page. They are set per model on 
 | Setting | What it does |
 | --- | --- |
 | *ESC temp* | Calls out when an ESC reports a temperature at the warning level or the critical level. The two levels are set per model on [Setup → Power → Alerts](../../../setup/power/alerts.md). Recovering is silent. Off by default. |
-| *Max repeats* | How many times one hot episode may call out. 0 (default) repeats every 10 seconds for as long as the controller stays hot; 1 to 10 stops after that many callouts. A rise to the critical level calls out at once. Greyed out while *ESC temp* is off. |
+| *Max repeats* | How many times one hot episode may call out. 0 (default) repeats every 10 seconds for as long as the controller stays hot; 1 to 10 stops after that many callouts. A rise to the critical level calls out at once. A lost telemetry link ends the episode, and the next connection starts a new one. Greyed out while *ESC temp* is off. |
 | *Vibrate* | Vibrates the radio at the critical level only. On by default. Greyed out while *ESC temp* is off. |
 | *MCU temp* | Calls out when the flight controller's own temperature reaches the warning level. Off by default. |
 | *MCU warning* | The MCU temperature that speaks the warning. Range 40 to 150 °C, default 80 °C (Fahrenheit on a Fahrenheit radio). Greyed out while *MCU temp* is off. |

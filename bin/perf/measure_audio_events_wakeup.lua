@@ -1,17 +1,27 @@
--- Measurement-only investigation for issue #2610.
+-- Measurement and invariant check for the audio events wakeup (issue #2610).
 --
 -- Run from the repository root:
 --   lua5.4 bin/perf/measure_audio_events_wakeup.lua
 --   lua5.4 bin/perf/measure_audio_events_wakeup.lua --self-test
 --
--- The baseline is loaded from src/rfsuite/tasks/audio_events.lua with loadfile().
--- The prototype is written to a temporary file and loaded the same way. Only
--- the eight redundant connection guards are removed from the prototype; the
--- production source is never changed.
+-- The production source is loaded from src/rfsuite/tasks/audio_events.lua with loadfile() and
+-- never changed. The eight connection guards that #2610 removed are gone from production, so the
+-- measurement is of the current code only. The earlier baseline (with the guards) is recorded in
+-- PR #2896 and is not rebuilt here.
 --
--- Instruction counts include only instructions in the loaded audio_events.lua
--- chunk and its functions. The Ethos stubs and the measurement harness are not
--- charged, matching bin/perf/instruction_harness.lua's counting convention.
+-- Two things are checked on every run:
+--   * the disconnect falling edge still resets what a reconnect must start over: the timer
+--     audio, the low-voltage hold, the repeat counts of every episode group and the ESC
+--     temperature level;
+--   * a disconnected wakeup costs less than a connected one, since it returns before the
+--     announce* calls.
+--
+-- --self-test also strips each falling-edge reset from a copy of the source and requires the
+-- check to fail on it, so the check itself cannot go blind.
+--
+-- Instruction counts include only instructions in the loaded audio_events.lua chunk and its
+-- functions. The Ethos stubs and the measurement harness are not charged, matching
+-- bin/perf/instruction_harness.lua's counting convention.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -31,84 +41,39 @@ local function readFile(path)
   return (content:gsub("\r\n", "\n"))
 end
 
-local function replaceInFunction(source, functionName, oldText, newText)
-  local marker = "local function " .. functionName .. "("
-  local startAt = assert(source:find(marker, 1, true), "missing function " .. functionName)
-  local nextLocal = source:find("\nlocal function ", startAt + #marker, true)
-  local nextPublic = source:find("\nfunction audio_events.", startAt + #marker, true)
-  local finishAt = #source + 1
-  if nextLocal and nextLocal < finishAt then finishAt = nextLocal end
-  if nextPublic and nextPublic < finishAt then finishAt = nextPublic end
+-- The falling edge: from the first disconnected tick's reset block to its rememberCurrent().
+local EDGE_START = "    disconnectApplied = true\n"
+local EDGE_END = "    rememberCurrent()\n    return"
 
-  local body = source:sub(startAt, finishAt - 1)
-  local first, last = body:find(oldText, 1, true)
-  assert(first, "missing expected guard in " .. functionName)
-  body = body:sub(1, first - 1) .. newText .. body:sub(last + 1)
-  return source:sub(1, startAt - 1) .. body .. source:sub(finishAt)
-end
+-- What a reconnect must find reset. Each entry is the text that must appear in the edge.
+local FALLING_EDGE_RESETS = {
+  {"resetTimerAudio()", "the timer audio"},
+  {"lowVoltageHoldStart = nil", "the low-voltage hold"},
+  {"for key in pairs(episodeCount) do episodeCount[key] = nil end", "the repeat counts of every episode"},
+  {"escTempLevel = ESC_TEMP_NONE", "the ESC temperature level"},
+}
 
-local function makePrototype(source)
-  local prototype = source
-  local removed = 0
-  local function remove(functionName, oldText, replacement)
-    prototype = replaceInFunction(prototype, functionName, oldText, replacement)
-    removed = removed + 1
-  end
-
-  remove("announceGovernor",
-    "if session.connected ~= true or session.isArmed ~= true then return end",
-    "if session.isArmed ~= true then return end")
-  remove("announceVoltage",
-    "  if session.connected ~= true then\n    lowVoltageHoldStart = nil\n    return\n  end\n",
-    "")
-  remove("announceMainPowerLost",
-    "  if session.connected ~= true then return end\n",
-    "")
-  remove("announceEscTemp",
-    "  if not events.temp_esc or session.connected ~= true then\n",
-    "  if not events.temp_esc then\n")
-  remove("announceBecRxVoltage",
-    "  if session.connected ~= true then return end\n",
-    "")
-  remove("announceSmartfuel",
-    "  if session.connected ~= true then return end\n",
-    "")
-  remove("announceAdjustment",
-    "  if session.connected ~= true then return end\n",
-    "")
-  remove("announceTimer",
-    "  if session.connected ~= true then\n    resetTimerAudio()\n    return\n  end\n",
-    "")
-
-  for _, name in ipairs({
-    "announceGovernor", "announceVoltage", "announceMainPowerLost",
-    "announceEscTemp", "announceBecRxVoltage", "announceSmartfuel",
-    "announceAdjustment", "announceTimer",
-  }) do
-    local marker = "local function " .. name .. "("
-    local startAt = assert(prototype:find(marker, 1, true))
-    local nextLocal = prototype:find("\nlocal function ", startAt + #marker, true)
-    local nextPublic = prototype:find("\nfunction audio_events.", startAt + #marker, true)
-    local finishAt = #prototype + 1
-    if nextLocal and nextLocal < finishAt then finishAt = nextLocal end
-    if nextPublic and nextPublic < finishAt then finishAt = nextPublic end
-    local body = prototype:sub(startAt, finishAt - 1)
-    assert(not body:find("session.connected ~= true", 1, true),
-      "connection check remains in prototype function " .. name)
-  end
-  return prototype, removed
+local function edgeRange(source)
+  local startAt = assert(source:find(EDGE_START, 1, true), "disconnect falling-edge marker not found")
+  local endAt = assert(source:find(EDGE_END, startAt, true), "disconnect falling-edge end not found")
+  return startAt, endAt + #EDGE_END - 1
 end
 
 local function assertFallingEdgeResets(source)
-  local edgeStart = assert(source:find("    disconnectApplied = true\n", 1, true),
-    "disconnect falling-edge marker not found")
-  local edgeEnd = assert(source:find("    rememberCurrent()\n    return", edgeStart, true),
-    "disconnect falling-edge end not found")
-  local edge = source:sub(edgeStart, edgeEnd)
-  assert(edge:find("resetTimerAudio()", 1, true),
-    "resetTimerAudio() is not preserved on the disconnect falling edge")
-  assert(edge:find("lowVoltageHoldStart = nil", 1, true),
-    "lowVoltageHoldStart reset is not preserved on the disconnect falling edge")
+  local startAt, endAt = edgeRange(source)
+  local edge = source:sub(startAt, endAt)
+  for _, reset in ipairs(FALLING_EDGE_RESETS) do
+    assert(edge:find(reset[1], 1, true), reset[2] .. " is not reset on the disconnect falling edge")
+  end
+end
+
+-- A copy of the source with one reset removed from the falling edge only.
+local function withoutEdgeReset(source, needle)
+  local startAt, endAt = edgeRange(source)
+  local edge = source:sub(startAt, endAt)
+  local first, last = edge:find(needle, 1, true)
+  assert(first, "reset not in the falling edge: " .. needle)
+  return source:sub(1, startAt - 1) .. edge:sub(1, first - 1) .. edge:sub(last + 1) .. source:sub(endAt + 1)
 end
 
 local EVENTS = {
@@ -300,28 +265,6 @@ local function summarize(samples)
   }
 end
 
-local function sampleHeapPair(baselineSource, prototypeSource)
-  local samples = {
-    baselineParse = {},
-    prototypeParse = {},
-    baselineRuntime = {},
-    prototypeRuntime = {},
-    parseDelta = {},
-    runtimeDelta = {},
-  }
-  for index = 1, SAMPLE_COUNT do
-    local baselineParse, baselineRuntime = measureHeap(baselineSource)
-    local prototypeParse, prototypeRuntime = measureHeap(prototypeSource)
-    samples.baselineParse[index] = baselineParse
-    samples.prototypeParse[index] = prototypeParse
-    samples.baselineRuntime[index] = baselineRuntime
-    samples.prototypeRuntime[index] = prototypeRuntime
-    samples.parseDelta[index] = prototypeParse - baselineParse
-    samples.runtimeDelta[index] = prototypeRuntime - baselineRuntime
-  end
-  return samples
-end
-
 local function sampleWakeup(rig, snapshot)
   local samples = {}
   for index = 1, SAMPLE_COUNT do
@@ -389,74 +332,52 @@ assert(_VERSION == "Lua 5.4", "this measurement requires Lua 5.4, got " .. tostr
 
 local source = readFile(AUDIO_PATH)
 assertFallingEdgeResets(source)
-local prototype, removed = makePrototype(source)
 
 if hasArgument("--self-test") then
-  local ok = pcall(makePrototype, prototype)
-  assert(not ok, "prototype self-test failed: a second removal pass unexpectedly succeeded")
-  assertFallingEdgeResets(prototype)
-  print("self-test passed: 8 guards isolated; falling-edge resets retained")
+  for _, reset in ipairs(FALLING_EDGE_RESETS) do
+    local stripped = withoutEdgeReset(source, reset[1])
+    local ok = pcall(assertFallingEdgeResets, stripped)
+    assert(not ok, "self-test failed: the check still passes without " .. reset[2])
+  end
+  print("self-test passed: each falling-edge reset is required by the check")
 end
 
-local heapSamples = sampleHeapPair(source, prototype)
-local baselineParse = summarize(heapSamples.baselineParse)
-local prototypeParse = summarize(heapSamples.prototypeParse)
-local parseDelta = summarize(heapSamples.parseDelta)
-local baselineRuntime = summarize(heapSamples.baselineRuntime)
-local prototypeRuntime = summarize(heapSamples.prototypeRuntime)
-local runtimeDelta = summarize(heapSamples.runtimeDelta)
-local baseline = measureVariant(source)
-local after = measureVariant(prototype)
-
-local function signed(value)
-  return string.format("%+.3f", value)
+local heapSamples = {parse = {}, runtime = {}}
+for index = 1, SAMPLE_COUNT do
+  heapSamples.parse[index], heapSamples.runtime[index] = measureHeap(source)
 end
+local parse = summarize(heapSamples.parse)
+local runtime = summarize(heapSamples.runtime)
+local production = measureVariant(source)
 
-local connectedSaving = baseline.connected.maximum - after.connected.maximum
-local connectedPercent = baseline.connected.maximum > 0
-  and (connectedSaving * 100 / baseline.connected.maximum) or 0
-local disconnectedSaving = baseline.disconnected.maximum - after.disconnected.maximum
-assert(disconnectedSaving == 0,
-  "disconnected wakeup changed even though the path returns before announce* calls")
+assert(production.disconnected.maximum < production.connected.minimum,
+  "a disconnected wakeup costs as much as a connected one: the early return is gone")
+
+local function row(label, stats)
+  return string.format("  %s min %d | max %d | avg %.1f", label, stats.minimum, stats.maximum, stats.average)
+end
 
 print("")
 print("Audio events wakeup measurement (issue #2610)")
 print("Lua VM: " .. _VERSION .. " (patch release is not pinned by this invocation)")
 print("Source: " .. (os.getenv("GITHUB_SHA") or "local working tree"))
-print("Prototype: " .. removed .. " in-memory guard removals; production source unchanged")
 print("Samples per state: " .. SAMPLE_COUNT)
 print("Clock: os.clock is fixed at 100; time-gated hold, repeat and speakingUntil paths are not sampled.")
 print("")
-print("Heap (KiB; paired samples, full collection; runtime is retained from the pre-load baseline)")
-print(string.format(
-  "  parse:   baseline avg %.3f | prototype avg %.3f | paired delta median %s (range %.3f..%.3f)",
-  baselineParse.average, prototypeParse.average, signed(parseDelta.median),
-  parseDelta.minimum, parseDelta.maximum))
-print(string.format(
-  "  runtime: baseline avg %.3f | prototype avg %.3f | paired delta median %s (range %.3f..%.3f)",
-  baselineRuntime.average, prototypeRuntime.average, signed(runtimeDelta.median),
-  runtimeDelta.minimum, runtimeDelta.maximum))
-print("  Parse delta is the compiled-chunk size change from removing eight guard branches.")
-print("  Runtime heap varies with allocator state; use the paired median and range, not one run.")
+print(string.format("Heap (KiB, %d samples): parse avg %.3f | runtime avg %.3f (retained from the pre-load baseline)",
+  SAMPLE_COUNT, parse.average, runtime.average))
 print("")
-print("Instructions per wakeup (baseline -> prototype; min / max / average)")
-print(string.format("  connected:    %d / %d / %.1f -> %d / %d / %.1f",
-  baseline.connected.minimum, baseline.connected.maximum, baseline.connected.average,
-  after.connected.minimum, after.connected.maximum, after.connected.average))
-print(string.format("  disconnected: %d / %d / %.1f -> %d / %d / %.1f",
-  baseline.disconnected.minimum, baseline.disconnected.maximum, baseline.disconnected.average,
-  after.disconnected.minimum, after.disconnected.maximum, after.disconnected.average))
+print("Instructions per wakeup")
+print(row("connected:   ", production.connected))
+print(row("disconnected:", production.disconnected))
 print("")
 print("Disconnected steady-state function cost (instructions per call)")
-print(string.format("  ensureSettings():  baseline %d | prototype %d",
-  baseline.ensureSettings, after.ensureSettings))
-print(string.format("  rememberCurrent(): baseline %d | prototype %d",
-  baseline.rememberCurrent, after.rememberCurrent))
+print(string.format("  ensureSettings():  %d", production.ensureSettings))
+print(string.format("  rememberCurrent(): %d", production.rememberCurrent))
 print("")
-print(string.format("Connected saving: %d instructions/tick (%.2f%% of baseline maximum)",
-  connectedSaving, connectedPercent))
-print(string.format(
-  "Disconnected saving: %d instructions/tick (expected zero: wakeup returns before announce* calls)",
-  disconnectedSaving))
-print("Falling-edge reset verified: resetTimerAudio() and lowVoltageHoldStart = nil")
-print("Telemetry-lost/recovered code and production audio_events.lua were not modified.")
+print("Falling-edge resets verified: " .. (function()
+  local names = {}
+  for _, reset in ipairs(FALLING_EDGE_RESETS) do names[#names + 1] = reset[1] end
+  return table.concat(names, ", ")
+end)())
+print("This harness does not modify production audio_events.lua.")
