@@ -7,6 +7,7 @@ local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("
 local bus = requireModule("lib/bus.lua")
 local modelPreferences = nil
 local settingsStore = requireModule("lib/settings_store.lua")
+local tableClone = requireModule("lib/table_clone.lua")
 local flightStats = requireModule("lib/flight_stats.lua")
 local dataflashErase = nil
 local dataflashSummary = nil
@@ -2375,9 +2376,12 @@ local function wakeup(widget)
   end
 
   if not widget.settingsHandler then
+    -- Every settings.update publisher sends a table that settingsStore.commit() or clone()
+    -- has normalized already, so this only copies it. Normalizing again here ran a Save past
+    -- the instruction limit of its callback (issue #2892).
     widget.settingsHandler = function(snapshot)
-      widget.settingsSnapshot = settingsStore.clone(snapshot)
-      widget.dashboardSettings = settingsStore.dashboard(snapshot)
+      widget.settingsSnapshot = tableClone.nested(snapshot)
+      widget.dashboardSettings = tableClone.shallow(snapshot and snapshot.dashboard)
       loadModelDashboard(widget)
       requestThemeReload(widget, true)
     end

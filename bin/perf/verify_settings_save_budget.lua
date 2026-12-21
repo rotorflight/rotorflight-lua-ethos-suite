@@ -22,6 +22,8 @@ local LIMIT = H.LIMIT
 local print = H.print -- the harness replaces the global print
 -- What the store may take of one callback. The rest is headroom for the subscribers.
 local BUDGET = 12000
+-- What the dashboard widget's settings.update handler may take: a copy of the snapshot.
+local HANDLER_BUDGET = 1000
 
 local failures, checks = 0, 0
 local function check(label, ok, detail)
@@ -85,6 +87,20 @@ os.remove(BASE .. "-settings.ini.tmp")
 
 check(string.format("a Save takes %d, within its %d budget", cost, BUDGET), cost <= BUDGET)
 check(string.format("a Save takes %d, under the %d limit", cost, LIMIT), cost < LIMIT)
+
+-- The dashboard widget's settings.update handler runs in the same callback as the Save
+-- (issue #2892). It copies the normalized table it receives instead of normalizing it again.
+requireModule("widgets/dashboard.lua").init({})
+local def = assert(H.registered.widgets[1], "dashboard did not register a widget")
+local widget = def.create()
+H.measure(def.wakeup, widget) -- subscribes the settings.update handler
+local published = settingsStore.withDefaults(settings)
+local bus = requireModule("lib/bus.lua")
+H.start()
+local handlerCost = H.measure(bus.publish, "settings.update", published)
+H.stop()
+check(string.format("the dashboard handler takes %d, within %d", handlerCost, HANDLER_BUDGET),
+  handlerCost <= HANDLER_BUDGET)
 
 print(string.format("\n%d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)
