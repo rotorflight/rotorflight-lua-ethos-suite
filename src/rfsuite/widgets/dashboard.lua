@@ -1756,6 +1756,7 @@ local function update(widget, snapshot)
   widget.mainPowerLost = snapshot.mainPowerLost == true
   widget.voltage = snapshot.voltage
   widget.batteryConfig = snapshot.batteryConfig
+  widget.telemetryCellCount = snapshot.telemetryCellCount
   widget.consumption = snapshot.consumption
   widget.current = snapshot.current
   widget.throttlePercent = snapshot.throttlePercent

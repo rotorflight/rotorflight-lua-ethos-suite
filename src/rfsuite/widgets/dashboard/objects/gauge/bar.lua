@@ -570,7 +570,12 @@ function render.wakeup(box)
         local qPcV = floor((perCellVoltage or 0) * 100 + 0.5)
         local qCells = cellCount or 0
         if lines._qV ~= qV or lines._qPcV ~= qPcV or lines._qCells ~= qCells then
-            lines.line1 = format("%.1fv / %.2fv (%dS)", voltage, perCellVoltage, cellCount)
+            if cellCount > 0 then
+                lines.line1 = format("%.1fv / %.2fv (%dS)", voltage, perCellVoltage, cellCount)
+            else
+                -- No cell count known (auto-detect without Cel#): show a dash, not a 0 V cell.
+                lines.line1 = format("%.1fv / -", voltage)
+            end
             lines._qV = qV
             lines._qPcV = qPcV
             lines._qCells = qCells
