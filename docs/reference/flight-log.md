@@ -23,7 +23,7 @@ date,time,model,battery_id,flight_s,mah,vcel_min,vcel_max,hs1_min,hs1_max,hs2_mi
 | --- | --- |
 | `date`, `time` | When the flight started (armed, not disarmed), local time of the radio. |
 | `model` | The craft name of the flight controller that flew the flight, as read on its own connection. A comma, a double quote or a control character in the name is written as a space. |
-| `battery_id` | Empty. The battery registry comes with the Flight Log tool. |
+| `battery_id` | Always empty for now. The battery pack registry is a separate feature, see [#2903](https://github.com/rotorflight/rotorflight-lua-ethos-suite/issues/2903). |
 | `flight_s` | Flight time in whole seconds. A flight held across a link loss counts its whole time. |
 | `mah` | Consumed capacity at the end of the flight, whole mAh. |
 | `vcel_min`, `vcel_max` | Lowest and highest cell voltage. |
