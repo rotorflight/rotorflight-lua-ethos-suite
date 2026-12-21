@@ -317,9 +317,12 @@ check("widget: nothing is stored with the widget", next(stored) == nil)
 local settingsStore = requireModule("lib/settings_store.lua")
 local saved = nil
 local realLoad = settingsStore.load
--- The page saves through saveNormalized() (issue #2892); save() is the same write for other callers.
-settingsStore.saveNormalized = function(settings) saved = settings; return true end
-settingsStore.save = function(settings) return settingsStore.saveNormalized(settingsStore.clone(settings)) end
+-- The page saves through commit() (issue #2892); save() is the same write for other callers.
+settingsStore.commit = function(settings)
+  saved = settings
+  return settings, settingsStore.clone(settings)
+end
+settingsStore.save = function(settings) return settingsStore.commit(settingsStore.clone(settings)) ~= nil end
 settingsStore.load = function()
   if saved then return settingsStore.clone(saved) end
   return realLoad()

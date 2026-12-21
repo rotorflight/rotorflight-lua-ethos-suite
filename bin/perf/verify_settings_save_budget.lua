@@ -5,10 +5,11 @@
 -- Run it from the repository root:
 --     lua5.4 bin/perf/verify_settings_save_budget.lua
 --
--- What is measured: the store work of settings_page.lua's save() on a Toolbar-sized
--- settings table, with the real INI writer writing to a temporary file. Each clone()
--- normalizes the whole schema, so the number of clones in a Save is what the check guards.
--- The subscribers are not measured here; instruction_harness.lua says what is counted.
+-- What is measured: settingsStore.commit(), which every local settings page calls for its
+-- Save, on a Toolbar-sized settings table. The real INI writer runs, into a temporary file:
+-- the settings path is mapped there for the file calls. Each clone() normalizes the whole
+-- schema, so the number of normalizations in a Save is what the check guards. The
+-- subscribers are not measured here; instruction_harness.lua says what is counted.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -34,12 +35,24 @@ local function check(label, ok, detail)
   end
 end
 
+-- The settings file goes to a temporary file. The harness leaves paths that start with an
+-- upper-case drive letter alone, so the temporary name is lower-cased.
+local BASE = os.tmpname():gsub("^(%u):", function(d) return d:lower() .. ":" end)
+local function mapped(path)
+  if type(path) == "string" and path:match("^SCRIPTS:/rfsuite%.user/") then
+    return BASE .. "-" .. path:match("([^/]+)$")
+  end
+  return path
+end
+local realOpen, realRename, realRemove = io.open, os.rename, os.remove
+io.open = function(path, mode) return realOpen(mapped(path), mode) end
+os.rename = function(from, to) return realRename(mapped(from), mapped(to)) end
+os.remove = function(path) return realRemove(mapped(path)) end
+
+-- A fresh INI module: the harness stubs ini.save_ini_file in the cached one.
+package.loaded["rfsuite.lib.ini"] = nil
 local requireModule = assert(loadfile("lib/require.lua"))()
 local settingsStore = requireModule("lib/settings_store.lua")
-local tableClone = requireModule("lib/table_clone.lua")
--- A fresh INI module: the harness replaces ini.save_ini_file in the cached one.
-package.loaded["rfsuite.lib.ini"] = nil
-local realIni = assert(loadfile("lib/ini.lua"))()
 
 -- A file as the Toolbar page leaves it: every schema key, the theme sections, and the
 -- toolbar slots changed by the pilot.
@@ -56,22 +69,19 @@ settings["dashboard.bastion"] = {}
 for i = 1, 40 do settings["dashboard.bastion"]["k" .. i] = i end
 settings.dashboard.toolbar_slot_1 = "erase"
 
--- A lower-case drive: the harness leaves paths that start with an upper-case drive letter alone.
-local TMP = os.tmpname():gsub("^(%u):", function(d) return d:lower() .. ":" end)
-
--- The save() of app/settings_page.lua, step for step.
+-- What every local settings page does on Save.
 local function pageSave()
-  local normalized = settingsStore.clone(settings)
-  assert(realIni.save_ini_file(TMP, normalized))
-  local original = tableClone.nested(normalized)
-  return original, normalized
+  local published, baseline = settingsStore.commit(settings)
+  assert(published and baseline, "commit refused the write")
+  return baseline, published
 end
 
 print("settings save budget")
 H.start()
 local cost = H.measure(pageSave)
 H.stop()
-os.remove(TMP)
+os.remove(BASE .. "-settings.ini")
+os.remove(BASE .. "-settings.ini.tmp")
 
 check(string.format("a Save takes %d, within its %d budget", cost, BUDGET), cost <= BUDGET)
 check(string.format("a Save takes %d, under the %d limit", cost, LIMIT), cost < LIMIT)

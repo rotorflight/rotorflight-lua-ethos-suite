@@ -338,7 +338,8 @@ local function open(opts)
     if disposed then return end
     settings.dashboard = normalizeDashboard(settings.dashboard, false)
     if settings.dashboard.use_same_theme then copyPreflightToAll(settings.dashboard, false, pathById, idByPath, fallbackId) end
-    if not settingsStore.save(settings) then
+    local published = settingsStore.commit(settings)
+    if not published then
       settingsSave.reportFailure(focusFn)
       return
     end
@@ -362,7 +363,7 @@ local function open(opts)
       end
     end
 
-    bus.publish("settings.update", settingsStore.clone(settings))
+    bus.publish("settings.update", published)
     updateSaveEnabled()
     if modelFailed then
       settingsSave.reportFailure(focusFn)

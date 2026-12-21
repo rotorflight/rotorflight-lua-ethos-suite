@@ -124,13 +124,14 @@ store.clone = function(settings)
   return deepcopy(settings)
 end
 store.same = deepsame
--- The real saveNormalized() writes a table that clone() already normalized (issue #2892).
-store.saveNormalized = function(settings)
+-- The real commit() normalizes once and returns the table to publish and its baseline copy (issue #2892).
+store.commit = function(settings)
   store.saveCalls = store.saveCalls + 1
-  if store.saveResult then store.stored = deepcopy(settings) end
-  return store.saveResult
+  if not store.saveResult then return nil end
+  store.stored = deepcopy(settings)
+  return deepcopy(settings), deepcopy(settings)
 end
-store.save = function(settings) return store.saveNormalized(store.clone(settings)) end
+store.save = function(settings) return store.commit(settings) ~= nil end
 package.loaded["rfsuite.lib.settings_store"] = store
 
 local bus = requireModule("lib/bus.lua")
@@ -221,8 +222,8 @@ check("Save asks for confirmation", confirm ~= nil and confirm.title == "@i18n(a
 local clonesBeforeSave = store.cloneCalls
 if confirm and confirm.buttons and confirm.buttons[1] then confirm.buttons[1].action() end
 check("the store is asked to save once", store.saveCalls == 1, "saveCalls=" .. store.saveCalls)
--- Each clone normalizes the whole schema (issue #2892): a Save makes one, not one per copy.
-check("a save normalizes the settings once", store.cloneCalls - clonesBeforeSave == 1,
+-- Each clone normalizes the whole schema (issue #2892): commit() does that once, so a Save clones nothing.
+check("a save clones nothing, commit() normalizes once", store.cloneCalls - clonesBeforeSave == 0,
       "clones=" .. (store.cloneCalls - clonesBeforeSave))
 check("the saved slot holds the chosen target",
       store.stored.dashboard[toolbarTargets.slotKey(1)] == newId,

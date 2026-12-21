@@ -179,11 +179,12 @@ end
 local function saveThemePrefs(settings, themeModule, key)
   if themeModule and themeModule.write then themeModule.write() end
   settingsStore.setDashboardTheme(settings, key, ensureDashboardContext().widgets.dashboard.preferences())
-  if not settingsStore.save(settings) then
+  local published = settingsStore.commit(settings)
+  if not published then
     settingsSave.reportFailure()
     return
   end
-  bus.publish("settings.update", settingsStore.clone(settings))
+  bus.publish("settings.update", published)
 end
 
 local function open(opts)

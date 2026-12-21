@@ -412,6 +412,12 @@ package.loaded["rfsuite.lib.settings_store"] = {
     snapshot = deepCopy(t)
     return true
   end,
+  -- A page's Save: the table to publish and a copy for its baseline; nil when the write fails.
+  commit = function(t)
+    saves = saves + 1
+    snapshot = deepCopy(t)
+    return deepCopy(t), deepCopy(t)
+  end,
   temperatureUnit = function(s)
     local general = type(s) == "table" and s.general or nil
     return (general and general.temperature_unit) or 0

@@ -776,6 +776,7 @@ do
   local chrome, dirty, refresh, cleanup, dialog, leaveTo
   local saves, publishes = 0, 0
   local originalLoad, originalClone, originalSave, originalSame = store.load, store.clone, store.save, store.same
+  local originalCommit = store.commit
   local pageSettings = {general = {temperature_unit = 0}, events = {}, activelook = config.withDefaults({})}
   store.load = function() return pageSettings end
   store.clone = function(s)
@@ -788,6 +789,8 @@ do
   end
   store.same = function() error("full-suite normalization must not run in the ActiveLook dirty check") end
   store.save = function(s) saves = saves + 1; return true end
+  -- The page saves through commit(): one normalization, the table to publish and its baseline.
+  store.commit = function(s) saves = saves + 1; return store.clone(s), store.clone(s) end
   modules["lib/bus.lua"].publish = function() publishes = publishes + 1 end
   modules["app/close_key.lua"] = {shouldHandleClose = function() return false end}
   modules["app/header.lua"] = {build = function(title, opts)
@@ -826,6 +829,7 @@ do
   cleanup(); cleanup()
   check("shared cleanup is idempotent", publishes == 5)
   store.load, store.clone, store.save, store.same = originalLoad, originalClone, originalSave, originalSame
+  store.commit = originalCommit
 end
 
 print(string.format("ActiveLook alerts: %d checks passed", checks))
