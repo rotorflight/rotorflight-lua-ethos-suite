@@ -117,15 +117,20 @@ local function deepsame(a, b)
   return true
 end
 
-local store = {saveCalls = 0, saveResult = true, stored = {dashboard = {}, general = {}}}
+local store = {saveCalls = 0, cloneCalls = 0, saveResult = true, stored = {dashboard = {}, general = {}}}
 store.load = function() return deepcopy(store.stored) end
-store.clone = deepcopy
+store.clone = function(settings)
+  store.cloneCalls = store.cloneCalls + 1
+  return deepcopy(settings)
+end
 store.same = deepsame
-store.save = function(settings)
+-- The real saveNormalized() writes a table that clone() already normalized (issue #2892).
+store.saveNormalized = function(settings)
   store.saveCalls = store.saveCalls + 1
   if store.saveResult then store.stored = deepcopy(settings) end
   return store.saveResult
 end
+store.save = function(settings) return store.saveNormalized(store.clone(settings)) end
 package.loaded["rfsuite.lib.settings_store"] = store
 
 local bus = requireModule("lib/bus.lua")
@@ -213,8 +218,12 @@ check("a real edit lights the Save button", lastSaveEnabled() == true, tostring(
 headerOpts.onSave()
 local confirm = dialogs[#dialogs]
 check("Save asks for confirmation", confirm ~= nil and confirm.title == "@i18n(app.msg_save_settings)@")
+local clonesBeforeSave = store.cloneCalls
 if confirm and confirm.buttons and confirm.buttons[1] then confirm.buttons[1].action() end
 check("the store is asked to save once", store.saveCalls == 1, "saveCalls=" .. store.saveCalls)
+-- Each clone normalizes the whole schema (issue #2892): a Save makes one, not one per copy.
+check("a save normalizes the settings once", store.cloneCalls - clonesBeforeSave == 1,
+      "clones=" .. (store.cloneCalls - clonesBeforeSave))
 check("the saved slot holds the chosen target",
       store.stored.dashboard[toolbarTargets.slotKey(1)] == newId,
       tostring(store.stored.dashboard[toolbarTargets.slotKey(1)]))

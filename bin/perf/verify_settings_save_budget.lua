@@ -1,0 +1,80 @@
+-- Gate: a Save on a local settings page stays well under the Ethos instruction limit
+-- (issue #2892). The Save callback runs the store's work and then every settings.update
+-- subscriber in the same callback, so the store's share has to leave room for them.
+--
+-- Run it from the repository root:
+--     lua5.4 bin/perf/verify_settings_save_budget.lua
+--
+-- What is measured: the store work of settings_page.lua's save() on a Toolbar-sized
+-- settings table, with the real INI writer writing to a temporary file. Each clone()
+-- normalizes the whole schema, so the number of clones in a Save is what the check guards.
+-- The subscribers are not measured here; instruction_harness.lua says what is counted.
+
+local function scriptDir()
+  local src = debug.getinfo(1, "S").source
+  local path = src:sub(1, 1) == "@" and src:sub(2) or src
+  return (path:match("^(.*)[/\\][^/\\]*$")) or "."
+end
+local H = dofile(scriptDir() .. "/instruction_harness.lua")
+
+local LIMIT = H.LIMIT
+local print = H.print -- the harness replaces the global print
+-- What the store may take of one callback. The rest is headroom for the subscribers.
+local BUDGET = 12000
+
+local failures, checks = 0, 0
+local function check(label, ok, detail)
+  checks = checks + 1
+  if ok then
+    print(string.format("  ok    %s", label))
+  else
+    failures = failures + 1
+    print(string.format("  FAIL  %s", label))
+    if detail then print("        " .. tostring(detail)) end
+  end
+end
+
+local requireModule = assert(loadfile("lib/require.lua"))()
+local settingsStore = requireModule("lib/settings_store.lua")
+local tableClone = requireModule("lib/table_clone.lua")
+-- A fresh INI module: the harness replaces ini.save_ini_file in the cached one.
+package.loaded["rfsuite.lib.ini"] = nil
+local realIni = assert(loadfile("lib/ini.lua"))()
+
+-- A file as the Toolbar page leaves it: every schema key, the theme sections, and the
+-- toolbar slots changed by the pilot.
+local settings = {}
+for section, values in pairs(settingsStore.withDefaults({})) do
+  if type(values) == "table" then
+    settings[section] = {}
+    for key, value in pairs(values) do settings[section][key] = value end
+  else
+    settings[section] = values
+  end
+end
+settings["dashboard.bastion"] = {}
+for i = 1, 40 do settings["dashboard.bastion"]["k" .. i] = i end
+settings.dashboard.toolbar_slot_1 = "erase"
+
+-- A lower-case drive: the harness leaves paths that start with an upper-case drive letter alone.
+local TMP = os.tmpname():gsub("^(%u):", function(d) return d:lower() .. ":" end)
+
+-- The save() of app/settings_page.lua, step for step.
+local function pageSave()
+  local normalized = settingsStore.clone(settings)
+  assert(realIni.save_ini_file(TMP, normalized))
+  local original = tableClone.nested(normalized)
+  return original, normalized
+end
+
+print("settings save budget")
+H.start()
+local cost = H.measure(pageSave)
+H.stop()
+os.remove(TMP)
+
+check(string.format("a Save takes %d, within its %d budget", cost, BUDGET), cost <= BUDGET)
+check(string.format("a Save takes %d, under the %d limit", cost, LIMIT), cost < LIMIT)
+
+print(string.format("\n%d checks, %d failed", checks, failures))
+os.exit(failures == 0 and 0 or 1)

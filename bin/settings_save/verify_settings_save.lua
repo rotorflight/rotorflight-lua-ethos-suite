@@ -120,7 +120,8 @@ local function deepsame(a, b)
   return true
 end
 store.same = deepsame
-store.save = function() store.saveCalls = store.saveCalls + 1; return store.saveResult end
+store.saveNormalized = function() store.saveCalls = store.saveCalls + 1; return store.saveResult end
+store.save = function(settings) return store.saveNormalized(store.clone(settings)) end
 package.loaded["rfsuite.lib.settings_store"] = store
 
 local bus = requireModule("lib/bus.lua")

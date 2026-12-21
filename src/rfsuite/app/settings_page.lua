@@ -10,6 +10,7 @@ local bus = requireModule("lib/bus.lua")
 local closeKey = requireModule("app/close_key.lua")
 local header = requireModule("app/header.lua")
 local settingsStore = requireModule("lib/settings_store.lua")
+local tableClone = requireModule("lib/table_clone.lua")
 local settingsSave = requireModule("app/settings_save.lua")
 local leaveConfirm = requireModule("app/leave_confirm.lua")
 
@@ -50,12 +51,15 @@ function settingsPage.open(opts, page)
 
   local function save(focusFn)
     if disposed then return end
-    if not settingsStore.save(settings) then
+    -- Normalized once (issue #2892): the file, the new baseline and the published copy all
+    -- come from this one table. Each further clone or save normalizes the whole schema again.
+    local normalized = settingsStore.clone(settings)
+    if not settingsStore.saveNormalized(normalized) then
       settingsSave.reportFailure(focusFn)
       return
     end
-    original = settingsStore.clone(settings)
-    bus.publish("settings.update", settingsStore.clone(settings))
+    original = tableClone.nested(normalized)
+    bus.publish("settings.update", normalized)
     updateSaveEnabled()
     if focusFn then focusFn() end
   end
