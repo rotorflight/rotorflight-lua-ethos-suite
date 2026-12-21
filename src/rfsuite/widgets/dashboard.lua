@@ -2381,7 +2381,15 @@ local function wakeup(widget)
     -- the instruction limit of its callback (issue #2892).
     widget.settingsHandler = function(snapshot)
       widget.settingsSnapshot = tableClone.nested(snapshot)
-      widget.dashboardSettings = tableClone.shallow(snapshot and snapshot.dashboard)
+      -- A snapshot without a dashboard section (a partial publisher) leaves nil, so
+      -- ensureDashboardSettings() re-derives the defaults. An empty table would be truthy and
+      -- hide them.
+      local dashboard = snapshot and snapshot.dashboard
+      if type(dashboard) == "table" and next(dashboard) ~= nil then
+        widget.dashboardSettings = tableClone.shallow(dashboard)
+      else
+        widget.dashboardSettings = nil
+      end
       loadModelDashboard(widget)
       requestThemeReload(widget, true)
     end

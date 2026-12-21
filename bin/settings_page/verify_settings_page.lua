@@ -222,8 +222,10 @@ check("Save asks for confirmation", confirm ~= nil and confirm.title == "@i18n(a
 local clonesBeforeSave = store.cloneCalls
 if confirm and confirm.buttons and confirm.buttons[1] then confirm.buttons[1].action() end
 check("the store is asked to save once", store.saveCalls == 1, "saveCalls=" .. store.saveCalls)
--- Each clone normalizes the whole schema (issue #2892): commit() does that once, so a Save clones nothing.
-check("a save clones nothing, commit() normalizes once", store.cloneCalls - clonesBeforeSave == 0,
+-- Each clone normalizes the whole schema (issue #2892). This harness only shows that the page
+-- itself does not clone on Save; the normalization count of the real commit() is measured by
+-- bin/perf/verify_settings_save_budget.lua.
+check("the page clones nothing on Save", store.cloneCalls - clonesBeforeSave == 0,
       "clones=" .. (store.cloneCalls - clonesBeforeSave))
 check("the saved slot holds the chosen target",
       store.stored.dashboard[toolbarTargets.slotKey(1)] == newId,
