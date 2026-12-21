@@ -114,6 +114,19 @@ local function loadAsset(fn, file)
     return nil, tostring(first or (ok and reason) or x)
 end
 
+local function firstChars(text, count)   -- at most count characters of a UTF-8 text, cut between two characters: a byte 0x80 to 0xBF continues the character before it
+    if #text <= count then return text end
+    local chars = 0
+    for i = 1, #text do
+        local b = string.byte(text, i)
+        if b < 0x80 or b > 0xBF then
+            chars = chars + 1
+            if chars > count then return string.sub(text, 1, i - 1) end
+        end
+    end
+    return text
+end
+
 local function measure(text, font)
     lcd.font(font or F_SM)
     return lcd.getTextSize(text)
@@ -787,7 +800,7 @@ local function paint(x, y, w, h, s)
 
     if R then R.gauge(LINES.M, lineColors(colorNr), R.BIG, GAUGE.cx, GAUGE.cy, rpmShare(s.rpm)) end   -- arc, ticks and the pointer as before
     if s.craft then
-        local name = (#s.craft > 16) and s.craft:sub(1, 16) or s.craft
+        local name = firstChars(s.craft, 16)
         local b, h = measure(name, U.modelname.f)
         drawTextAt(X(U.modelname.x) - floor(b / 2), Y(U.modelname.y + 10) - h / 2, name, C_WHITE, U.modelname.f)
     end
