@@ -211,6 +211,8 @@ function FlightStats:land(s, read)
   local voltage = tonumber((read(s, "voltage"))) -- read() also returns the unit
   if voltage == nil then return end
   local cells = s.batteryConfig and tonumber(s.batteryConfig.cellCount)
+  -- A configured count of 0 is auto-detect: the count comes from Cel#, as in live_sensors.
+  if cells == nil or cells <= 0 then cells = tonumber(s.telemetryCellCount) end
   self.stats.landing = {voltage = voltage, cells = cells}
 end
 
@@ -220,6 +222,13 @@ function FlightStats:reset()
   self.flown = false
   self.lastArmed = false
   self:clear()
+end
+
+-- True while the record holds the statistics of a flight that flew. Arming clears it, so an
+-- armed-and-disarmed flight that never left the ground has none, and the flight log writes
+-- that flight without them (#2345).
+function FlightStats:holdsFlight()
+  return self.flown == true
 end
 
 function flight_stats.new()
@@ -242,8 +251,10 @@ function FlightStats:update(s, read, now)
     if self.lastMcuId and self.lastMcuId ~= mcuId then self:reset() end
     self.lastMcuId = mcuId
   end
-  -- The link is back: a finished flight is closed, the extremes start empty.
-  if connected and not self.prevConnected then
+  -- The link is back: a finished flight is closed, the extremes start empty. A flight the flight
+  -- timer still holds (s.flightHeld, set by the session) is the same flight: its extremes from
+  -- before the drop stay, so the flight log writes them with the flight (#2345).
+  if connected and not self.prevConnected and not s.flightHeld then
     if previous == "postflight" or previous == "offline" then self:reset() else self:clear() end
   end
 
@@ -271,11 +282,14 @@ function FlightStats:update(s, read, now)
   end
 
   -- `flown` is set exactly while the phase is inflight, postflight or offline.
+  -- A held flight that reconnects armed is the same flight: the session reports the arm state
+  -- as unknown while the link is down, so the offline tick has lastArmed=false, and this must
+  -- not start a new arming (which would clear the extremes of the flight the timer still holds).
   local mode
   if self.flown and not connected then
     self.flown = true
     mode = "offline"
-  elseif armed and not self.lastArmed then
+  elseif armed and not self.lastArmed and not (self.flown and s.flightHeld == true) then
     self.flown = false
     mode = "armed"
   elseif flying then
