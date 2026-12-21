@@ -1475,6 +1475,8 @@ function audio_events.wakeup()
   ensureSettings()
   local now = os.clock()
   announceTuneSaved(now)
+  -- The single source of truth for connection-dependent announcements: the announce* calls
+  -- below run only on the connected branch. The eight checks #2610 removed were redundant with it.
   if session.connected ~= true then
     -- Nothing writes the state reset below while the link is down, so only the
     -- first tick of an outage has anything to reset. Later ticks only keep
