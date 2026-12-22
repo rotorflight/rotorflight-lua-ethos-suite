@@ -486,6 +486,8 @@ local function open(opts)
       onBack = goBack,
       onSave = confirmSave,
       onReload = reload,
+      -- Back from a model or a flight steps up inside the page (app/header.lua).
+      info = state.flight == nil and state.model == nil,
     })
     if headerHandle.setReloadEnabled then headerHandle.setReloadEnabled(state.tab ~= TAB_SETTINGS and not armed) end
     updateSaveEnabled()

@@ -66,6 +66,22 @@ local tileGrid = requireModule("app/tile_grid.lua")
 
 local menu_container = {}
 
+-- The pilot's user level (issue #2898), 1 Beginner to 3 Advanced, set by
+-- app/tool.lua from the settings. An entry whose minLevel (app/menu_data.lua)
+-- is above it is not shown. It stays Advanced until set, so a caller that never
+-- sets a level -- the harnesses that drive this file on its own -- sees every
+-- entry. A level only hides tiles: a toolbar jump (openTarget below) still opens
+-- its target, because the pilot chose that target himself.
+local userLevel = 3
+
+function menu_container.setUserLevel(rank)
+  userLevel = tonumber(rank) or 3
+end
+
+-- The Info page (issue #2898): the user level and the flight-controller link.
+-- The header's info button opens it on every screen, see openScreen().
+local INFO_PAGE = "app/pages/info.lua"
+
 -- Armed-state tile gating (Issue #2302).
 --
 -- A `lockedWhileArmed` entry is one that leads to a flight-critical write
@@ -154,7 +170,9 @@ local function entryGuardAllows(entry, menuGuard)
 end
 
 local function isEntryVisible(entry)
-  if entry and entry.visibleWhen then
+  if not entry then return true end
+  if entry.minLevel and entry.minLevel > userLevel then return false end
+  if entry.visibleWhen then
     return entry.visibleWhen() == true
   end
   return true
@@ -255,6 +273,29 @@ local function openScreen(nav, menus, rootEntries, screen, setEventHandler, setW
     openScreen(nav, menus, rootEntries, parentScreen, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, taskGuard, armedState)
   end
 
+  -- The Info page over this screen; its Back returns here, as from any leaf page.
+  local function openInfo()
+    if menuGuard and menuGuard.close then menuGuard.close() end
+    nav.push(screen)
+    openLeafPage(INFO_PAGE, goBack, {
+      setEventHandler = setEventHandler,
+      setWakeupHandler = setWakeupHandler,
+      setPaintHandler = setPaintHandler,
+      setCleanupHandler = setCleanupHandler,
+    })
+  end
+
+  -- The info button on a page leaves the page the way the page's own Back
+  -- does, and asks for the Info page on the way (app/header.lua). This is the
+  -- screen the page returns to, so it opens Info on top of itself instead of
+  -- building its tiles, and Back from Info lands here. A page that does not
+  -- leave -- it has unsaved changes and asks first -- never reaches this
+  -- point, and the request is gone by then.
+  if header.takeInfoRequest() then
+    openInfo()
+    return
+  end
+
   -- Every screen installs the same handler, the root menu included.
   --
   -- It used to be the root alone that installed none (`if screen == nil then
@@ -336,7 +377,7 @@ local function openScreen(nav, menus, rootEntries, screen, setEventHandler, setW
     return mask or nil
   end
   local headerTitle = firstGroup or title
-  local headerHandle = header.build(headerTitle, {onBack = goBack})
+  local headerHandle = header.build(headerTitle, {onBack = goBack, onInfo = openInfo})
 
   local isArmed = readArmed(armedState)
   local function entryIsLockedNow(entry)

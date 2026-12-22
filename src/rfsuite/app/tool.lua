@@ -82,6 +82,10 @@ local function ensureMemstats()
 end
 
 local developerModeEnabled = false
+-- The pilot's user level (issue #2898) as an index into settingsStore.USER_LEVELS,
+-- read from the same settings.update as the developer mode. Advanced until the
+-- settings are read, which is what app/menu_container.lua assumes too.
+local userLevelRank = 3
 
 local APP_SESSION_PACKAGE_KEYS = {
   "rfsuite.app.pages.esc_forward_4way",
@@ -267,14 +271,20 @@ bus.subscribe("session.update", function(session)
   sessionArmed = session ~= nil and session.isArmed == true
 end)
 
-local function updateDeveloperMode(settings)
+-- The two settings the menu reads. A level chosen while the tool is open
+-- reaches app/menu_container.lua here, and the next screen it builds -- the one
+-- Back returns to -- shows it. menu_container is only told once it is loaded:
+-- loading it here would put it on the boot floor (see the file header).
+local function updateMenuSettings(settings)
   settings = settings or settingsStore.load()
   developerModeEnabled = settingsStore.developerModeEnabled(settings)
   syncDeveloperMode()
+  userLevelRank = settingsStore.userLevelRank(settings)
+  if menuContainer then menuContainer.setUserLevel(userLevelRank) end
   return settings
 end
 
-bus.subscribe("settings.update", updateDeveloperMode)
+bus.subscribe("settings.update", updateMenuSettings)
 
 local function setEventHandler(handler)
   currentEventHandler = handler
@@ -298,7 +308,7 @@ local function create()
   taskAlertPending = false
   taskAlertOpen = false
   taskAlertShown = false
-  local settings = updateDeveloperMode()
+  local settings = updateMenuSettings()
   -- Reuse this read: a second full load during the cold menu build can exceed
   -- Ethos's create() instruction budget before any tiles have been created.
   ensureMemstats().setSettings(settings)
@@ -319,6 +329,9 @@ local function create()
   -- still on the stack, so Back returns to it. Opening the root first would
   -- build it twice inside create()'s instruction budget.
   local jumpTarget = requireModule("lib/tool_target.lua").take()
+  -- The level before the first screen is built; updateMenuSettings() above ran
+  -- before menu_container was loaded on a first open.
+  ensureMenuContainer().setUserLevel(userLevelRank)
   if jumpTarget then
     ensureMenuContainer().openTarget(ensureNav(), MENUS, ROOT_ENTRIES, jumpTarget, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, taskGuard, function() return sessionArmed end)
   else

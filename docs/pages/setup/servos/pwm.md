@@ -12,7 +12,7 @@ Servos -> PWM Output. Builds the PWM servo list from MSP_STATUS servo_count plus
 
 *Configuration* → *Setup* → *Servos* → *PWM Output*
 
-Greyed out until the flight controller answers. Read-only while the model is armed.
+Greyed out until the flight controller answers. Read-only while the model is armed. Hidden below the *Intermediate* user level.
 
 ## Settings
 

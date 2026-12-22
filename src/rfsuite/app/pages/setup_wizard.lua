@@ -763,6 +763,8 @@ local function open(opts)
         rebuildWanted = true
       end) or nil,
       toolIcon = STEPS_ICON,
+      -- Back from the step list returns to the step, inside the wizard (app/header.lua).
+      info = not (picking and step ~= nil),
     })
     if headerHandle.setSaveEnabled then headerHandle.setSaveEnabled(pending) end
     if headerHandle.setReloadEnabled then headerHandle.setReloadEnabled(false) end

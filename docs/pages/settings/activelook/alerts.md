@@ -12,7 +12,7 @@ Configures Smart Fuel, ESC status, temperature and governor overlays managed by 
 
 *System* -> *Settings* -> *ActiveLook* -> *Alerts*.
 
-Available offline without a flight controller connection. Read-only while the model is armed, like the other ActiveLook settings pages. Smart Fuel settings appear first, followed by ESC temperature, ESC Status, Lost headspeed, RF link and Governor status.
+Available offline without a flight controller connection. Read-only while the model is armed, like the other ActiveLook settings pages. Smart Fuel settings appear first, followed by ESC temperature, ESC Status, Lost headspeed, RF link and Governor status. Hidden below the *Intermediate* user level.
 
 ## Settings
 

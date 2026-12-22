@@ -12,7 +12,7 @@ Controls -> Beepers -> ESC Beacon page.
 
 *Configuration* → *Setup* → *Controls* → *Beepers* → *ESC Beacon*
 
-Greyed out until the flight controller answers. Read-only while the model is armed.
+Greyed out until the flight controller answers. Read-only while the model is armed. Hidden below the *Advanced* user level.
 
 ## Settings
 

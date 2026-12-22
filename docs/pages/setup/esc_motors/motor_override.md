@@ -12,7 +12,7 @@ Setup -> ESC & Motors -> Motor Override. Drives a motor directly from the radio 
 
 *Configuration* → *Setup* → *ESC & Motors* → *Motor Override*
 
-Disabled while the model is armed. Greyed out until the flight controller answers.
+Disabled while the model is armed. Greyed out until the flight controller answers. Hidden below the *Advanced* user level.
 
 > **Remove the blades and secure the craft first.** The flight controller drives the
 > motor directly with no throttle stick, no mix and no arming check in between. Anything

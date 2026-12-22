@@ -12,7 +12,7 @@ Setup -> ESC & Motors -> Forward Programming -> Bluejay.
 
 *Configuration* → *Setup* → *ESC & Motors* → *ESC Prog.* → *Bluejay*
 
-Greyed out until the flight controller answers. Read-only while the model is armed. Lit only while the flight controller reports this ESC telemetry protocol (Protocol ID: 1).
+Greyed out until the flight controller answers. Read-only while the model is armed. Lit only while the flight controller reports this ESC telemetry protocol (Protocol ID: 1). Hidden below the *Advanced* user level.
 
 ## Settings
 

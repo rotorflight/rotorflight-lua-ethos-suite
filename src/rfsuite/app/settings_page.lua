@@ -3,7 +3,8 @@
 --
 -- A page passes its title and a build function that adds its fields. The fields read and write
 -- through ctx.get(), which returns nil once the page has been left, so no field keeps a stale
--- table. A field that changes a value calls ctx.changed() to refresh the Save button.
+-- table. A field that changes a value calls ctx.changed() to refresh the Save button. A field
+-- that applies at once calls ctx.commitNow(section, key, value) instead.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 local bus = requireModule("lib/bus.lua")
@@ -117,9 +118,35 @@ function settingsPage.open(opts, page)
     end)
   end
 
+  -- Writes one value now, without the page's Save (issue #2898: the user level
+  -- applies when it is chosen). The file as the page last saw it (original) takes
+  -- the value and is written, so the page's other unsaved changes stay unsaved
+  -- and the cost is that of a Save. The page's own copy takes the value too, so
+  -- the dirty check does not count it and a later Save does not write the old
+  -- value back. Returns true once written.
+  local function commitNow(section, key, value)
+    if disposed then return false end
+    original[section] = original[section] or {}
+    local previous = original[section][key]
+    original[section][key] = value
+    local published, baseline = settingsStore.commit(original)
+    if not published then
+      original[section][key] = previous
+      settingsSave.reportFailure()
+      return false
+    end
+    original = baseline
+    settings[section] = settings[section] or {}
+    settings[section][key] = value
+    bus.publish("settings.update", published)
+    updateSaveEnabled()
+    return true
+  end
+
   local ctx = {
     get = function() return settings end,
     changed = updateSaveEnabled,
+    commitNow = commitNow,
   }
   page.build(settings, ctx)
   updateSaveEnabled()

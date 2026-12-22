@@ -221,6 +221,26 @@ local function traceSince(from)
   return table.concat(out, ",")
 end
 
+-- The radio's settings file, as a radio updated from before the user levels
+-- has it: no user_level, so the store reads it as Advanced and the Servos and
+-- ESC & Motors tiles show (issue #2898). Without a file the store would take a
+-- new install and show the Beginner menu, which has neither.
+local SETTINGS_FILE = "SCRIPTS:/rfsuite.user/settings.ini"
+local settingsCopy = os.tmpname()
+do
+  local file = assert(io.open(settingsCopy, "wb"))
+  file:write("[general]\n")
+  file:close()
+end
+local realOpen, realExit = io.open, os.exit
+io.open = function(path, ...)
+  return realOpen(path == SETTINGS_FILE and settingsCopy or path, ...)
+end
+os.exit = function(...)
+  os.remove(settingsCopy)
+  return realExit(...)
+end
+
 out("loading app/tool.lua ...")
 local tool = dofile(SUITE .. "/app/tool.lua")
 local handle = tool.init()
@@ -319,4 +339,5 @@ if failures > 0 then
   out("FAILED")
   os.exit(1)
 end
+os.remove(settingsCopy)
 out("ALL CHECKS PASSED")

@@ -40,6 +40,11 @@ local DEFAULTS = {
     -- the pilot's Ethos model name with the FC's craft name is a real,
     -- visible side effect that shouldn't happen until opted into.
     syncname = false,
+    -- How much of the menu the pilot sees (issue #2898): "beginner", "intermediate" or
+    -- "advanced". This default is the value for a settings file written before the levels
+    -- existed: that pilot keeps every menu entry. A radio with no settings file at all is a new
+    -- install and starts on Beginner instead; load() decides that, see NEW_INSTALL_USER_LEVEL.
+    user_level = "advanced",
   },
   -- The flight log (#2345): Tools -> Flight log -> Settings. Off by default, as in the EdgeTX
   -- suite: nothing is written to the card until the pilot switches it on. An arm shorter than
@@ -234,6 +239,13 @@ local function coerceEnum(value, default, allowed)
   return default
 end
 
+-- The user levels (issue #2898), lowest first. A menu entry's minLevel in app/menu_data.lua is
+-- an index into this list.
+local USER_LEVELS = {"beginner", "intermediate", "advanced"}
+local USER_LEVEL_RANK = {beginner = 1, intermediate = 2, advanced = 3}
+-- A radio with no settings file has never saved a setting, so it is a new install.
+local NEW_INSTALL_USER_LEVEL = "beginner"
+
 local SIMULATED_API_VERSION_MODES = {invalid = true}
 for _, version in ipairs(mspApiVersion.SIMULATABLE_VERSIONS) do
   SIMULATED_API_VERSION_MODES[version] = true
@@ -337,6 +349,7 @@ local function normalize(settings)
   settings.general.reload_confirm = coerceBool(settings.general.reload_confirm, DEFAULTS.general.reload_confirm)
   settings.general.battery_profile_startup = coerceBool(settings.general.battery_profile_startup, DEFAULTS.general.battery_profile_startup)
   settings.general.syncname = coerceBool(settings.general.syncname, DEFAULTS.general.syncname)
+  settings.general.user_level = coerceEnum(settings.general.user_level, DEFAULTS.general.user_level, USER_LEVEL_RANK)
 
   settings.flightlog = settings.flightlog or {}
   settings.flightlog.enabled = coerceBool(settings.flightlog.enabled, DEFAULTS.flightlog.enabled)
@@ -449,6 +462,8 @@ function settings_store.load()
     safeMkdir(SETTINGS_DIR)
     local data, err = ini.load_ini_file(SETTINGS_PATH)
     local settings = settings_store.withDefaults(data or {})
+    -- No file: a new install (issue #2898). The level is written with the first save.
+    if not data then settings.general.user_level = NEW_INSTALL_USER_LEVEL end
     -- No file, or only part of it: good enough for now, not to be kept.
     if not data or err then return settings end
     cached = settings
@@ -622,6 +637,15 @@ end
 function settings_store.syncNameEnabled(settings)
   local general = type(settings) == "table" and settings.general or nil
   return coerceBool(fieldValue(general, "syncname"), DEFAULTS.general.syncname) == true
+end
+
+-- The user levels, lowest first, and the one a settings table holds as its index in that list
+-- (1 beginner, 2 intermediate, 3 advanced).
+settings_store.USER_LEVELS = USER_LEVELS
+
+function settings_store.userLevelRank(settings)
+  local general = type(settings) == "table" and settings.general or nil
+  return USER_LEVEL_RANK[fieldValue(general, "user_level")] or USER_LEVEL_RANK[DEFAULTS.general.user_level]
 end
 
 function settings_store.developerModeEnabled(settings)
