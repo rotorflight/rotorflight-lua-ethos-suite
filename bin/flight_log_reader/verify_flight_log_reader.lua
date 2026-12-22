@@ -245,9 +245,13 @@ do
   local long = string.rep("1", 200000)
   writeFile(tmp, HEADER .. "2026-12-21,17:00:00,Heli X,,60," .. long .. "\n" .. "2026-12-21,18:00:00,Heli X,,90\n")
   local r = reader.new(tmp)
+  -- The first step takes the header line; the second is the 200 KB line, read in pieces.
+  check("the header step ends before the long line", r:step(1) == false and r.flights == 0)
   local done = r:step(1)
-  check("one step over a 200 KB line stays within its read budget", done == false and #r.buffer <= reader.MAX_LINE + reader.CHUNK,
-    "buffer " .. tostring(#r.buffer))
+  local position = r.file:seek("cur")
+  check("the long line's step stops at its read budget, not at the line end", done == false
+    and position <= (reader.MAX_CHUNKS + 1) * reader.CHUNK and #r.buffer <= reader.MAX_LINE + reader.CHUNK,
+    "position " .. tostring(position) .. " buffer " .. tostring(#r.buffer))
   while not r:step(10) do end
   check("the long line is skipped, the next flight is read", r.skipped == 1 and r.flights == 1 and r.seconds == 90,
     tostring(r.skipped) .. "/" .. tostring(r.flights))
