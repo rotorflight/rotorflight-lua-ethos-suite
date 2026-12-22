@@ -26,7 +26,7 @@
 --   * taskWakeup checks due() before the queue and beats after the scheduler;
 --   * the revival rebuilds queue and scheduler, registers through
 --     registerSubtasks, publishes its count, and does not re-subscribe the bus;
---   * taskInit keeps its two subscriptions and loads sim_sensors only in the
+--   * the task keeps its three subscriptions (made once, in startTask) and loads sim_sensors only in the
 --     simulator.
 --
 -- A check that cannot fail proves nothing, so the clock check is run against a
@@ -127,7 +127,7 @@ local function functionBody(source, header)
 end
 
 do
-  local wakeupBody = functionBody(background, "local function taskWakeup()")
+  local wakeupBody = functionBody(background, "local function runWakeup(now)")
   -- Markers carry the line's own indentation: a bare "scheduler:wakeup()"
   -- also appears in the comment above it, and a pin that matches the comment
   -- passes for the wrong reason.
@@ -142,8 +142,8 @@ do
       and background:find("  registerSubtasks()", 1, true) ~= nil
       and select(2, background:gsub("\n  registerSubtasks()", "")) == 3,
     select(2, background:gsub("\n  registerSubtasks()", "")) .. " call sites")
-  check("taskInit keeps its two bus subscriptions",
-    select(2, background:gsub("bus%.subscribe%(", "")) == 2)
+  check("the task keeps its three bus subscriptions",
+    select(2, background:gsub("bus%.subscribe%(", "")) == 3)
   check("taskInit still loads sim_sensors only in the simulator",
     orderPin(background, "if system.getVersion().simulation == true then",
              "simSensors = simSensors or requireModule(\"tasks/sim_sensors.lua\")"))

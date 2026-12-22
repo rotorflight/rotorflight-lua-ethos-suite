@@ -487,8 +487,50 @@ task off, Lua used 1.46 MB with the modules loaded at boot and 1.25 MB with
 this. Gripora and Wingflight load their tasks the same way.
 
 Requests published to `msp.request` before the queue exists are held and
-queued, in order, once it does. Modules loaded once stay loaded after a model
-switch to a model with the task off.
+queued, in order, once it does. After a switch to a model where the task is off,
+the modules stay loaded until another suite's task unloads them (§10.4).
+
+### 10.4 A suite's task unloads itself when another suite's task runs
+
+Ethos stops calling a task after a switch to a model where it is off, but what
+the task loaded stays in the shared heap. After a switch between a Wingflight
+model and a Rotorflight model, both tasks' modules were resident: in the X20RS
+simulator with the pilot's scripts, Lua went from about 1.25 MB to 1.60 MB.
+
+Each suite's task registers in a table every suite can see,
+`package.loaded["ethos.suite.tasks"]`, under its own name (`rfsuite`,
+`wfsuite`, `grsuite`), as `{tick, loaded, unload}`. It writes `tick` on every
+wakeup and, every 2 s, calls `unload` on any other loaded entry whose `tick`
+is more than 10 s old. No suite needs to know which others are installed.
+
+To be able to unload, the task records what it loads. `lib/require.lua`
+records each module key loaded while the task's `init` or `wakeup` runs, and
+which module loaded it. `lib/bus.lua` records each subscription made then, with
+the module that made it. Both check `coroutine.running()`, because Ethos can
+run another script's callback in the middle of one. `unload()` then:
+
+- refuses while the suite's app is open (`app.state`), and tries again on the next sweep;
+- drops the MSP queue and its own three subscriptions;
+- unsubscribes the recorded subscriptions, and clears from `package.loaded` the
+  recorded modules, except a module also asked for from outside the task (by
+  the app, or a widget) or loaded by one: that one is shared and stays, with
+  its subscriptions;
+- publishes `task.status {running = false}`.
+
+`lib/bus.lua`, `lib/require.lua` and the settings store are loaded before the
+task and are never cleared. On the next wakeup of the unloaded task, after a
+switch back, it loads its modules again, as at boot (§10.3).
+
+In the X20RS simulator (Ethos 26.2.1) with the pilot's scripts, about 10 s after
+a switch Lua went from 1.57 MB to 1.28 MB (Wingflight to Rotorflight, the same
+as Rotorflight alone) and from 1.72 MB to 1.36 MB the other way, flat over six
+switches. `bin/suite_tasks/verify_suite_task_unload.lua` checks staleness,
+the app guard, that `package.loaded` and the bus handlers return to their
+counts before the task loaded, that shared modules and their subscriptions
+stay, and that at least 98% of the heap a reload took is freed (80% of the
+first load's: the rest is room that load made in Lua's own string table and
+hash parts). Each sweep costs about
+80 instructions.
 
 ## 11. The C stack is a second budget, and it has exactly one unbounded term
 
@@ -737,6 +779,7 @@ table on the path from `_G` or `package.loaded`.
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
+| Lua RAM grows after a switch between a Rotorflight and a Wingflight or Gripora model | The task of the model before stays loaded until the other suite's task finds it stale | Wait 10 s, `[bgtask] unloaded` in the log; a module still kept is used outside the task (§10.4) |
 | Considering deferring/proxying a top-level subsystem's registration to save startup RAM | Already tried and reverted -- measured worse retained-RAM growth | Don't, without new on-device evidence (§1) |
 | A page that is rarely opened pulls a big UI subtree in at boot, with no boot-time duty of its own | Modules required at module scope, retained forever by the `requireModule` cache | Load it at the point of use via `ensureX()` (§10) — worth 60.4 kB on an X18RS, resting state |
 | An A/B against a live build gives a wildly implausible delta | The two runs had different radio state | Add a third measurement; check `bmpRamAvail` for a screen-state difference first (§10) |
