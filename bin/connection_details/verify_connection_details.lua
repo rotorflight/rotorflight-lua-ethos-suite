@@ -12,10 +12,11 @@
 --     page returns to can take the request (app/menu_container.lua). A page that asks first (unsaved
 --     changes) does not reach a menu screen, and the request is gone once Back returns. A screen
 --     whose Back stays inside the page passes info = false and gets a disabled button.
---   * app/pages/info.lua, real, with app/diagnostics_common.lua real under it: the Connection rows
+--   * app/pages/info.lua, real, with app/settings_page.lua real under it: the Connection rows
 --     show the link, the handshake's progress, the craft name, the firmware and the API version
 --     from session.update, a dash for what the session does not hold, and a row is written only
---     when what it shows has changed.
+--     when what it shows has changed. The page's own info button is disabled, and its level
+--     choice lights Save as any field on a settings page does.
 --   * The i18n markers are resolved from bin/i18n/json/en.json, as the build does, so the text
 --     checked is the one the pilot reads.
 --
@@ -52,7 +53,7 @@ local function headerChunk(planted)
   local text = f:read("a")
   f:close()
   if planted then
-    local patched, n = text:gsub("    opts%.onBack%(%)\r?\n    infoRequested = false", "    opts.onBack()")
+    local patched, n = text:gsub("(    local ok, err = pcall%(opts%.onBack%))\r?\n    infoRequested = false", "%1")
     assert(n == 1, "self-test: the line that clears the request was not found")
     text = patched
   end
@@ -177,13 +178,31 @@ form = {
 }
 
 package.loaded["rfsuite.app.close_key"] = {shouldHandleClose = function() return false end}
--- The level choice on the Info page reads and writes the settings; that half is
--- bin/user_level's, so the store here only has to answer.
+-- The level choice on the Info page reads and writes the settings through
+-- app/settings_page.lua; the file half is bin/user_level's, so the store here
+-- only has to answer what settings_page asks.
+local function deepCopy(v)
+  if type(v) ~= "table" then return v end
+  local out = {}
+  for k, x in pairs(v) do out[k] = deepCopy(x) end
+  return out
+end
+local function deepSame(a, b)
+  if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+  for k, x in pairs(a) do if not deepSame(x, b[k]) then return false end end
+  for k in pairs(b) do if a[k] == nil then return false end end
+  return true
+end
+local LEVEL_RANK = {beginner = 1, intermediate = 2, advanced = 3}
 package.loaded["rfsuite.lib.settings_store"] = {
   USER_LEVELS = {"beginner", "intermediate", "advanced"},
   load = function() return {general = {user_level = "advanced"}} end,
-  userLevelRank = function() return 3 end,
-  commit = function() return nil end,
+  clone = deepCopy,
+  same = deepSame,
+  userLevelRank = function(s)
+    return LEVEL_RANK[s and s.general and s.general.user_level] or 3
+  end,
+  commit = function(s) return deepCopy(s), deepCopy(s) end,
 }
 package.loaded["rfsuite.app.settings_save"] = {reportFailure = noop}
 
@@ -300,6 +319,15 @@ check("the page has a Connection section", sectionSeen)
 check("the user level is the page's first line, a choice of three",
   choices[1] and resolve(choices[1].line.label) == "User level" and #choices[1].list == 3
     and lines[2] == choices[1].line)
+
+-- The header is Menu, Save, Reload, Tool, Info.
+check("the Info page's own info button is disabled", buttons[5] and buttons[5].enabled == false)
+check("Save is dark while the level is the stored one", buttons[2] and buttons[2].enabled == false)
+choices[1].set(2)
+check("choosing another level lights Save instead of applying it",
+  buttons[2].enabled == true and choices[1].get() == 2)
+choices[1].set(3)
+check("choosing the stored level again darkens Save", buttons[2].enabled == false)
 
 check("before any session.update the link reads not connected and the handshake 0 of 8",
   shown("Link") == "not connected" and shown("Handshake") == "0 of 8 steps",

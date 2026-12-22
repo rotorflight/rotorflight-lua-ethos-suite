@@ -3,8 +3,7 @@
 --
 -- A page passes its title and a build function that adds its fields. The fields read and write
 -- through ctx.get(), which returns nil once the page has been left, so no field keeps a stale
--- table. A field that changes a value calls ctx.changed() to refresh the Save button. A field
--- that applies at once calls ctx.commitNow(section, key, value) instead.
+-- table. A field that changes a value calls ctx.changed() to refresh the Save button.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 local bus = requireModule("lib/bus.lua")
@@ -23,7 +22,9 @@ local settingsPage = {}
 
 -- opts: the handlers Ethos gave the tool (onBack, setEventHandler, setWakeupHandler,
 --       setCleanupHandler).
--- page: { title = string, build = function(settings, ctx) }
+-- page: { title = string, build = function(settings, ctx),
+--         info = false,         -- optional; the header's info button disabled (app/header.lua)
+--         onClose = function() } -- optional; runs once on every way out of the page
 function settingsPage.open(opts, page)
   opts = opts or {}
   local disposed = false
@@ -39,9 +40,14 @@ function settingsPage.open(opts, page)
     if headerHandle then headerHandle.setSaveEnabled(isDirty()) end
   end
 
+  local function close()
+    if page.onClose then page.onClose() end
+  end
+
   local function leave()
     if disposed then return end
     disposed = true
+    close()
     if opts.setWakeupHandler then opts.setWakeupHandler(nil) end
     if opts.setCleanupHandler then opts.setCleanupHandler(nil) end
     settings = nil
@@ -105,6 +111,7 @@ function settingsPage.open(opts, page)
   headerHandle = header.build(page.title, {
     onBack = goBack,
     onSave = function() confirmSave(headerHandle and headerHandle.focusSave) end,
+    info = page.info,
   })
 
   -- Physical Back goes through goBack(), so unsaved edits get the Save/Discard/Stay question.
@@ -118,35 +125,10 @@ function settingsPage.open(opts, page)
     end)
   end
 
-  -- Writes one value now, without the page's Save (issue #2898: the user level
-  -- applies when it is chosen). The file as the page last saw it (original) takes
-  -- the value and is written, so the page's other unsaved changes stay unsaved
-  -- and the cost is that of a Save. The page's own copy takes the value too, so
-  -- the dirty check does not count it and a later Save does not write the old
-  -- value back. Returns true once written.
-  local function commitNow(section, key, value)
-    if disposed then return false end
-    original[section] = original[section] or {}
-    local previous = original[section][key]
-    original[section][key] = value
-    local published, baseline = settingsStore.commit(original)
-    if not published then
-      original[section][key] = previous
-      settingsSave.reportFailure()
-      return false
-    end
-    original = baseline
-    settings[section] = settings[section] or {}
-    settings[section][key] = value
-    bus.publish("settings.update", published)
-    updateSaveEnabled()
-    return true
-  end
-
   local ctx = {
     get = function() return settings end,
     changed = updateSaveEnabled,
-    commitNow = commitNow,
+    isDisposed = function() return disposed end,
   }
   page.build(settings, ctx)
   updateSaveEnabled()
@@ -155,7 +137,9 @@ function settingsPage.open(opts, page)
   if opts.setWakeupHandler then opts.setWakeupHandler(nil) end
   if opts.setCleanupHandler then
     opts.setCleanupHandler(function()
+      if disposed then return end
       disposed = true
+      close()
       settings = nil
       original = nil
     end)

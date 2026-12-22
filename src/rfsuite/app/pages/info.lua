@@ -7,23 +7,23 @@
 -- the API version. Latency and drop rates are not kept by the session, so they
 -- are not shown.
 --
--- The level applies the moment it is chosen, without a Save: it is written to
--- settings.ini and published on settings.update, which app/tool.lua hands to
--- app/menu_container.lua. Every menu screen is built anew when it opens, so the
--- screen Back returns to already shows the new level.
+-- The level is a setting like any other: it is saved with the page's Save
+-- (app/settings_page.lua, the same wiring as Settings > General), and Back with
+-- an unsaved level asks first. The save publishes settings.update, which
+-- app/tool.lua hands to app/menu_container.lua; every menu screen is built anew
+-- when it opens, so the screen Back returns to shows the saved level.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 local bus = requireModule("lib/bus.lua")
-local common = requireModule("app/diagnostics_common.lua")
+local settingsPage = requireModule("app/settings_page.lua")
 local settingsStore = requireModule("lib/settings_store.lua")
-local settingsSave = requireModule("app/settings_save.lua")
 
 local PAGE_TITLE = "@i18n(app.modules.info.name)@"
 local LINK_UP = "@i18n(app.connection_link_up)@"
 local LINK_DOWN = "@i18n(app.connection_link_down)@"
 local HANDSHAKE_FMT = "@i18n(app.connection_handshake_fmt)@"
 
--- Values are indexes into settingsStore.USER_LEVELS.
+-- Values are indexes into settingsStore.USER_LEVELS; Settings > General offers the same list.
 local LEVEL_CHOICES = {
   {"@i18n(app.modules.settings.user_level_beginner)@", 1},
   {"@i18n(app.modules.settings.user_level_intermediate)@", 2},
@@ -50,6 +50,11 @@ function info.handshakeProgress(session)
   return done, #HANDSHAKE_STEPS
 end
 
+local function text(value)
+  if value == nil or value == "" then return "-" end
+  return tostring(value)
+end
+
 local function apiVersionString(session)
   if session.apiVersion then return tostring(session.apiVersion) end
   if session.apiVersionMajor and session.apiVersionMinor then
@@ -59,53 +64,46 @@ local function apiVersionString(session)
 end
 
 function info.open(opts)
-  opts = opts or {}
-  -- This page is what the info button opens; pressed here, it would only close
-  -- the page and open it again.
-  opts.info = false
-  common.openReadOnlyPage(opts, PAGE_TITLE, function(ctx)
-    -- The file as it was when the page opened. A level change writes this table
-    -- with the new level, which costs what a settings page's Save costs
-    -- (settings_store.commit, issue #2892). Loading the file again for each
-    -- change could mean parsing it whole first, since a save drops the cache.
-    local base = settingsStore.load()
-    local level = settingsStore.userLevelRank(base)
+  local sessionHandler = nil
 
+  local function build(_, ctx)
     form.addChoiceField(form.addLine("@i18n(app.modules.settings.user_level)@"), nil, LEVEL_CHOICES,
-      function() return level end,
+      function()
+        return settingsStore.userLevelRank(ctx.get())
+      end,
       function(value)
+        local s = ctx.get()
         value = tonumber(value)
         local name = value and settingsStore.USER_LEVELS[value]
-        if not name or value == level or ctx.isDisposed() then return end
-        base.general = base.general or {}
-        base.general.user_level = name
-        local published, baseline = settingsStore.commit(base)
-        if not published then
-          base.general.user_level = settingsStore.USER_LEVELS[level]
-          settingsSave.reportFailure()
-          return
-        end
-        base = baseline
-        level = value
-        bus.publish("settings.update", published)
+        if not s or not name then return end
+        s.general = s.general or {}
+        s.general.user_level = name
+        ctx.changed()
       end)
 
     form.addLine("@i18n(app.connection_title)@")
+    local function valueLine(label, initial)
+      return form.addStaticText(form.addLine(label), nil, text(initial))
+    end
     local fields = {
-      link = common.addValueLine("@i18n(app.connection_link)@", LINK_DOWN),
-      handshake = common.addValueLine("@i18n(app.connection_handshake)@", nil),
-      craft = common.addValueLine("@i18n(app.modules.diagnostics.craft_name)@", nil),
-      firmware = common.addValueLine("@i18n(app.connection_firmware)@", nil),
-      api = common.addValueLine("@i18n(app.modules.info.msp_version)@", nil),
+      link = valueLine("@i18n(app.connection_link)@", LINK_DOWN),
+      handshake = valueLine("@i18n(app.connection_handshake)@", nil),
+      craft = valueLine("@i18n(app.modules.diagnostics.craft_name)@", nil),
+      firmware = valueLine("@i18n(app.connection_firmware)@", nil),
+      api = valueLine("@i18n(app.modules.info.msp_version)@", nil),
     }
 
     -- The session is published again and again; a field is written only when
     -- what it shows has changed, and a text is formatted only then.
     local shown = {}
+    local function write(key, value)
+      local field = fields[key]
+      if field and field.value then field:value(text(value)) end
+    end
     local function show(key, value)
       if shown[key] == value then return end
       shown[key] = value
-      common.updateField(fields[key], value)
+      write(key, value)
     end
 
     local lastDone = nil
@@ -113,11 +111,13 @@ function info.open(opts)
     local apiShown = false
 
     local function update(session)
+      if ctx.isDisposed() then return end
+      session = session or {}
       show("link", session.connected == true and LINK_UP or LINK_DOWN)
       local done, total = info.handshakeProgress(session)
       if done ~= lastDone then
         lastDone = done
-        common.updateField(fields.handshake, string.format(HANDSHAKE_FMT, done, total))
+        write("handshake", string.format(HANDSHAKE_FMT, done, total))
       end
       show("craft", session.craftName)
       show("firmware", session.rfVersion or session.fcVersion)
@@ -125,16 +125,28 @@ function info.open(opts)
           or session.apiVersionMinor ~= lastMinor then
         apiShown = true
         lastApi, lastMajor, lastMinor = session.apiVersion, session.apiVersionMajor, session.apiVersionMinor
-        common.updateField(fields.api, apiVersionString(session))
+        write("api", apiVersionString(session))
       end
     end
 
-    update(ctx.session)
-    return {
-      onSession = update,
-      onReload = function() update(ctx.session) end,
-    }
-  end)
+    update(nil)
+    -- session.update is retained: subscribing replays the latest session at once.
+    sessionHandler = bus.subscribe("session.update", update)
+  end
+
+  settingsPage.open(opts, {
+    title = PAGE_TITLE,
+    build = build,
+    -- This page is what the info button opens; pressed here, it would only close
+    -- the page and open it again.
+    info = false,
+    onClose = function()
+      if sessionHandler then
+        bus.unsubscribe("session.update", sessionHandler)
+        sessionHandler = nil
+      end
+    end,
+  })
 end
 
 return info

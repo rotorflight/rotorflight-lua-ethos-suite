@@ -28,16 +28,20 @@ local TEMPERATURE_UNIT_CHOICES = {
 local function build(settings, ctx)
   settings.general = settings.general or {}
 
-  -- How much of the menu shows (issue #2898). Applies when chosen, without Save.
+  -- How much of the menu shows (issue #2898). Saved with the page, like every
+  -- other field; the menu follows on settings.update.
   form.addChoiceField(form.addLine("@i18n(app.modules.settings.user_level)@"), nil, USER_LEVEL_CHOICES,
     function()
       return settingsStore.userLevelRank(ctx.get())
     end,
     function(value)
+      local s = ctx.get()
       value = tonumber(value)
       local name = value and settingsStore.USER_LEVELS[value]
-      if not name or value == settingsStore.userLevelRank(ctx.get()) then return end
-      ctx.commitNow("general", "user_level", name)
+      if not s or not name then return end
+      s.general = s.general or {}
+      s.general.user_level = name
+      ctx.changed()
     end)
 
   local displayPanel = form.addExpansionPanel("@i18n(app.modules.settings.dashboard_display_panel)@")

@@ -45,7 +45,9 @@ H.window.w = tonumber(arg and arg[3]) or 800
 H.window.h = tonumber(arg and arg[4]) or 480
 local PROFILE = arg and arg[5]
 
-H.settings = {developer = {developer_mode = true}}
+-- Advanced, so the menus show every page there is to measure (issue #2898: a
+-- settings table without a user level reads as Beginner).
+H.settings = {developer = {developer_mode = true}, general = {user_level = "advanced"}}
 
 -- Simulator mode: the MSP queue serves simulatorResponse instead of a link.
 local realGetVersion = system.getVersion

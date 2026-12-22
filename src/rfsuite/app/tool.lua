@@ -271,7 +271,7 @@ bus.subscribe("session.update", function(session)
   sessionArmed = session ~= nil and session.isArmed == true
 end)
 
--- The two settings the menu reads. A level chosen while the tool is open
+-- The two settings the menu reads. A level saved while the tool is open
 -- reaches app/menu_container.lua here, and the next screen it builds -- the one
 -- Back returns to -- shows it. menu_container is only told once it is loaded:
 -- loading it here would put it on the boot floor (see the file header).
@@ -283,7 +283,7 @@ local function updateMenuSettings(settings)
   userLevelRank = settingsStore.userLevelRank(settings)
   if menuContainer then menuContainer.setUserLevel(userLevelRank) end
   -- A submenu's arm lock follows the tiles the level shows (app/armed_gating.lua),
-  -- so a level chosen while the tool is open resolves the locks again. Before the
+  -- so a level saved while the tool is open resolves the locks again. Before the
   -- first open nothing is resolved yet; create() does it with the level read here.
   if armedGating and ROOT_ENTRIES and userLevelRank ~= previousRank then
     armedGating.resolve(ROOT_ENTRIES, MENUS, userLevelRank)

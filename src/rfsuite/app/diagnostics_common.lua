@@ -121,10 +121,6 @@ function diagnostics_common.openReadOnlyPage(opts, pageTitle, build)
   form.clear()
   headerHandle = header.build(pageTitle, {
     onBack = goBack,
-    -- opts.info = false: the info button is shown disabled (app/header.lua's
-    -- addInfoButton). The Info page passes it, so the button does not close and
-    -- reopen the page it is on.
-    info = opts.info,
     onReload = function()
       if page and page.onReload then
         page.onReload()

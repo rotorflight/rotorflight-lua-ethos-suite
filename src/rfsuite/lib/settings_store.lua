@@ -41,10 +41,10 @@ local DEFAULTS = {
     -- visible side effect that shouldn't happen until opted into.
     syncname = false,
     -- How much of the menu the pilot sees (issue #2898): "beginner", "intermediate" or
-    -- "advanced". This default is the value for a settings file written before the levels
-    -- existed: that pilot keeps every menu entry. A radio with no settings file at all is a new
-    -- install and starts on Beginner instead; load() decides that, see NEW_INSTALL_USER_LEVEL.
-    user_level = "advanced",
+    -- "advanced". Beginner for a new install and for a settings file written before the levels
+    -- existed alike. Only a file that is there but could not be read keeps every entry for the
+    -- moment; load() decides that, see UNREAD_USER_LEVEL.
+    user_level = "beginner",
   },
   -- The flight log (#2345): Tools -> Flight log -> Settings. Off by default, as in the EdgeTX
   -- suite: nothing is written to the card until the pilot switches it on. An arm shorter than
@@ -243,8 +243,9 @@ end
 -- an index into this list.
 local USER_LEVELS = {"beginner", "intermediate", "advanced"}
 local USER_LEVEL_RANK = {beginner = 1, intermediate = 2, advanced = 3}
--- A radio with no settings file has never saved a setting, so it is a new install.
-local NEW_INSTALL_USER_LEVEL = "beginner"
+-- The level while a settings file that is there could not be read: the pilot's own level is
+-- unknown, and hiding nothing is the safe guess until a later read gets it.
+local UNREAD_USER_LEVEL = "advanced"
 
 local SIMULATED_API_VERSION_MODES = {invalid = true}
 for _, version in ipairs(mspApiVersion.SIMULATABLE_VERSIONS) do
@@ -459,21 +460,28 @@ local function closeQuietly(file)
   pcall(function() file:close() end)
 end
 
--- Whether the radio has never saved its settings (issue #2898), asked only once
+-- Whether the radio has no settings file at all (issue #2898), asked only once
 -- the file could not be opened. A failed open is not proof of that: a busy card
--- fails too, and an existing pilot must not drop to Beginner, nor have his next
--- save write it. So the file must be missing -- ENOENT, errno 2, the test
--- startupGlassesEnabled() below makes; a platform that returns no code is taken
--- at its word -- and no staged save may have survived either: atomicWrite.commit
--- removes the live file before its second rename, so a power loss there leaves
--- only settings.ini.tmp behind.
-local function isNewInstall()
-  local file, _, code = io.open(SETTINGS_PATH, "rb")
+-- fails too, and a pilot with a stored level must not drop to Beginner, nor have
+-- his next save write it. So the file must be missing -- ENOENT; a platform that
+-- returns no code is taken at its word -- and no staged save may have survived
+-- either: atomicWrite.commit removes the live file before its second rename, so a
+-- power loss there leaves only settings.ini.tmp behind.
+-- ENOENT is errno 2 in most C libraries, the test startupGlassesEnabled() below
+-- makes. The Ethos simulator, a WebAssembly build, numbers it 44 and reports the
+-- same message, so the message counts too.
+local function isMissing(code, message)
+  if code == nil or code == 2 then return true end
+  return type(message) == "string" and message:find("No such file or directory", 1, true) ~= nil
+end
+
+local function isFileMissing()
+  local file, message, code = io.open(SETTINGS_PATH, "rb")
   if file then
     closeQuietly(file)
     return false
   end
-  if code ~= nil and code ~= 2 then return false end
+  if not isMissing(code, message) then return false end
   local temp = io.open(requireModule("lib/atomic_write.lua").tempPath(SETTINGS_PATH), "rb")
   if temp then
     closeQuietly(temp)
@@ -489,8 +497,13 @@ function settings_store.load()
     safeMkdir(SETTINGS_DIR)
     local data, err = ini.load_ini_file(SETTINGS_PATH)
     local settings = settings_store.withDefaults(data or {})
-    -- No file: a new install (issue #2898). The level is written with the first save.
-    if not data and isNewInstall() then settings.general.user_level = NEW_INSTALL_USER_LEVEL end
+    -- A file that is there but could not be read, or only part of it, may hold a level the
+    -- read did not reach (issue #2898). No file, or a whole file without a level, is Beginner.
+    local general = data and data.general
+    local levelRead = type(general) == "table" and general.user_level ~= nil
+    if not levelRead and (err or (not data and not isFileMissing())) then
+      settings.general.user_level = UNREAD_USER_LEVEL
+    end
     -- No file, or only part of it: good enough for now, not to be kept.
     if not data or err then return settings end
     cached = settings

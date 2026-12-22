@@ -7,11 +7,11 @@
 --
 -- What it drives, and why:
 --   1. lib/settings_store.lua, real, on a settings file of its own (the radio's
---      SCRIPTS:/rfsuite.user/ is mapped to a temporary file): no file is a new install and starts on
---      Beginner, and the first save keeps it; a file written before the levels (no user_level)
---      reads as Advanced, so an update hides nothing; an unknown value reads as Advanced; a file
---      that fails to open for another reason than missing, or a missing file next to a staged
---      settings.ini.tmp, is an existing install and reads as Advanced.
+--      SCRIPTS:/rfsuite.user/ is mapped to a temporary file): no file starts on Beginner, and the
+--      first save keeps it; a file written before the levels (no user_level) and an unknown value
+--      read as Beginner too; a file that fails to open for another reason than missing, a missing
+--      file next to a staged settings.ini.tmp, or a read cut off before the level, reads as
+--      Advanced, so a read error hides nothing.
 --   2. app/menu_data.lua, real: every minLevel is 2 or 3; at no level does a submenu tile show
 --      that opens onto an empty screen; a few pages are pinned to the level the issue gives them;
 --      app/armed_gating.lua locks the same entries with and without the minLevel fields at
@@ -24,16 +24,17 @@
 --      page over the menu screen it returns to; on a page that asks first it opens nothing.
 --      3b: the Info page stops the menu's wakeup and a page's leftover handlers, its own info
 --      button is disabled, a Back that raises leaves no Info request behind, and Back after a
---      level lowered on Info skips the screen the new level hides.
---   4. app/pages/info.lua, real: the level choice shows the stored level, writes a new one at once
---      (with the rest of the file unchanged) and publishes settings.update; choosing the same
---      level writes nothing; a refused write reports the failure and keeps the old level.
---   5. app/pages/settings_general.lua through the real app/settings_page.lua: the same choice
---      writes the level at once, leaves another unsaved edit unsaved (Save stays lit), and a later
---      Save writes that edit without putting the old level back.
+--      level lowered and saved on Info skips the screen the new level hides.
+--   4. app/pages/info.lua through the real app/settings_page.lua: the level choice shows the
+--      stored level; a new choice writes nothing and lights Save, Back then asks first; Save writes
+--      the level (with the rest of the file unchanged) and publishes settings.update; a refused
+--      Save reports the failure and keeps Save lit; the page stops listening to session.update
+--      once left.
+--   5. app/pages/settings_general.lua through the real app/settings_page.lua: the same choice is
+--      an ordinary field, and Save writes it together with another edit on the page.
 --
 -- The way app/tool.lua hands settings.update to menu_container is driven by the tool harnesses in
--- bin/tool_ui, which run the real tool on a settings file without user_level (Advanced).
+-- bin/tool_ui, which run the real tool on a settings file with user_level=advanced.
 --
 -- --self-test plants a menu_container that ignores minLevel and requires the level checks of
 -- part 3 to go red.
@@ -70,8 +71,10 @@ local function mapPath(path)
   return path
 end
 local refuseWrites = false
--- An errno for every read open of settings.ini, the way a busy card fails (5 = EIO).
+-- An errno for every read open of settings.ini, the way a busy card fails (5 = EIO), and the
+-- message that comes with it.
 local failSettingsOpen = nil
+local failSettingsMessage = nil
 local realOpen, realRename, realRemove, realExit = io.open, os.rename, os.remove, os.exit
 io.open = function(path, mode, ...)
   local real = mapPath(path)
@@ -79,7 +82,7 @@ io.open = function(path, mode, ...)
     return nil, "refused by the harness"
   end
   if failSettingsOpen and path == USER_DIR .. "settings.ini" and not (mode and mode:find("[wa]")) then
-    return nil, "busy by the harness", failSettingsOpen
+    return nil, failSettingsMessage or "busy by the harness", failSettingsOpen
   end
   return realOpen(real, mode, ...)
 end
@@ -252,6 +255,13 @@ local function tile(title)
 end
 -- Every header builds Menu, Save, Reload, Tool, Info in that order.
 local function headerButton(index) return buttons[index] end
+-- Save on a settings page: the header's Save, then OK in its confirm dialog.
+local function pressSave()
+  local before = #dialogs
+  buttons[2].opts.press()
+  local confirm = dialogs[#dialogs]
+  if #dialogs > before and confirm and confirm.buttons then confirm.buttons[1].action() end
+end
 local INFO, SAVE = 5, 2
 
 -- ---------------------------------------------------------------------------
@@ -273,14 +283,25 @@ do
 
   writeSettings("[general]\ntxbatt_type=1\n")
   s = freshStore().load()
-  check("a settings file from before the levels (no user_level) reads as Advanced",
-    s.general.user_level == "advanced" and freshStore().userLevelRank(s) == 3, tostring(s.general.user_level))
+  check("a settings file from before the levels (no user_level) reads as Beginner",
+    s.general.user_level == "beginner" and freshStore().userLevelRank(s) == 1, tostring(s.general.user_level))
 
   writeSettings("[general]\nuser_level=intermediate\n")
   check("a stored Intermediate reads as Intermediate", freshStore().userLevelRank(freshStore().load()) == 2)
 
   writeSettings("[general]\nuser_level=expert\n")
-  check("an unknown value reads as Advanced", freshStore().load().general.user_level == "advanced")
+  check("an unknown value reads as Beginner", freshStore().load().general.user_level == "beginner")
+
+  -- A read that stops with an error before the level line: the level is not known.
+  writeSettings("[general]\ntxbatt_type=1\nuser_level=intermediate\n")
+  local realIni = requireModule("lib/ini.lua")
+  package.loaded["rfsuite.lib.ini"] = setmetatable({
+    load_ini_file = function() return {general = {txbatt_type = "1"}}, "read cut off by the harness" end,
+  }, {__index = realIni})
+  s = freshStore().load()
+  package.loaded["rfsuite.lib.ini"] = realIni
+  check("a read cut off before the level reads as Advanced",
+    s.general.user_level == "advanced", tostring(s.general.user_level))
 
   -- Not every failed open is a new install.
   writeSettings("[general]\nuser_level=advanced\n")
@@ -290,6 +311,15 @@ do
   check("a settings file that fails to open for another reason than missing reads as Advanced",
     s.general.user_level == "advanced", tostring(s.general.user_level))
   check("that failed read leaves the file as it was", iniValue(readSettings(), "user_level") == "advanced", readSettings())
+
+  -- The Ethos simulator, a WebAssembly build, numbers ENOENT 44, with the same message.
+  writeSettings(nil)
+  failSettingsOpen = 44
+  failSettingsMessage = "SCRIPTS://rfsuite.user/settings.ini: No such file or directory"
+  s = freshStore().load()
+  failSettingsOpen, failSettingsMessage = nil, nil
+  check("a missing file reported as the simulator does (errno 44, ENOENT's message) is a new install",
+    s.general.user_level == "beginner", tostring(s.general.user_level))
 
   writeSettings(nil)
   local staged = assert(io.open(SETTINGS .. ".tmp", "wb"))
@@ -303,7 +333,7 @@ do
     freshStore().load().general.user_level == "beginner")
 
   local store2 = freshStore()
-  check("userLevelRank without settings is Advanced", store2.userLevelRank(nil) == 3 and store2.userLevelRank({}) == 3)
+  check("userLevelRank without settings is Beginner", store2.userLevelRank(nil) == 1 and store2.userLevelRank({}) == 1)
   check("the levels are Beginner, Intermediate, Advanced in that order",
     table.concat(store2.USER_LEVELS, ",") == "beginner,intermediate,advanced")
 end
@@ -688,8 +718,10 @@ do
     tileTitles() == "Inner", tileTitles())
   headerButton(INFO).opts.press()
   choices[1].set(1)
-  infoOpts.onBack()
-  check("after lowering the level on Info, Back skips the screen the level now hides and lands on the root",
+  pressSave()
+  -- The page's own Back: saved, so it leaves at once.
+  headerButton(1).opts.press()
+  check("after lowering and saving the level on Info, Back skips the screen the level now hides and lands on the root",
     tileTitles() == "Wake,Throw" and exits == 0, tileTitles())
   headerButton(1).opts.press()
   check("the stack holds nothing left over from the skipped screen", exits == 1, "exits=" .. exits)
@@ -704,42 +736,62 @@ end
 
 print("4. the Info page")
 do
-  writeSettings("[general]\ntxbatt_type=2\n")
+  writeSettings("[general]\ntxbatt_type=2\nuser_level=advanced\n")
   freshStore()
   package.loaded["rfsuite.app.diagnostics_common"] = nil
   package.loaded["rfsuite.app.header"] = nil
+  package.loaded["rfsuite.app.settings_page"] = nil
   resetForm()
+  dialogs = {}
+  local backs = 0
   local info = assert(realLoadfile(SUITE .. "/app/pages/info.lua"))()
-  info.open({onBack = noop, setEventHandler = noop, setWakeupHandler = noop, setCleanupHandler = noop})
+  info.open({onBack = function() backs = backs + 1 end, setEventHandler = noop, setWakeupHandler = noop,
+    setCleanupHandler = noop})
   local level = choices[1]
-  check("the choice shows the stored level (a file without user_level: Advanced)", level.get() == 3)
+  check("the choice shows the stored level (Advanced)", level.get() == 3)
+  check("Save is dark while nothing is changed", headerButton(SAVE).enabled == false)
 
   published = {}
   level.set(2)
   local text = readSettings()
-  check("choosing Intermediate writes it at once", iniValue(text, "user_level") == "intermediate", text)
+  check("choosing Intermediate writes nothing and publishes nothing yet",
+    iniValue(text, "user_level") == "advanced" and #published == 0, text)
+  check("it lights Save, as any other field does", headerButton(SAVE).enabled == true)
+
+  local dialogsBefore = #dialogs
+  headerButton(1).opts.press()
+  check("Back with the unsaved level asks first and stays on the page",
+    #dialogs == dialogsBefore + 1 and backs == 0, "dialogs=" .. #dialogs .. " backs=" .. backs)
+
+  pressSave()
+  text = readSettings()
+  check("Save writes Intermediate", iniValue(text, "user_level") == "intermediate", text)
   check("the rest of the file stays as it was", iniValue(text, "txbatt_type") == "2", text)
   check("settings.update carries the new level",
     #published == 1 and published[1].general.user_level == "intermediate")
-  check("the choice now shows Intermediate", level.get() == 2)
-
-  published = {}
-  level.set(2)
-  check("choosing the level it already has writes and publishes nothing", #published == 0)
+  check("after Save the choice shows Intermediate and Save is dark",
+    level.get() == 2 and headerButton(SAVE).enabled == false)
 
   published = {}
   failureReports = 0
+  level.set(1)
   refuseWrites = true
-  level.set(1)
+  pressSave()
   refuseWrites = false
-  check("a refused write reports the failure, publishes nothing and keeps the old level",
-    failureReports == 1 and #published == 0 and level.get() == 2
+  check("a refused Save reports the failure, publishes nothing and keeps Save lit",
+    failureReports == 1 and #published == 0 and headerButton(SAVE).enabled == true
       and iniValue(readSettings(), "user_level") == "intermediate",
-    "reports=" .. failureReports .. " published=" .. #published .. " shown=" .. tostring(level.get()))
+    "reports=" .. failureReports .. " published=" .. #published)
 
-  level.set(1)
-  check("after a refused write the next choice is written",
-    iniValue(readSettings(), "user_level") == "beginner" and level.get() == 1)
+  pressSave()
+  check("the next Save writes the level",
+    iniValue(readSettings(), "user_level") == "beginner" and #published == 1)
+
+  published = {}
+  headerButton(1).opts.press()
+  check("Back with nothing unsaved leaves at once", backs == 1)
+  bus.publish("session.update", {connected = true, handshake = {}})
+  check("and the page no longer listens to session.update", backs == 1)
 end
 
 -- ---------------------------------------------------------------------------
@@ -766,18 +818,15 @@ do
   published = {}
   level.set(1)
   local text = readSettings()
-  check("choosing Beginner writes it at once", iniValue(text, "user_level") == "beginner", text)
-  check("the other unsaved edit is not written with it", iniValue(text, "txbatt_type") == "0", text)
-  check("settings.update carries the new level", #published == 1 and published[1].general.user_level == "beginner")
-  check("Save stays lit for the edit that is still unsaved", headerButton(SAVE).enabled == true)
-  check("the choice now shows Beginner", level.get() == 1)
+  check("choosing Beginner writes nothing and publishes nothing yet",
+    iniValue(text, "user_level") == "advanced" and #published == 0, text)
+  check("the choice shows Beginner and Save stays lit", level.get() == 1 and headerButton(SAVE).enabled == true)
 
-  headerButton(SAVE).opts.press()
-  local confirm = dialogs[#dialogs]
-  if confirm and confirm.buttons then confirm.buttons[1].action() end
+  pressSave()
   text = readSettings()
-  check("Save writes the edit and keeps the level chosen before",
+  check("Save writes the level and the other edit together",
     iniValue(text, "txbatt_type") == "2" and iniValue(text, "user_level") == "beginner", text)
+  check("settings.update carries the new level", #published == 1 and published[1].general.user_level == "beginner")
   check("after Save nothing is left unsaved", headerButton(SAVE).enabled == false)
 end
 

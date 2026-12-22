@@ -366,15 +366,14 @@ local function heapKB()
   return collectgarbage("count")
 end
 
--- The radio's settings file, as a radio updated from before the user levels
--- has it: no user_level, so the store reads it as Advanced and the ESC & Motors
--- tile shows (issue #2898). Without a file the store would take a new install
--- and show the Beginner menu, which does not have it.
+-- The radio's settings file at the Advanced user level, so the ESC & Motors
+-- tile shows (issue #2898). Without a level, or without a file, the store reads
+-- Beginner, whose menu does not have it.
 local SETTINGS_FILE = "SCRIPTS:/rfsuite.user/settings.ini"
 local settingsCopy = os.tmpname()
 do
   local file = assert(io.open(settingsCopy, "wb"))
-  file:write("[general]\n")
+  file:write("[general]\nuser_level=advanced\n")
   file:close()
 end
 local realOpen, realExit = io.open, os.exit
