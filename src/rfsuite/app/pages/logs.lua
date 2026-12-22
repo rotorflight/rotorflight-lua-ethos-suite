@@ -7,6 +7,14 @@ local ini = requireModule("lib/ini.lua")
 local tileGrid = requireModule("app/tile_grid.lua")
 local logColumns = requireModule("lib/log_columns.lua")
 
+-- Codec only this page uses; freed when the page closes.
+local UNLOAD_PACKAGE_KEYS = {"rfsuite.lib.log_columns"}
+local function unloadPageModules()
+  for i = 1, #UNLOAD_PACKAGE_KEYS do
+    package.loaded[UNLOAD_PACKAGE_KEYS[i]] = nil
+  end
+end
+
 local PAGE_TITLE = "@i18n(app.modules.logs.name)@"
 local BASE_DIR = "LOGS:/rfsuite/telemetry"
 local LOG_PADDING = 5
@@ -280,6 +288,7 @@ local function open(opts)
   local function cleanup()
     disposed = true
     clearViewState()
+    unloadPageModules()
     if opts.setCleanupHandler then opts.setCleanupHandler(nil) end
   end
 

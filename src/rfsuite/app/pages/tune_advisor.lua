@@ -70,6 +70,32 @@
 -- selector beside Axis switches to a view of the reasons alone.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+
+-- Codecs only this page uses (msp_eeprom/msp_status are shared); freed when
+-- the page closes, as app/page_runtime.lua's unloadPackageKeys does. The
+-- modules the background task also uses are freed only if they were not
+-- already loaded before this visit (app/setup_wizard_ui.lua's notLoaded()
+-- pattern). tasks/tune_history.lua looks them up in package.loaded on each
+-- use instead of keeping its own reference, so freeing them here while a
+-- capture has used them does not leave a second copy behind.
+local UNLOAD_PACKAGE_KEYS = {
+  "rfsuite.lib.msp_pid_tuning",
+  "rfsuite.lib.msp_pid_profile",
+  "rfsuite.lib.msp_rc_tuning",
+  "rfsuite.lib.rate_curve_scale",
+}
+for _, key in ipairs({
+  "rfsuite.lib.msp_tune_advisor",
+  "rfsuite.lib.tune_history",
+  "rfsuite.lib.tune_history_reader",
+}) do
+  if package.loaded[key] == nil then UNLOAD_PACKAGE_KEYS[#UNLOAD_PACKAGE_KEYS + 1] = key end
+end
+local function unloadPageModules()
+  for i = 1, #UNLOAD_PACKAGE_KEYS do
+    package.loaded[UNLOAD_PACKAGE_KEYS[i]] = nil
+  end
+end
 local bus = requireModule("lib/bus.lua")
 local closeKey = requireModule("app/close_key.lua")
 local header = requireModule("app/header.lua")
@@ -1223,6 +1249,7 @@ local function open(opts)
     if opts.setWakeupHandler then opts.setWakeupHandler(nil) end
     if opts.setPaintHandler then opts.setPaintHandler(nil) end
     if opts.setCleanupHandler then opts.setCleanupHandler(nil) end
+    unloadPageModules()
     if opts.onBack then opts.onBack() end
   end
 
@@ -1337,6 +1364,7 @@ local function open(opts)
       flights = nil
       changeLog = nil
       view.layout = nil
+      unloadPageModules()
     end)
   end
   if opts.setWakeupHandler then

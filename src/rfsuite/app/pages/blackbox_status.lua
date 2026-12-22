@@ -6,8 +6,21 @@ local closeKey = requireModule("app/close_key.lua")
 local header = requireModule("app/header.lua")
 local progressDialog = requireModule("app/progress_dialog.lua")
 local dataflashSummary = requireModule("lib/msp_dataflash_summary.lua")
+-- The sdcard summary is page-owned; free it on close unless another cached page
+-- already loaded it first.
+local sdcardSummaryPreloaded = package.loaded["rfsuite.lib.msp_sdcard_summary"] ~= nil
 local sdcardSummary = requireModule("lib/msp_sdcard_summary.lua")
 local dataflashErase = requireModule("lib/msp_dataflash_erase.lua")
+
+local UNLOAD_PACKAGE_KEYS = {}
+if not sdcardSummaryPreloaded then
+  UNLOAD_PACKAGE_KEYS[1] = "rfsuite.lib.msp_sdcard_summary"
+end
+local function unloadPageModules()
+  for i = 1, #UNLOAD_PACKAGE_KEYS do
+    package.loaded[UNLOAD_PACKAGE_KEYS[i]] = nil
+  end
+end
 
 local PAGE_TITLE = "@i18n(app.modules.blackbox.name)@ / @i18n(app.modules.blackbox.menu_status)@"
 local BTN_OK = "@i18n(app.btn_ok)@"
@@ -163,6 +176,7 @@ local function open(opts)
     if opts.setWakeupHandler then opts.setWakeupHandler(nil) end
     if opts.setCleanupHandler then opts.setCleanupHandler(nil) end
     closeDialog()
+    unloadPageModules()
     if opts.onBack then opts.onBack() end
   end
 
@@ -230,6 +244,7 @@ local function open(opts)
     opts.setCleanupHandler(function()
       disposed = true
       closeDialog()
+      unloadPageModules()
     end)
   end
   if opts.setWakeupHandler then
