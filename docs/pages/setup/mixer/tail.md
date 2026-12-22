@@ -12,7 +12,7 @@ How the tail is driven and how far it may move. The page shows only the fields f
 
 *Configuration* → *Setup* → *Mixer* → *Tail*
 
-Greyed out until the flight controller answers. Read-only while the model is armed.
+Greyed out until the flight controller answers. Read-only while the model is armed. Hidden below the *Intermediate* user level.
 
 ## Settings
 

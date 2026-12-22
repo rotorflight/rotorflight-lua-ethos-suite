@@ -40,6 +40,11 @@ local DEFAULTS = {
     -- the pilot's Ethos model name with the FC's craft name is a real,
     -- visible side effect that shouldn't happen until opted into.
     syncname = false,
+    -- How much of the menu the pilot sees (issue #2898): "beginner", "intermediate" or
+    -- "advanced". Beginner for a new install and for a settings file written before the levels
+    -- existed alike. Only a file that is there but could not be read keeps every entry for the
+    -- moment; load() decides that, see UNREAD_USER_LEVEL.
+    user_level = "beginner",
   },
   -- The flight log (#2345): Tools -> Flight log -> Settings. Off by default, as in the EdgeTX
   -- suite: nothing is written to the card until the pilot switches it on. An arm shorter than
@@ -234,6 +239,14 @@ local function coerceEnum(value, default, allowed)
   return default
 end
 
+-- The user levels (issue #2898), lowest first. A menu entry's minLevel in app/menu_data.lua is
+-- an index into this list.
+local USER_LEVELS = {"beginner", "intermediate", "advanced"}
+local USER_LEVEL_RANK = {beginner = 1, intermediate = 2, advanced = 3}
+-- The level while a settings file that is there could not be read: the pilot's own level is
+-- unknown, and hiding nothing is the safe guess until a later read gets it.
+local UNREAD_USER_LEVEL = "advanced"
+
 local SIMULATED_API_VERSION_MODES = {invalid = true}
 for _, version in ipairs(mspApiVersion.SIMULATABLE_VERSIONS) do
   SIMULATED_API_VERSION_MODES[version] = true
@@ -337,6 +350,7 @@ local function normalize(settings)
   settings.general.reload_confirm = coerceBool(settings.general.reload_confirm, DEFAULTS.general.reload_confirm)
   settings.general.battery_profile_startup = coerceBool(settings.general.battery_profile_startup, DEFAULTS.general.battery_profile_startup)
   settings.general.syncname = coerceBool(settings.general.syncname, DEFAULTS.general.syncname)
+  settings.general.user_level = coerceEnum(settings.general.user_level, DEFAULTS.general.user_level, USER_LEVEL_RANK)
 
   settings.flightlog = settings.flightlog or {}
   settings.flightlog.enabled = coerceBool(settings.flightlog.enabled, DEFAULTS.flightlog.enabled)
@@ -442,6 +456,40 @@ local function dropReader()
   reader = nil
 end
 
+local function closeQuietly(file)
+  pcall(function() file:close() end)
+end
+
+-- Whether the radio has no settings file at all (issue #2898), asked only once
+-- the file could not be opened. A failed open is not proof of that: a busy card
+-- fails too, and a pilot with a stored level must not drop to Beginner, nor have
+-- his next save write it. So the file must be missing -- ENOENT; a platform that
+-- returns no code is taken at its word -- and no staged save may have survived
+-- either: atomicWrite.commit removes the live file before its second rename, so a
+-- power loss there leaves only settings.ini.tmp behind.
+-- ENOENT is errno 2 in most C libraries, the test startupGlassesEnabled() below
+-- makes. The Ethos simulator, a WebAssembly build, numbers it 44 and reports the
+-- same message, so the message counts too.
+local function isMissing(code, message)
+  if code == nil or code == 2 then return true end
+  return type(message) == "string" and message:find("No such file or directory", 1, true) ~= nil
+end
+
+local function isFileMissing()
+  local file, message, code = io.open(SETTINGS_PATH, "rb")
+  if file then
+    closeQuietly(file)
+    return false
+  end
+  if not isMissing(code, message) then return false end
+  local temp = io.open(requireModule("lib/atomic_write.lua").tempPath(SETTINGS_PATH), "rb")
+  if temp then
+    closeQuietly(temp)
+    return false
+  end
+  return true
+end
+
 -- The caller owns the result and may change it.
 function settings_store.load()
   if not cached then
@@ -449,6 +497,13 @@ function settings_store.load()
     safeMkdir(SETTINGS_DIR)
     local data, err = ini.load_ini_file(SETTINGS_PATH)
     local settings = settings_store.withDefaults(data or {})
+    -- A file that is there but could not be read, or only part of it, may hold a level the
+    -- read did not reach (issue #2898). No file, or a whole file without a level, is Beginner.
+    local general = data and data.general
+    local levelRead = type(general) == "table" and general.user_level ~= nil
+    if not levelRead and (err or (not data and not isFileMissing())) then
+      settings.general.user_level = UNREAD_USER_LEVEL
+    end
     -- No file, or only part of it: good enough for now, not to be kept.
     if not data or err then return settings end
     cached = settings
@@ -622,6 +677,15 @@ end
 function settings_store.syncNameEnabled(settings)
   local general = type(settings) == "table" and settings.general or nil
   return coerceBool(fieldValue(general, "syncname"), DEFAULTS.general.syncname) == true
+end
+
+-- The user levels, lowest first, and the one a settings table holds as its index in that list
+-- (1 beginner, 2 intermediate, 3 advanced).
+settings_store.USER_LEVELS = USER_LEVELS
+
+function settings_store.userLevelRank(settings)
+  local general = type(settings) == "table" and settings.general or nil
+  return USER_LEVEL_RANK[fieldValue(general, "user_level")] or USER_LEVEL_RANK[DEFAULTS.general.user_level]
 end
 
 function settings_store.developerModeEnabled(settings)

@@ -12,7 +12,7 @@ Rescue profile editor page. Loaded on demand (plain loadfile) only when the user
 
 *Configuration* → *Flight Tuning* → *Rescue*
 
-Greyed out until the flight controller answers. Read-only while the model is armed.
+Greyed out until the flight controller answers. Read-only while the model is armed. Hidden below the *Advanced* user level.
 
 ## Settings
 

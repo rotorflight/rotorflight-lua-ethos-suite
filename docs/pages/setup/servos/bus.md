@@ -12,7 +12,7 @@ Servos -> BUS Output. BUS servos look almost identical to PWM in the UI, but the
 
 *Configuration* → *Setup* → *Servos* → *BUS Output*
 
-Greyed out until the flight controller answers. Read-only while the model is armed. Only available when servo bus output is configured.
+Greyed out until the flight controller answers. Read-only while the model is armed. Only available when servo bus output is configured. Hidden below the *Advanced* user level.
 
 ## Settings
 

@@ -12,7 +12,7 @@ Tools -> Diagnostics -> ELRS Telemetry page. Ported from rotorflight-lua-ethos-s
 
 *System* → *Tools* → *Diagnostics* → *ELRS Telemetry*
 
-Greyed out until the flight controller answers. Read-only while the model is armed.
+Greyed out until the flight controller answers. Read-only while the model is armed. Hidden below the *Intermediate* user level.
 
 ## Settings
 

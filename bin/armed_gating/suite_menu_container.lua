@@ -65,6 +65,8 @@ local function headerStub()
       handle.setReloadEnabled = function() end
       return handle
     end,
+    -- No leaf page asked for the Info page on its way back (issue #2898).
+    takeInfoRequest = function() return false end,
   }
 end
 

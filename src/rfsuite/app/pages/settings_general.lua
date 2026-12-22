@@ -3,8 +3,16 @@
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 local settingsPage = requireModule("app/settings_page.lua")
+local settingsStore = requireModule("lib/settings_store.lua")
 
 local PAGE_TITLE = "@i18n(app.modules.settings.name)@ / @i18n(app.modules.settings.txt_general)@"
+
+-- Values are indexes into settingsStore.USER_LEVELS; app/pages/info.lua offers the same list.
+local USER_LEVEL_CHOICES = {
+  {"@i18n(app.modules.settings.user_level_beginner)@", 1},
+  {"@i18n(app.modules.settings.user_level_intermediate)@", 2},
+  {"@i18n(app.modules.settings.user_level_advanced)@", 3},
+}
 
 local TXBATT_CHOICES = {
   {"@i18n(app.modules.settings.tx_battery_default)@", 0},
@@ -19,6 +27,22 @@ local TEMPERATURE_UNIT_CHOICES = {
 
 local function build(settings, ctx)
   settings.general = settings.general or {}
+
+  -- How much of the menu shows (issue #2898). Saved with the page, like every
+  -- other field; the menu follows on settings.update.
+  form.addChoiceField(form.addLine("@i18n(app.modules.settings.user_level)@"), nil, USER_LEVEL_CHOICES,
+    function()
+      return settingsStore.userLevelRank(ctx.get())
+    end,
+    function(value)
+      local s = ctx.get()
+      value = tonumber(value)
+      local name = value and settingsStore.USER_LEVELS[value]
+      if not s or not name then return end
+      s.general = s.general or {}
+      s.general.user_level = name
+      ctx.changed()
+    end)
 
   local displayPanel = form.addExpansionPanel("@i18n(app.modules.settings.dashboard_display_panel)@")
   displayPanel:open(true)
