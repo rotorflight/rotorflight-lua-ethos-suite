@@ -206,6 +206,17 @@ local function stubModule(path)
 end
 package.loaded["rfsuite.lib.require"] = stubModule
 
+-- The settings.update handler tool.lua subscribes at load, and a settings stub
+-- whose user level the test sets, so 2f below can change the level while the
+-- tool is open (issue #2898). Without a level the stub reports Advanced.
+local settingsUpdate = nil
+stubModule("lib/bus.lua").subscribe = function(topic, fn)
+  if topic == "settings.update" then settingsUpdate = fn end
+end
+stubModule("lib/settings_store.lua").userLevelRank = function(s)
+  return type(s) == "table" and rawget(s, "rank") or 3
+end
+
 local captured = {}
 stubModule("app/menu_container.lua").openRoot = function(_, rootEntries, _, _, _, _, menus, _, armedState)
   captured.rootEntries = rootEntries
@@ -444,6 +455,35 @@ if ROOT_ENTRIES and MENUS then
   inventory(ROOT_ENTRIES)
   check("leaf inventory non-trivial", #classified + #unclassified > 30,
         string.format("locked=%d open=%d", #classified, #unclassified))
+
+  -- 2f. A level chosen while the tool is open resolves the locks again
+  --     (issue #2898): at Beginner, Stats and Power > Preferences are hidden,
+  --     so Controls and Power show only locked tiles and are locked
+  --     themselves, and with them every tile Setup shows. Back at Advanced
+  --     the derived locks lift again.
+  local function rootTile(menuId)
+    for i = 1, #ROOT_ENTRIES do
+      if ROOT_ENTRIES[i].menuId == menuId then return ROOT_ENTRIES[i] end
+    end
+    return nil
+  end
+  local function setupTile(menuId)
+    for _, e in ipairs(MENUS.setup_menu.entries) do
+      if e.menuId == menuId then return e end
+    end
+    return nil
+  end
+  check("tool.lua subscribes to settings.update", type(settingsUpdate) == "function")
+  if type(settingsUpdate) == "function" then
+    settingsUpdate({rank = 1})
+    eq("Beginner: controls_menu tile locked", setupTile("controls_menu").lockedWhileArmed, true)
+    eq("Beginner: power_menu tile locked", setupTile("power_menu").lockedWhileArmed, true)
+    eq("Beginner: setup_menu tile locked", rootTile("setup_menu") and rootTile("setup_menu").lockedWhileArmed, true)
+    settingsUpdate({rank = 3})
+    eq("Advanced again: controls_menu tile open", setupTile("controls_menu").lockedWhileArmed, nil)
+    eq("Advanced again: power_menu tile open", setupTile("power_menu").lockedWhileArmed, nil)
+    eq("Advanced again: setup_menu open", MENUS.setup_menu.lockedWhileArmed, false)
+  end
 end
 
 --------------------------------------------------------------------

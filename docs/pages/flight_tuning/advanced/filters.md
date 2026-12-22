@@ -12,7 +12,7 @@ Filters profile editor page. Loaded on demand (plain loadfile) only when the use
 
 *Configuration* → *Flight Tuning* → *Filters*
 
-Greyed out until the flight controller answers. Read-only while the model is armed.
+Greyed out until the flight controller answers. Read-only while the model is armed. Hidden below the *Advanced* user level.
 
 ## Settings
 

@@ -306,6 +306,8 @@ local function open(opts)
           if opts.onBack then opts.onBack() end
         end
       end,
+      -- Back from a log list or a log steps up inside the page (app/header.lua).
+      info = mode ~= "view" and mode ~= "logs",
       onReload = function()
         if mode == "view" and selectedFile then
           renderView(selectedFile)

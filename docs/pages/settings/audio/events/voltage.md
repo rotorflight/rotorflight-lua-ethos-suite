@@ -12,7 +12,7 @@ Callouts for the flight pack and the main power, and the repeat settings of the 
 
 *System* → *Settings* → *Audio* → *Events* → *Voltage*
 
-Always available offline without an active flight controller connection. Editable while the model is armed.
+Always available offline without an active flight controller connection. Editable while the model is armed. Hidden below the *Intermediate* user level.
 
 ## Settings
 

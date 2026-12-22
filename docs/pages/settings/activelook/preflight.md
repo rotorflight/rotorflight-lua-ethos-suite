@@ -12,7 +12,7 @@ Configures Preflight parameters for Rotorflight.
 
 *System* → *Settings* → *ActiveLook* → *Preflight*
 
-Always available offline without an active flight controller connection. Read-only while the model is armed.
+Always available offline without an active flight controller connection. Read-only while the model is armed. Hidden below the *Intermediate* user level.
 
 ## Settings
 

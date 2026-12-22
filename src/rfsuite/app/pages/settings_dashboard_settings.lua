@@ -229,6 +229,8 @@ local function open(opts)
         openTheme(theme)
         if headerHandle then headerHandle.focusReload() end
       end,
+      -- Back returns to the theme list, inside the page (app/header.lua).
+      info = false,
     })
 
     if opts.setEventHandler then

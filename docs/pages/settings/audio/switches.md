@@ -12,7 +12,7 @@ Settings -> Audio -> Switches.
 
 *System* → *Settings* → *Audio* → *Switches*
 
-Always available offline without an active flight controller connection. Editable while the model is armed.
+Always available offline without an active flight controller connection. Editable while the model is armed. Hidden below the *Intermediate* user level.
 
 ## Settings
 

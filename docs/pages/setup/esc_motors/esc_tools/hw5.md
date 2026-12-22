@@ -12,7 +12,7 @@ Setup -> ESC & Motors -> Forward Programming -> Hobbywing V5.
 
 *Configuration* → *Setup* → *ESC & Motors* → *ESC Prog.* → *Hobbywing V5*
 
-Greyed out until the flight controller answers. Read-only while the model is armed. Lit only while the flight controller reports this ESC telemetry protocol (Protocol ID: 3).
+Greyed out until the flight controller answers. Read-only while the model is armed. Lit only while the flight controller reports this ESC telemetry protocol (Protocol ID: 3). Hidden below the *Advanced* user level.
 
 ## Settings
 

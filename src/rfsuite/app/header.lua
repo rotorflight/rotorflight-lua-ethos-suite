@@ -124,7 +124,6 @@ local function noop() end
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 local tileGrid = requireModule("app/tile_grid.lua")
-local connectionDetails = requireModule("app/connection_details.lua")
 
 -- The static text's own font (form.addStaticText takes no font option).
 local TITLE_FONT = FONT_STD
@@ -210,12 +209,53 @@ local function newBanner()
   return show, update, paint
 end
 
+-- The info button opens the Info page (issue #2898; it opened a dialog before, #2318).
+-- A menu screen passes opts.onInfo and opens the page itself. A page does not: it
+-- is left the way its own Back leaves it, so a page with unsaved changes asks
+-- first, and the request below tells the menu screen the page returns to that
+-- the pilot wants Info rather than the menu (app/menu_container.lua
+-- takes it). The request lasts only while Back runs: a page that asks first
+-- returns from onBack without leaving, and the request is gone before the
+-- pilot answers, so a later Back opens the menu as usual.
+local infoRequested = false
+
+function header.takeInfoRequest()
+  if not infoRequested then return false end
+  infoRequested = false
+  return true
+end
+
+local function infoPress(opts)
+  if opts.onInfo then return opts.onInfo end
+  -- The request is cleared on every way out of onBack, an error included: left
+  -- set, it would open the Info page on the next menu screen built anywhere,
+  -- the root on the next tool open too.
+  return function()
+    if not opts.onBack then return end
+    infoRequested = true
+    local ok, err = pcall(opts.onBack)
+    infoRequested = false
+    if not ok then error(err, 0) end
+  end
+end
+
 -- See the header comment above: an icon-only form.addButton().
 local function addNavButton(line, rect, icon, press)
   return form.addButton(line, rect, {
     icon = icon,
     press = press,
   })
+end
+
+-- A screen whose Back stays inside the page (a sub-screen such as a log view,
+-- or the setup wizard's step list) passes info = false: its Back does not lead
+-- to a menu screen, so the info button would act as Back. The Info page passes it
+-- too, since the button would only reopen that page. It is shown disabled,
+-- like Save on a page that cannot save, so the row keeps its layout.
+local function addInfoButton(line, rect, opts)
+  local button = addNavButton(line, rect, INFO_ICON, opts.info == false and noop or infoPress(opts))
+  if opts.info == false then button:enable(false) end
+  return button
 end
 
 -- See the header comment above: overrides the ambiguous flex-width slot 1
@@ -245,6 +285,10 @@ end
 --   onReload = function() ... end, -- optional; enables the "Reload" button
 --   onTool = function() ... end,   -- optional; enables the "Tool" button
 --   toolIcon = "app/gfx/nav/x.png", -- optional; Tool button icon (default tool.png)
+--   onInfo = function() ... end,   -- optional; the info button (default: leave by
+--                                  -- onBack and ask for the Info page, see infoPress)
+--   info = false,                  -- optional; info button disabled, for a screen
+--                                  -- whose Back stays inside the page (addInfoButton)
 -- }
 -- Returns {setTitle = fn(text), setSaveEnabled = fn(enabled),
 -- setReloadEnabled = fn(enabled), setToolEnabled = fn(enabled),
@@ -280,7 +324,7 @@ function header.build(title, opts)
     addNavButton(line, slots[3], SAVE_ICON, noop):enable(false)
     addNavButton(line, slots[4], RELOAD_ICON, noop):enable(false)
     addNavButton(line, slots[5], TOOL_ICON, noop):enable(false)
-    addNavButton(line, slots[6], INFO_ICON, function() connectionDetails.open() end)
+    addInfoButton(line, slots[6], opts)
     return {
       setTitle = function(newTitle) titleField:value(fitTitle(newTitle, titleRect.w)) end,
       setSaveEnabled = noop,
@@ -310,8 +354,8 @@ function header.build(title, opts)
   reloadButton:enable(opts.onReload ~= nil)
 
   local toolButton = addNavButton(line, slots[5], resolveToolIcon(opts.toolIcon), opts.onTool or noop)
-  -- The connection details, on every page (#2318): an icon only, opens the link's status.
-  local infoButton = addNavButton(line, slots[6], INFO_ICON, function() connectionDetails.open() end)
+  -- The info button, on every page (#2318): an icon only, opens the Info page (#2898).
+  addInfoButton(line, slots[6], opts)
   toolButton:enable(opts.onTool ~= nil)
 
   return {

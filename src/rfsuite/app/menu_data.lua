@@ -77,20 +77,28 @@ local MENUS = {
   -- (it edits MSP_RC_CONFIG / MSP_SET_RC_CONFIG, cmd 66/67, on the FC) while
   -- Settings, Logs, Diagnostics and Stats stay open, because a pilot checking
   -- link quality or flight stats while armed wants those reachable.
+  --
+  -- `minLevel` is the lowest user level that shows the entry (issue #2898): 2
+  -- Intermediate, 3 Advanced, as indexes into lib/settings_store.lua's
+  -- USER_LEVELS. An entry without it shows on every level, Beginner included.
+  -- A submenu whose entries all need a higher level carries that level itself,
+  -- so no level opens an empty screen. It is a field of its own, not a
+  -- visibleWhen: app/armed_gating.lua treats a visibleWhen entry as unlocked,
+  -- and a level must never lift an armed lock. app/menu_container.lua reads it.
   setup_menu = {
     title = "@i18n(app.modules.hardware_setup.name)@",
     entries = {
       {title = "@i18n(app.modules.configuration.name)@", icon = "app/gfx/configuration.png", script = "app/pages/configuration.lua", group = "@i18n(app.menu_section_board_radio)@", lockedWhileArmed = true},
-      {title = "@i18n(app.modules.ports.name)@", icon = "app/gfx/ports.png", script = "app/pages/ports.lua", group = "@i18n(app.menu_section_board_radio)@", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.ports.name)@", icon = "app/gfx/ports.png", script = "app/pages/ports.lua", group = "@i18n(app.menu_section_board_radio)@", lockedWhileArmed = true, minLevel = 2},
       {title = "@i18n(app.modules.radio_config.name)@", icon = "app/gfx/radio_config.png", script = "app/pages/radio_config.lua", group = "@i18n(app.menu_section_board_radio)@", lockedWhileArmed = true},
-      {title = "@i18n(app.modules.telemetry.name)@", icon = "app/gfx/telemetry.png", script = "app/pages/telemetry.lua", group = "@i18n(app.menu_section_board_radio)@", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.telemetry.name)@", icon = "app/gfx/telemetry.png", script = "app/pages/telemetry.lua", group = "@i18n(app.menu_section_board_radio)@", lockedWhileArmed = true, minLevel = 2},
       {title = "@i18n(app.menu_section_controls)@", icon = "app/gfx/controls.png", menuId = "controls_menu", group = "@i18n(app.menu_section_board_radio)@"},
-      {title = "@i18n(app.modules.accelerometer.name)@", icon = "app/gfx/accelerometer.png", script = "app/pages/accelerometer.lua", group = "@i18n(app.menu_section_sensors)@", lockedWhileArmed = true},
-      {title = "@i18n(app.modules.alignment.name)@", icon = "app/gfx/alignment.png", script = "app/pages/alignment.lua", group = "@i18n(app.menu_section_sensors)@", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.accelerometer.name)@", icon = "app/gfx/accelerometer.png", script = "app/pages/accelerometer.lua", group = "@i18n(app.menu_section_sensors)@", lockedWhileArmed = true, minLevel = 2},
+      {title = "@i18n(app.modules.alignment.name)@", icon = "app/gfx/alignment.png", script = "app/pages/alignment.lua", group = "@i18n(app.menu_section_sensors)@", lockedWhileArmed = true, minLevel = 2},
       {title = "@i18n(app.modules.mixer.name)@", icon = "app/gfx/mixer.png", menuId = "mixer_menu", group = "@i18n(app.menu_section_mixer_servos)@"},
-      {title = "@i18n(app.modules.servos.name)@", icon = "app/gfx/servos.png", menuId = "servos_menu", group = "@i18n(app.menu_section_mixer_servos)@"},
+      {title = "@i18n(app.modules.servos.name)@", icon = "app/gfx/servos.png", menuId = "servos_menu", group = "@i18n(app.menu_section_mixer_servos)@", minLevel = 2},
       {title = "@i18n(app.modules.power.name)@", icon = "app/gfx/power.png", menuId = "power_menu", group = "@i18n(app.menu_section_power_motors)@"},
-      {title = "@i18n(app.modules.esc_motors.name)@", icon = "app/gfx/esc_motors.png", menuId = "esc_motors_menu", group = "@i18n(app.menu_section_power_motors)@"},
+      {title = "@i18n(app.modules.esc_motors.name)@", icon = "app/gfx/esc_motors.png", menuId = "esc_motors_menu", group = "@i18n(app.menu_section_power_motors)@", minLevel = 2},
       {title = "@i18n(app.modules.governor.name)@", icon = "app/gfx/setup_governor.png", menuId = "setup_governor_menu", group = "@i18n(app.menu_section_power_motors)@"},
     },
   },
@@ -99,31 +107,34 @@ local MENUS = {
     entries = {
       {title = "@i18n(app.modules.mixer.swash)@", icon = "app/gfx/mixer_swash.png", script = "app/pages/mixer_swash.lua", lockedWhileArmed = true},
       {title = "@i18n(app.modules.mixer.geometry)@", icon = "app/gfx/mixer_geometry.png", script = "app/pages/mixer_geometry.lua", lockedWhileArmed = true},
-      {title = "@i18n(app.modules.mixer.tail)@", icon = "app/gfx/mixer_tail.png", script = "app/pages/mixer_tail.lua", lockedWhileArmed = true},
-      {title = "@i18n(app.modules.mixer.trims)@", icon = "app/gfx/mixer_trims.png", script = "app/pages/mixer_trims.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.mixer.tail)@", icon = "app/gfx/mixer_tail.png", script = "app/pages/mixer_tail.lua", lockedWhileArmed = true, minLevel = 2},
+      {title = "@i18n(app.modules.mixer.trims)@", icon = "app/gfx/mixer_trims.png", script = "app/pages/mixer_trims.lua", lockedWhileArmed = true, minLevel = 2},
     },
   },
   servos_menu = {
     title = "@i18n(app.modules.servos.name)@",
     entries = {
       {title = "@i18n(app.modules.servos.pwm)@", icon = "app/gfx/servos_pwm.png", script = "app/pages/servos_pwm.lua", lockedWhileArmed = true},
-      {title = "@i18n(app.modules.servos.bus)@", icon = "app/gfx/servos_bus.png", script = "app/pages/servos_bus.lua", requiresServoBus = true, lockedWhileArmed = true},
+      {title = "@i18n(app.modules.servos.bus)@", icon = "app/gfx/servos_bus.png", script = "app/pages/servos_bus.lua", requiresServoBus = true, lockedWhileArmed = true, minLevel = 3},
     },
   },
   controls_menu = {
     title = "@i18n(app.menu_section_controls)@",
     entries = {
       {title = "@i18n(app.modules.modes.name)@", icon = "app/gfx/modes.png", script = "app/pages/modes.lua", lockedWhileArmed = true},
-      {title = "@i18n(app.modules.adjustments.name)@", icon = "app/gfx/adjustments.png", script = "app/pages/adjustments.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.adjustments.name)@", icon = "app/gfx/adjustments.png", script = "app/pages/adjustments.lua", lockedWhileArmed = true, minLevel = 2},
       {title = "@i18n(app.modules.failsafe.name)@", icon = "app/gfx/failsafe.png", script = "app/pages/failsafe.lua", lockedWhileArmed = true},
-      {title = "@i18n(app.modules.beepers.name)@", icon = "app/gfx/beepers.png", menuId = "beepers_menu"},
+      {title = "@i18n(app.modules.beepers.name)@", icon = "app/gfx/beepers.png", menuId = "beepers_menu", minLevel = 3},
       {title = "@i18n(app.modules.blackbox.name)@", icon = "app/gfx/blackbox.png", menuId = "blackbox_menu"},
       -- Deliberately NOT locked: Stats reads the locally stored
       -- model.stats.update record, never writes the FC. Keeping it
       -- reachable is also what keeps controls_menu itself unlocked (see
       -- app/armed_gating.lua's "all children locked" rule), so
-      -- Modes/Adjustments/Failsafe get their own badges instead.
-      {title = "@i18n(app.modules.stats.name)@", icon = "app/gfx/stats.png", script = "app/pages/stats.lua"},
+      -- Modes/Adjustments/Failsafe get their own badges instead. At
+      -- Beginner Stats is hidden, and the rule counts only the tiles the
+      -- level shows: every shown tile is locked, so the Controls tile is
+      -- locked while armed rather than opening onto a screen of locks.
+      {title = "@i18n(app.modules.stats.name)@", icon = "app/gfx/stats.png", script = "app/pages/stats.lua", minLevel = 2},
     },
   },
   beepers_menu = {
@@ -147,24 +158,25 @@ local MENUS = {
       {title = "@i18n(app.modules.power.battery_name)@", icon = "app/gfx/power_battery.png", script = "app/pages/power_battery.lua", lockedWhileArmed = true},
       {title = "@i18n(app.modules.power.alert_name)@", icon = "app/gfx/power.png", script = "app/pages/power_alerts.lua", lockedWhileArmed = true},
       {title = "@i18n(app.modules.power.source_name)@", icon = "app/gfx/power_source.png", script = "app/pages/power_source.lua", lockedWhileArmed = true},
-      {title = "@i18n(app.modules.power.smartfuel_name)@", icon = "app/gfx/power_smartfuel.png", script = "app/pages/power_smartfuel.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.power.smartfuel_name)@", icon = "app/gfx/power_smartfuel.png", script = "app/pages/power_smartfuel.lua", lockedWhileArmed = true, minLevel = 2},
       -- Deliberately not marked: this page stores the model's own ESC current limit and asks the
       -- flight controller for nothing, so it stays open while armed -- the policy above.
-      {title = "@i18n(app.modules.power.preferences_name)@", icon = "app/gfx/power.png", script = "app/pages/power_preferences.lua"},
+      -- Hidden at Beginner, so there the Power tile is locked while armed, see Stats.
+      {title = "@i18n(app.modules.power.preferences_name)@", icon = "app/gfx/power.png", script = "app/pages/power_preferences.lua", minLevel = 2},
     },
   },
   esc_motors_menu = {
     title = "@i18n(app.modules.esc_motors.name)@",
     entries = {
-      {title = "@i18n(app.modules.esc_motors.motor_override)@", icon = "app/gfx/esc_motors_motor_override.png", script = "app/pages/motor_override.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.esc_motors.motor_override)@", icon = "app/gfx/esc_motors_motor_override.png", script = "app/pages/motor_override.lua", lockedWhileArmed = true, minLevel = 3},
       {title = "@i18n(app.modules.esc_motors.throttle)@", icon = "app/gfx/esc_motors_throttle.png", script = "app/pages/esc_motors_throttle.lua", lockedWhileArmed = true},
       {title = "@i18n(app.modules.esc_motors.telemetry)@", icon = "app/gfx/esc_motors_telemetry.png", script = "app/pages/esc_motors_telemetry.lua", lockedWhileArmed = true},
       -- Lit only on SRXL2 ESC telemetry (14): the firmware forces that protocol
       -- whenever a serial port carries the SRXL2 ESC function, which is when
       -- these settings mean anything.
-      {title = "@i18n(app.modules.esc_motors.srxl2)@", icon = "app/gfx/esc_motors_telemetry.png", script = "app/pages/esc_motors_srxl2.lua", escProtocolId = 14, lockedWhileArmed = true},
+      {title = "@i18n(app.modules.esc_motors.srxl2)@", icon = "app/gfx/esc_motors_telemetry.png", script = "app/pages/esc_motors_srxl2.lua", escProtocolId = 14, lockedWhileArmed = true, minLevel = 3},
       {title = "@i18n(app.modules.esc_motors.rpm)@", icon = "app/gfx/esc_motors_rpm.png", script = "app/pages/esc_motors_rpm.lua", lockedWhileArmed = true},
-      {title = "@i18n(app.modules.esc_tools.name)@", icon = "app/gfx/esc_tools.png", menuId = "esc_forward_menu"},
+      {title = "@i18n(app.modules.esc_tools.name)@", icon = "app/gfx/esc_tools.png", menuId = "esc_forward_menu", minLevel = 3},
     },
   },
   esc_forward_menu = {
@@ -193,9 +205,9 @@ local MENUS = {
     title = "@i18n(app.modules.governor.name)@",
     entries = {
       {title = "@i18n(app.modules.governor.menu_general)@", icon = "app/gfx/setup_governor_general.png", script = "app/pages/setup_governor_general.lua", lockedWhileArmed = true},
-      {title = "@i18n(app.modules.governor.menu_time)@", icon = "app/gfx/setup_governor_time.png", script = "app/pages/setup_governor_time.lua", lockedWhileArmed = true},
-      {title = "@i18n(app.modules.governor.menu_filters)@", icon = "app/gfx/setup_governor_filters.png", script = "app/pages/setup_governor_filters.lua", lockedWhileArmed = true},
-      {title = "@i18n(app.modules.governor.menu_curves)@", icon = "app/gfx/setup_governor_curves.png", script = "app/pages/setup_governor_curves.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.governor.menu_time)@", icon = "app/gfx/setup_governor_time.png", script = "app/pages/setup_governor_time.lua", lockedWhileArmed = true, minLevel = 2},
+      {title = "@i18n(app.modules.governor.menu_filters)@", icon = "app/gfx/setup_governor_filters.png", script = "app/pages/setup_governor_filters.lua", lockedWhileArmed = true, minLevel = 2},
+      {title = "@i18n(app.modules.governor.menu_curves)@", icon = "app/gfx/setup_governor_curves.png", script = "app/pages/setup_governor_curves.lua", lockedWhileArmed = true, minLevel = 2},
     },
   },
   -- The guided setups. Model setup (app/pages/setup_wizard.lua) moves servos
@@ -214,14 +226,14 @@ local MENUS = {
       -- is the intent: link/ELRS diagnostics are exactly what a pilot wants
       -- reachable while armed, so this menu stays open and badges only its
       -- two write entries.
-      {title = "@i18n(app.modules.copyprofiles.name)@", icon = "app/gfx/copy_profiles.png", script = "app/pages/copy_profiles.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.copyprofiles.name)@", icon = "app/gfx/copy_profiles.png", script = "app/pages/copy_profiles.lua", lockedWhileArmed = true, minLevel = 2},
       {title = "@i18n(app.modules.profile_select.name)@", icon = "app/gfx/profile_select.png", script = "app/pages/profile_select.lua", lockedWhileArmed = true},
       -- The flight log reads the card only, so it opens without a flight controller. It is the one
       -- offline page locked while armed, as in the EdgeTX suite: it writes nothing to the flight
       -- controller, but reading the whole file costs RAM and CPU the flight needs
       -- (bin/armed_gating/suite_armed_gating.lua, rule 2d, names it as the exception).
       {title = "@i18n(app.modules.flight_log.name)@", icon = "app/gfx/logs.png", script = "app/pages/flight_log.lua", offline = true, lockedWhileArmed = true},
-      {title = "@i18n(app.modules.diagnostics.name)@", icon = "app/gfx/diagnostics.png", menuId = "diagnostics_menu", offline = true},
+      {title = "@i18n(app.modules.diagnostics.name)@", icon = "app/gfx/diagnostics.png", menuId = "diagnostics_menu", offline = true, minLevel = 2},
       {title = "@i18n(app.modules.settings.txt_developer)@", icon = "app/gfx/developer.png", menuId = "developer_menu", visibleWhen = function() return menu_data.developerModeEnabled == true end},
     },
   },
@@ -240,9 +252,9 @@ local MENUS = {
     entries = {
       {title = "@i18n(app.modules.settings.txt_general)@", icon = "app/gfx/settings.png", script = "app/pages/settings_general.lua", offline = true},
       {title = "@i18n(app.modules.settings.dashboard)@", icon = "app/gfx/settings_dashboard.png", menuId = "settings_dashboard_menu", offline = true},
-      {title = "ActiveLook", icon = "app/gfx/settings_activelook.png", menuId = "settings_activelook_menu", offline = true},
-      {title = "@i18n(app.modules.settings.audio)@", icon = "app/gfx/settings_audio.png", menuId = "settings_audio_menu", offline = true},
-      {title = "@i18n(app.modules.settings.txt_developer)@", icon = "app/gfx/developer.png", script = "app/pages/developer_settings.lua", offline = true},
+      {title = "ActiveLook", icon = "app/gfx/settings_activelook.png", menuId = "settings_activelook_menu", offline = true, minLevel = 2},
+      {title = "@i18n(app.modules.settings.audio)@", icon = "app/gfx/settings_audio.png", menuId = "settings_audio_menu", offline = true, minLevel = 2},
+      {title = "@i18n(app.modules.settings.txt_developer)@", icon = "app/gfx/developer.png", script = "app/pages/developer_settings.lua", offline = true, minLevel = 3},
     },
   },
   settings_dashboard_menu = {
@@ -326,7 +338,7 @@ local MENUS = {
   flight_tuning_menu = {
     title = "@i18n(app.menu_section_flight_tuning)@",
     entries = {
-      {title = "@i18n(app.modules.pids.name)@", icon = "app/gfx/pids.png", script = "app/pages/pids.lua", group = "@i18n(app.menu_section_flight_tuning)@", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.pids.name)@", icon = "app/gfx/pids.png", script = "app/pages/pids.lua", group = "@i18n(app.menu_section_flight_tuning)@", lockedWhileArmed = true, minLevel = 2},
       {title = "@i18n(app.modules.rates.name)@", icon = "app/gfx/rates.png", script = "app/pages/rates.lua", group = "@i18n(app.menu_section_flight_tuning)@", lockedWhileArmed = true},
       -- Reads what the FC measured in flight and suggests changes to the pages around it.
       -- Gated anyway: the Clear button sends MSP2_CLEAR_TUNE_ADVISOR
@@ -339,14 +351,14 @@ local MENUS = {
       -- Advanced used to be a submenu of its own; master dissolved it into
       -- groups here (#2473), so these entries carry the group label instead.
       -- All of them are FC writes, so all of them are marked.
-      {title = "@i18n(app.modules.filters.name)@", icon = "app/gfx/filters.png", script = "app/pages/filters.lua", group = "@i18n(app.menu_section_advanced)@", lockedWhileArmed = true},
-      {title = "@i18n(app.modules.pid_controller.name)@", icon = "app/gfx/pid_controller.png", script = "app/pages/pid_controller.lua", group = "@i18n(app.menu_section_advanced)@", lockedWhileArmed = true},
-      {title = "@i18n(app.modules.pid_bandwidth.name)@", icon = "app/gfx/pid_bandwidth.png", script = "app/pages/pid_bandwidth.lua", group = "@i18n(app.menu_section_advanced)@", lockedWhileArmed = true},
-      {title = "@i18n(app.modules.autolevel.name)@", icon = "app/gfx/autolevel.png", script = "app/pages/autolevel.lua", group = "@i18n(app.menu_section_advanced)@", lockedWhileArmed = true},
-      {title = "@i18n(app.modules.main_rotor.name)@", icon = "app/gfx/main_rotor.png", script = "app/pages/main_rotor.lua", group = "@i18n(app.menu_section_advanced)@", lockedWhileArmed = true},
-      {title = "@i18n(app.modules.tail_rotor.name)@", icon = "app/gfx/tail_rotor.png", script = "app/pages/tail_rotor.lua", group = "@i18n(app.menu_section_advanced)@", lockedWhileArmed = true},
-      {title = "@i18n(app.modules.rescue.name)@", icon = "app/gfx/rescue.png", script = "app/pages/rescue.lua", group = "@i18n(app.menu_section_advanced)@", lockedWhileArmed = true},
-      {title = "@i18n(app.modules.rates_advanced.name)@", icon = "app/gfx/rates_advanced.png", menuId = "rates_advanced_menu", group = "@i18n(app.menu_section_advanced)@"},
+      {title = "@i18n(app.modules.filters.name)@", icon = "app/gfx/filters.png", script = "app/pages/filters.lua", group = "@i18n(app.menu_section_advanced)@", lockedWhileArmed = true, minLevel = 3},
+      {title = "@i18n(app.modules.pid_controller.name)@", icon = "app/gfx/pid_controller.png", script = "app/pages/pid_controller.lua", group = "@i18n(app.menu_section_advanced)@", lockedWhileArmed = true, minLevel = 3},
+      {title = "@i18n(app.modules.pid_bandwidth.name)@", icon = "app/gfx/pid_bandwidth.png", script = "app/pages/pid_bandwidth.lua", group = "@i18n(app.menu_section_advanced)@", lockedWhileArmed = true, minLevel = 3},
+      {title = "@i18n(app.modules.autolevel.name)@", icon = "app/gfx/autolevel.png", script = "app/pages/autolevel.lua", group = "@i18n(app.menu_section_advanced)@", lockedWhileArmed = true, minLevel = 3},
+      {title = "@i18n(app.modules.main_rotor.name)@", icon = "app/gfx/main_rotor.png", script = "app/pages/main_rotor.lua", group = "@i18n(app.menu_section_advanced)@", lockedWhileArmed = true, minLevel = 3},
+      {title = "@i18n(app.modules.tail_rotor.name)@", icon = "app/gfx/tail_rotor.png", script = "app/pages/tail_rotor.lua", group = "@i18n(app.menu_section_advanced)@", lockedWhileArmed = true, minLevel = 3},
+      {title = "@i18n(app.modules.rescue.name)@", icon = "app/gfx/rescue.png", script = "app/pages/rescue.lua", group = "@i18n(app.menu_section_advanced)@", lockedWhileArmed = true, minLevel = 3},
+      {title = "@i18n(app.modules.rates_advanced.name)@", icon = "app/gfx/rates_advanced.png", menuId = "rates_advanced_menu", group = "@i18n(app.menu_section_advanced)@", minLevel = 3},
     },
   },
   -- Matches the original's own `profile_governor` manifest entry
@@ -355,7 +367,7 @@ local MENUS = {
     title = "@i18n(app.modules.governor.name)@",
     entries = {
       {title = "@i18n(app.modules.governor.menu_general)@", icon = "app/gfx/governor_general.png", script = "app/pages/governor_general.lua", lockedWhileArmed = true},
-      {title = "@i18n(app.modules.governor.menu_flags)@", icon = "app/gfx/governor_flags.png", script = "app/pages/governor_flags.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.governor.menu_flags)@", icon = "app/gfx/governor_flags.png", script = "app/pages/governor_flags.lua", lockedWhileArmed = true, minLevel = 2},
     },
   },
   -- Matches the original's own `rates_advanced` manifest entry --

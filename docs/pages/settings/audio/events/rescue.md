@@ -12,7 +12,7 @@ The start and the end of a rescue, spoken once each.
 
 *System* → *Settings* → *Audio* → *Events* → *Rescue*
 
-The switches can be changed at any time. The announcements need an active flight controller connection, since the rescue state comes from telemetry.
+The switches can be changed at any time. The announcements need an active flight controller connection, since the rescue state comes from telemetry. Hidden below the *Intermediate* user level.
 
 ## Settings
 

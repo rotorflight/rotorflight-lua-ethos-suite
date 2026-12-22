@@ -12,7 +12,7 @@ Callouts for the flight controller going quiet while the radio link is up, and a
 
 *System* → *Settings* → *Audio* → *Events* → *Link*
 
-Always available offline without an active flight controller connection. Editable while the model is armed.
+Always available offline without an active flight controller connection. Editable while the model is armed. Hidden below the *Intermediate* user level.
 
 ## Settings
 
