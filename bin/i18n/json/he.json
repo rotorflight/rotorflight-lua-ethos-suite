@@ -1923,6 +1923,176 @@
           "reverse_text": true
         }
       },
+      "flight_log": {
+        "name": {
+          "english": "Flight log",
+          "translation": "יומן טיסה",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "tab_flights": {
+          "english": "Flights",
+          "translation": "טיסות",
+          "needs_translation": false,
+          "max_length": 12
+        },
+        "tab_models": {
+          "english": "Models",
+          "translation": "דגמים",
+          "needs_translation": false,
+          "max_length": 12
+        },
+        "tab_settings": {
+          "english": "Settings",
+          "translation": "הגדרות",
+          "needs_translation": false,
+          "max_length": 14
+        },
+        "loading": {
+          "english": "Reading flight log...",
+          "translation": "קורא את יומן הטיסה...",
+          "needs_translation": false,
+          "max_length": 40
+        },
+        "no_flights": {
+          "english": "NO FLIGHTS LOGGED",
+          "translation": "לא נרשמו טיסות",
+          "needs_translation": false,
+          "max_length": 30
+        },
+        "read_failed": {
+          "english": "FLIGHT LOG COULD NOT BE READ",
+          "translation": "לא ניתן לקרוא את יומן הטיסה",
+          "needs_translation": false,
+          "max_length": 40
+        },
+        "summary": {
+          "english": "%d flights, %s",
+          "translation": "%d טיסות, %s",
+          "needs_translation": false,
+          "max_length": 30
+        },
+        "col_date": {
+          "english": "Date",
+          "translation": "תאריך",
+          "needs_translation": false,
+          "max_length": 12
+        },
+        "col_model": {
+          "english": "Model",
+          "translation": "דגם",
+          "needs_translation": false,
+          "max_length": 12
+        },
+        "col_duration": {
+          "english": "Time",
+          "translation": "זמן",
+          "needs_translation": false,
+          "max_length": 8
+        },
+        "col_mah": {
+          "english": "mAh",
+          "translation": "mAh",
+          "needs_translation": false,
+          "max_length": 6
+        },
+        "col_flights": {
+          "english": "Flights",
+          "translation": "טיסות",
+          "needs_translation": false,
+          "max_length": 8
+        },
+        "prev": {
+          "english": "Prev",
+          "translation": "הקודם",
+          "needs_translation": false,
+          "max_length": 8
+        },
+        "next": {
+          "english": "Next",
+          "translation": "הבא",
+          "needs_translation": false,
+          "max_length": 8
+        },
+        "range": {
+          "english": "%d-%d of %d",
+          "translation": "%d-%d מתוך %d",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "no_stats": {
+          "english": "Recorded without statistics",
+          "translation": "נרשם ללא נתונים סטטיסטיים",
+          "needs_translation": false,
+          "max_length": 32
+        },
+        "writing_off": {
+          "english": "Writing is off: see Settings",
+          "translation": "הכתיבה כבויה: ראה הגדרות",
+          "needs_translation": false,
+          "max_length": 40
+        },
+        "d_duration": {
+          "english": "Flight time",
+          "translation": "זמן טיסה",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "d_mah": {
+          "english": "Consumption",
+          "translation": "צריכה",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "d_vcel": {
+          "english": "Cell voltage",
+          "translation": "מתח תא",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "d_hs": {
+          "english": "Headspeed P%d",
+          "translation": "מהירות P%d",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "d_curr": {
+          "english": "Current",
+          "translation": "זרם",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "d_tesc": {
+          "english": "ESC temperature",
+          "translation": "טמפרטורת ESC",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "d_vbec": {
+          "english": "BEC voltage",
+          "translation": "מתח BEC",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "enabled": {
+          "english": "Write a flight log",
+          "translation": "כתיבת יומן טיסה",
+          "needs_translation": false,
+          "max_length": 24
+        },
+        "min_seconds": {
+          "english": "Minimum flight length",
+          "translation": "אורך טיסה מינימלי",
+          "needs_translation": false,
+          "max_length": 24
+        },
+        "armed_stop": {
+          "english": "Locked while the model is armed. Reload after disarming.",
+          "translation": "נעול כשהדגם חמוש. לטעינה מחדש אחרי הניתוק.",
+          "needs_translation": false,
+          "max_length": 60
+        }
+      },
       "settings": {
         "alert_max_repeats": {
           "english": "Max repeats (0 = all)",
