@@ -148,7 +148,7 @@ do
     orderPin(background, "if system.getVersion().simulation == true then",
              "simSensors = simSensors or requireModule(\"tasks/sim_sensors.lua\")"))
   check("the published status carries the revival count",
-    background:find("revivals = watchdog.revivals,", 1, true) ~= nil)
+    background:find("taskStatus.revivals = watchdog.revivals", 1, true) ~= nil)
 
   local reviveFrom = background:find("local function revivePipeline(now)", 1, true)
   local reviveTo = background:find("\nend", reviveFrom, 1, true)

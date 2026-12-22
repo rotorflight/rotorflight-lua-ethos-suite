@@ -45,11 +45,9 @@ local function snapshot()
   }
 end
 
-local function sameSnapshot(a, b)
-  return a.timerLive == b.timerLive
-    and a.timerSession == b.timerSession
-    and a.timerFlightCounted == b.timerFlightCounted
-end
+-- What update() returns, filled in place: it runs every 50 ms, and its callers
+-- read the three fields at once and keep none of the table.
+local updated = {timerLive = 0, timerSession = 0, timerFlightCounted = false}
 
 local function elapsedSince(start, now)
   local segment = now - start
@@ -125,7 +123,9 @@ local function addEvent(existing, extra)
 end
 
 function flight_timer.update(connected, armed, now)
-  local before = snapshot()
+  local liveBefore = roundedSeconds(state.live)
+  local sessionBefore = roundedSeconds(state.session)
+  local countedBefore = state.flightCounted == true
   now = tonumber(now) or os.clock()
   local event = nil
 
@@ -194,8 +194,14 @@ function flight_timer.update(connected, armed, now)
     state.live = state.session
   end
 
-  local after = snapshot()
-  return not sameSnapshot(before, after), after, event
+  local live = roundedSeconds(state.live)
+  local sessionTotal = roundedSeconds(state.session)
+  local counted = state.flightCounted == true
+  updated.timerLive = live
+  updated.timerSession = sessionTotal
+  updated.timerFlightCounted = counted
+  local changed = live ~= liveBefore or sessionTotal ~= sessionBefore or counted ~= countedBefore
+  return changed, updated, event
 end
 
 -- True while a flight that was in progress at link loss can still be resumed.

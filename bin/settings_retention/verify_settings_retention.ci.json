@@ -1,0 +1,7 @@
+{
+  "id": "settings-retention",
+  "name": "No background module keeps the settings or a whole session snapshot",
+  "step": "Check what the background task keeps",
+  "script": "bin/settings_retention/verify_settings_retention.lua",
+  "rationale": "tasks/logging.lua, tasks/audio_events.lua, tasks/audio_switches.lua and\nlib/debug_log.lua each kept the last settings table they were handed, at boot\nor from settings.update, although each reads only a few values from it, so\nthose copies of every section stayed in the heap for the session. Several\nsites also called settings_store.load(), which copies every section, to read\none flag. tasks/logging.lua copied every key of every session.update (~60) to\nread five.\n\nEach module now keeps only what it reads, and settings_store.read(getter)\nanswers one question from the shared settings without a copy. This runs the\nreal task: a published settings table must be collected once its publisher\nlets it go, while the debug and MSP log flags still follow it; read() must hand\na getter the same shared table every time and return only its answer; and\nlogging must keep at most its five session fields, cleared by a nil snapshot."
+}

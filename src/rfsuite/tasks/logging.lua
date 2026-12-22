@@ -19,9 +19,15 @@ local LOG_COLUMNS = {
   {name = "throttle_percent", label = "throttle_percent"},
 }
 
+-- The fields of the last session.update this task reads, and nothing else:
+-- a copy of the whole snapshot took a slot for every one of its ~60 keys.
+local SESSION_KEYS = {"connected", "isArmed", "mcuId", "craftName", "flightResumable"}
 local session = {}
+local NO_SESSION = {}
 local telemetrySensors = nil
-local settings = nil
+-- The two settings it uses, not the settings: nil until read.
+local loggingOn = nil
+local sampleSeconds = nil
 local log = {
   active = false,
   fileName = nil,
@@ -260,18 +266,21 @@ local function inFlight()
 end
 
 local function loggingEnabled()
-  if not settings then settings = settingsStore.load() end
-  return settingsStore.loggingEnabled(settings)
+  if loggingOn == nil then loggingOn = settingsStore.read(settingsStore.loggingEnabled) end
+  return loggingOn
 end
 
 local function sampleInterval()
-  if not settings then settings = settingsStore.load() end
-  return settingsStore.loggingSampleInterval(settings)
+  if sampleSeconds == nil then sampleSeconds = settingsStore.read(settingsStore.loggingSampleInterval) end
+  return sampleSeconds
 end
 
 local function onSessionUpdate(snapshot)
-  for k in pairs(session) do session[k] = nil end
-  for k, v in pairs(snapshot or {}) do session[k] = v end
+  snapshot = snapshot or NO_SESSION
+  for i = 1, #SESSION_KEYS do
+    local key = SESSION_KEYS[i]
+    session[key] = snapshot[key]
+  end
   if inFlight() then
     -- Nothing to do: a log that is paused reopens the same file on the next
     -- flush, and one that is not active yet is started by wakeup().
@@ -284,7 +293,9 @@ local function onSessionUpdate(snapshot)
 end
 
 local function onSettingsUpdate(snapshot)
-  settings = snapshot or {}
+  snapshot = snapshot or {}
+  loggingOn = settingsStore.loggingEnabled(snapshot)
+  sampleSeconds = settingsStore.loggingSampleInterval(snapshot)
 end
 
 bus.subscribe("session.update", onSessionUpdate)

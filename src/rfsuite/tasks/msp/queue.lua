@@ -359,7 +359,10 @@ function Queue:processQueue()
     -- 6 x 0.8s of wall clock with not one byte having left the radio. Count
     -- real hand-offs only, and say so out loud when there was none.
     if common.mspSendRequest(msg.command, payload, msg.isWrite) then
-      debugLog.msp("TX", msg.command, payload, "try=" .. tostring(self.retryCount + 1))
+      -- The note is built only when it is printed: this runs on every send and resend.
+      if debugLog.mspEnabled() then
+        debugLog.msp("TX", msg.command, payload, "try=" .. tostring(self.retryCount + 1))
+      end
       -- Arming the local TX buffer is not a send: the transport may refuse the
       -- frame, or a teardown may drop it before it goes out. msg.sent is set
       -- after the handoff below, and is the only evidence page_runtime uses

@@ -1,5 +1,5 @@
 -- Settings-backed developer debug print gate. Self-cached so callers share one
--- bus subscription and one small settings snapshot.
+-- bus subscription and the two flags.
 
 if package.loaded["rfsuite.lib.debug_log"] then
   return package.loaded["rfsuite.lib.debug_log"]
@@ -9,21 +9,20 @@ local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("
 local bus = requireModule("lib/bus.lua")
 local settingsStore = requireModule("lib/settings_store.lua")
 
-local settings = nil
-
-local function currentSettings()
-  if not settings then settings = settingsStore.load() end
-  return settings
-end
+-- The two flags, read once and then kept up to date from settings.update.
+local debugOn = nil
+local mspOn = nil
 
 local debug_log = {}
 
 function debug_log.enabled()
-  return settingsStore.debugLogsEnabled(currentSettings())
+  if debugOn == nil then debugOn = settingsStore.read(settingsStore.debugLogsEnabled) end
+  return debugOn
 end
 
 function debug_log.mspEnabled()
-  return settingsStore.mspLogsEnabled(currentSettings())
+  if mspOn == nil then mspOn = settingsStore.read(settingsStore.mspLogsEnabled) end
+  return mspOn
 end
 
 function debug_log.print(message)
@@ -54,7 +53,9 @@ function debug_log.msp(direction, command, payload, note)
 end
 
 bus.subscribe("settings.update", function(snapshot)
-  settings = snapshot or {}
+  snapshot = snapshot or {}
+  debugOn = settingsStore.debugLogsEnabled(snapshot)
+  mspOn = settingsStore.mspLogsEnabled(snapshot)
 end)
 
 package.loaded["rfsuite.lib.debug_log"] = debug_log

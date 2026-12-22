@@ -251,7 +251,7 @@ local function newRig(source)
         mspEnabled = function() return false end }
     elseif name == "lib/settings_store.lua" then
       return {
-        load = function() return {} end,
+        load = function() return {} end, read = function(getter) return getter({}) end,
         simulatedApiVersionMode = function() return false end,
         syncNameEnabled = function() return false end,
         flightLogPolicy = function() return true, 0 end,
@@ -421,7 +421,7 @@ local function newAudioRig(source, alertsSource)
         subscribe = function(topic, fn) if topic == "session.update" then onSession = fn end end }
     elseif name == "lib/settings_store.lua" then
       return {
-        load = function() return {} end,
+        load = function() return {} end, read = function(getter) return getter({}) end,
         audioEvents = function() return { status_blackbox = true, status_gyro = true, status_gps = true } end,
         audioTimer = function() return {} end,
       }
