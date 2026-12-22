@@ -108,7 +108,7 @@ local function loadSession(opts)
       return { new = function() return { reset = function() end } end }
     elseif name == "lib/settings_store.lua" then
       return {
-        load = function() return {} end,
+        load = function() return {} end, read = function(getter) return getter({}) end,
         simulatedApiVersionMode = function() return false end,
         syncNameEnabled = function() return false end,
         flightLogPolicy = function() return true, 0 end,

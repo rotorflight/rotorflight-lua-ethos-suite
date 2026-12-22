@@ -12,7 +12,7 @@ PID Controller profile editor page. Loaded on demand (plain loadfile) only when 
 
 *Configuration* → *Flight Tuning* → *PID Controller*
 
-Greyed out until the flight controller answers. Read-only while the model is armed.
+Greyed out until the flight controller answers. Read-only while the model is armed. Hidden below the *Advanced* user level.
 
 ## Settings
 

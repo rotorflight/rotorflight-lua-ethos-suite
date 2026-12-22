@@ -12,7 +12,7 @@ What the suite announces once after the radio connects to the flight controller.
 
 *System* → *Settings* → *Audio* → *Events* → *On Connect*
 
-Always available offline without an active flight controller connection. Editable while the model is armed.
+Always available offline without an active flight controller connection. Editable while the model is armed. Hidden below the *Intermediate* user level.
 
 ![On Connect page with the defaults](images/on-connect.png)
 

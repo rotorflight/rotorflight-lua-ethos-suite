@@ -12,7 +12,7 @@ Setup -> ESC & Motors -> Forward Programming -> YGE.
 
 *Configuration* → *Setup* → *ESC & Motors* → *ESC Prog.* → *YGE*
 
-Greyed out until the flight controller answers. Read-only while the model is armed. Lit only while the flight controller reports this ESC telemetry protocol (Protocol ID: 9).
+Greyed out until the flight controller answers. Read-only while the model is armed. Lit only while the flight controller reports this ESC telemetry protocol (Protocol ID: 9). Hidden below the *Advanced* user level.
 
 ## Settings
 

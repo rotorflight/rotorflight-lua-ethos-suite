@@ -12,7 +12,7 @@ Developer settings and logging toggles.
 
 *System* → *Settings* → *Developer*
 
-Always available offline without an active flight controller connection. Read-only while the model is armed. Hidden until *System* → *Settings* → *Developer* mode is active.
+Always available offline without an active flight controller connection. Read-only while the model is armed. Hidden until *System* → *Settings* → *Developer* mode is active. Hidden below the *Advanced* user level.
 
 ## Settings
 

@@ -1,0 +1,7 @@
+{
+  "id": "live-sensor-candidates",
+  "name": "Live sensor candidates are built for the active protocol only",
+  "step": "Check the live sensor candidates",
+  "script": "bin/live_sensor_candidates/verify_live_sensor_candidates.lua",
+  "rationale": "lib/live_sensors.lua kept the S.Port and CRSF sensor candidate lists as one\ntable literal, built when the module loaded and kept for the session, though\na model uses one protocol. Each protocol's list is now its own file, loaded\non its first lookup, which keeps about 4 KB out of the heap. This pins that a lookup still\ntries the same candidates in the same order, that a lookup on one protocol\nleaves the other's list unbuilt, that an unknown protocol answers nil, and\nthat the list left unbuilt saves at least 2 KB."
+}

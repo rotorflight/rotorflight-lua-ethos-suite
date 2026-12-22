@@ -22,7 +22,9 @@ local settingsPage = {}
 
 -- opts: the handlers Ethos gave the tool (onBack, setEventHandler, setWakeupHandler,
 --       setCleanupHandler).
--- page: { title = string, build = function(settings, ctx) }
+-- page: { title = string, build = function(settings, ctx),
+--         info = false,         -- optional; the header's info button disabled (app/header.lua)
+--         onClose = function() } -- optional; runs once on every way out of the page
 function settingsPage.open(opts, page)
   opts = opts or {}
   local disposed = false
@@ -38,9 +40,14 @@ function settingsPage.open(opts, page)
     if headerHandle then headerHandle.setSaveEnabled(isDirty()) end
   end
 
+  local function close()
+    if page.onClose then page.onClose() end
+  end
+
   local function leave()
     if disposed then return end
     disposed = true
+    close()
     if opts.setWakeupHandler then opts.setWakeupHandler(nil) end
     if opts.setCleanupHandler then opts.setCleanupHandler(nil) end
     settings = nil
@@ -104,6 +111,7 @@ function settingsPage.open(opts, page)
   headerHandle = header.build(page.title, {
     onBack = goBack,
     onSave = function() confirmSave(headerHandle and headerHandle.focusSave) end,
+    info = page.info,
   })
 
   -- Physical Back goes through goBack(), so unsaved edits get the Save/Discard/Stay question.
@@ -120,6 +128,7 @@ function settingsPage.open(opts, page)
   local ctx = {
     get = function() return settings end,
     changed = updateSaveEnabled,
+    isDisposed = function() return disposed end,
   }
   page.build(settings, ctx)
   updateSaveEnabled()
@@ -128,7 +137,9 @@ function settingsPage.open(opts, page)
   if opts.setWakeupHandler then opts.setWakeupHandler(nil) end
   if opts.setCleanupHandler then
     opts.setCleanupHandler(function()
+      if disposed then return end
       disposed = true
+      close()
       settings = nil
       original = nil
     end)

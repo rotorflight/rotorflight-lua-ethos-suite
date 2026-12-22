@@ -309,6 +309,9 @@ def parse_lua_menus():
                     esc_proto_m = re.search(r"escProtocolId\s*=\s*(\d+)", e_body)
                     esc_proto = esc_proto_m.group(1) if esc_proto_m else None
                 developer = "developerModeEnabled" in e_body or "developer" in e_body.lower()
+                # minLevel = 2 or 3: the user level the entry needs (issue #2898).
+                level_m = re.search(r"minLevel\s*=\s*(\d+)", e_body)
+                min_level = int(level_m.group(1)) if level_m else None
 
                 entries.append({
                     "title": e_title,
@@ -318,7 +321,8 @@ def parse_lua_menus():
                     "lockedWhileArmed": locked_while_armed,
                     "requiresServoBus": requires_bus,
                     "escProtocolId": esc_proto,
-                    "developer": developer
+                    "developer": developer,
+                    "minLevel": min_level,
                 })
         menus[m_id] = {"title": title, "entries": entries}
 
@@ -341,6 +345,9 @@ def parse_lua_menus():
                 curr_conds["escProtocolId"] = entry["escProtocolId"]
             if entry["developer"]:
                 curr_conds["developer"] = True
+            if entry["minLevel"]:
+                # A page inside a submenu needs the higher of the two levels.
+                curr_conds["minLevel"] = max(curr_conds.get("minLevel") or 0, entry["minLevel"])
 
             tile_title = entry["title"]
             curr_crumb = breadcrumbs + [tile_title]
@@ -499,6 +506,10 @@ def parse_page_lua(script_path):
     }
 
 
+# minLevel in menu_data.lua indexes settings_store.USER_LEVELS; 1 (Beginner) is never written.
+USER_LEVEL_NAMES = {2: "Intermediate", 3: "Advanced"}
+
+
 def format_conditions(conds):
     """Format access preconditions into standardized sentences."""
     sentences = []
@@ -521,6 +532,10 @@ def format_conditions(conds):
 
     if conds.get("developer"):
         sentences.append("Hidden until *System* → *Settings* → *Developer* mode is active.")
+
+    level_name = USER_LEVEL_NAMES.get(conds.get("minLevel"))
+    if level_name:
+        sentences.append(f"Hidden below the *{level_name}* user level.")
 
     return " ".join(sentences)
 

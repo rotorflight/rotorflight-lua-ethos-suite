@@ -1,0 +1,7 @@
+{
+  "id": "msp-buffers",
+  "name": "MSP request and reply buffers are reused safely",
+  "step": "Check the MSP buffers",
+  "script": "bin/msp_buffers/verify_msp_buffers.lua",
+  "rationale": "tasks/msp/common.lua built a new request buffer per request, a new payload\ntable per frame and a new reply buffer on every reset, which each request\ndoes: about 1.4 KB of garbage for a 12-byte request in four S.Port frames.\nThey are now reused. Two rules make that safe and are pinned here: the\nrequest is as long as mspTxLen says, so a short request after a long one\nsends only its own bytes and every frame is exactly the transport's frame\nsize, also after a switch to a smaller transport; and a reply handed to its\ncaller stays the caller's, so the next reply is assembled in a table of its\nown and a callback that keeps a reply keeps it intact. A request and its\nframes must then allocate no table, with the removed shape measured the same\nway and required to fail the bound."
+}

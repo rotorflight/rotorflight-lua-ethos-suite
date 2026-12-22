@@ -16,7 +16,7 @@ their ESC by brand find it here; the AM32 tile programs the same ESC.
 
 *Configuration* → *Setup* → *ESC & Motors* → *ESC Prog.* → *Goosky*
 
-Greyed out until the flight controller answers. Read-only while the model is armed. Lit only while the flight controller reports this ESC telemetry protocol (Protocol ID: 16 or 1).
+Greyed out until the flight controller answers. Read-only while the model is armed. Lit only while the flight controller reports this ESC telemetry protocol (Protocol ID: 16 or 1). Hidden below the *Advanced* user level.
 
 Protocol 16 (*Goosky*) is offered on the [Telemetry](../telemetry.md) page from API 12.10
 (rotorflight-firmware#568) as an alias of protocol 1 (*BLHELI32*). On older firmware select

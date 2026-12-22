@@ -12,7 +12,7 @@ Setup -> ESC & Motors -> Forward Programming -> Scorpion.
 
 *Configuration* → *Setup* → *ESC & Motors* → *ESC Prog.* → *Scorpion*
 
-Greyed out until the flight controller answers. Read-only while the model is armed. Lit only while the flight controller reports this ESC telemetry protocol (Protocol ID: 4).
+Greyed out until the flight controller answers. Read-only while the model is armed. Lit only while the flight controller reports this ESC telemetry protocol (Protocol ID: 4). Hidden below the *Advanced* user level.
 
 ## Settings
 

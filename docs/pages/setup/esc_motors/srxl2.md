@@ -16,7 +16,7 @@ MSP2_SET_SRXL2_ESC_CONFIG, rotorflight-firmware PR #537), PR #2680.
 
 *Configuration* → *Setup* → *ESC & Motors* → *SRXL2 ESC*
 
-Greyed out until the flight controller answers. Read-only while the model is armed. Lit only while the flight
+Greyed out until the flight controller answers. Read-only while the model is armed. Lit only while the flight Hidden below the *Advanced* user level.
 controller reports this ESC telemetry protocol (Protocol ID: 14). The firmware sets that protocol itself whenever a
 serial port is assigned the SRXL2 ESC function, so the tile lights after that port is configured and the flight
 controller has rebooted.

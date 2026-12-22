@@ -1,0 +1,342 @@
+-- Gate: a suite's background task lets go of what it loaded when another
+-- suite's task takes over, and never while it is still running.
+--
+-- Run it from the repository root:
+--     lua5.4 bin/suite_tasks/verify_suite_task_unload.lua
+--
+-- Every Lua script on the radio shares one heap. Ethos stops calling a task
+-- when the pilot switches to a model that has it turned off, but what the task
+-- loaded stays, so one switch between a Rotorflight and a Wingflight model held
+-- both suites' tasks. Each suite's task has an entry in
+-- package.loaded["ethos.suite.tasks"] under its own name, stamps `tick` on every
+-- wakeup, and calls `unload` on any other entry whose tick is stale.
+--
+-- This runs the real main.lua and background task (bin/perf's harness counts
+-- the instructions) next to a stand-in for another suite, and pins:
+--   * the entry: name, tick stamped every wakeup, loaded once the task loads;
+--   * another suite's task is unloaded once its tick is STALE_SECONDS old, and
+--     never while it keeps ticking;
+--   * unload is refused, changing nothing, while the tool is open;
+--   * unload takes package.loaded and the bus subscriptions back to where they
+--     were before the task first ran, gives back most of the heap the first
+--     load took and nearly all a reload took, and says the task is not running
+--     in the retained "task.status";
+--   * a subscription made outside the task's callbacks survives it;
+--   * a module the tool also asked for stays, with its subscription, and so
+--     does what it loaded; reloading the task does not subscribe it twice;
+--   * a wakeup after the unload starts the task again, and unload/reload
+--     cycles do not grow the heap or the subscriptions;
+--   * lib/require.lua and lib/bus.lua record only for the coroutine that turned
+--     the capture on;
+--   * no callback raises, and every one stays under MAX_SHARE of the limit.
+
+local NS = "rfsuite"
+local TASKS_KEY = "ethos.suite.tasks"
+local STALE_SECONDS = 10
+local MAX_SHARE = 0.6
+-- Of what loading the task first took, what an unload must give back. Left
+-- over: the retained bus payloads (the last session.update and
+-- tune_history.state), the settings copy lib/settings_store.lua keeps for the
+-- tool and the dashboard, and the room the first load made in Lua's own string
+-- table and hash parts, which the collector keeps. That room depends on the Lua
+-- build: 91% was given back on one, 88% on CI's lua5.4 5.4.6.
+local MIN_FREED_SHARE = 0.8
+-- Of what a reload took, the room already made: measured 99.7% to 100%.
+local MIN_RELOAD_FREED_SHARE = 0.98
+
+local function scriptDir()
+  local src = debug.getinfo(1, "S").source
+  local path = src:sub(1, 1) == "@" and src:sub(2) or src
+  return (path:match("^(.*)[/\\][^/\\]*$")) or "."
+end
+local H = dofile(scriptDir() .. "/../perf/instruction_harness.lua")
+
+local checks, failures = 0, 0
+local function check(label, ok, detail)
+  checks = checks + 1
+  if ok then
+    H.print(string.format("  ok    %s", label))
+  else
+    failures = failures + 1
+    H.print(string.format("  FAIL  %s", label))
+    if detail then H.print("        " .. tostring(detail)) end
+  end
+end
+
+-- The harness keeps a line per module load (H.moduleLoads): not the suite's.
+local harnessLoads
+local function heapKB()
+  if harnessLoads then
+    for i = #H.moduleLoads, harnessLoads + 1, -1 do H.moduleLoads[i] = nil end
+  end
+  collectgarbage("collect")
+  collectgarbage("collect")
+  return collectgarbage("count")
+end
+
+local function suiteKeys()
+  local keys, n = {}, 0
+  for key in pairs(package.loaded) do
+    if type(key) == "string" and key:sub(1, #NS + 1) == NS .. "." then
+      keys[key] = true
+      n = n + 1
+    end
+  end
+  return keys, n
+end
+
+local function keyDiff(a, b)
+  local extra = {}
+  for key in pairs(b) do if not a[key] then extra[#extra + 1] = key end end
+  table.sort(extra)
+  return extra
+end
+
+assert(loadfile("main.lua"))().init()
+local task = assert(H.registered.tasks[1], "background task did not register")
+local bus = assert(package.loaded[NS .. ".bus"], "bus not loaded")
+
+-- Every handler on the bus, read from lib/bus.lua's own table of them.
+local realSubscribe = bus.subscribe
+local subscribers
+for i = 1, 64 do
+  local name, value = debug.getupvalue(realSubscribe, i)
+  if name == nil then break end
+  if name == "subscribers" then subscribers = value end
+end
+assert(type(subscribers) == "table", "lib/bus.lua's subscribers table not found")
+local function handlerCount()
+  local n = 0
+  for _, list in pairs(subscribers) do n = n + #list end
+  return n
+end
+
+local lastStatus
+realSubscribe("task.status", function(status) lastStatus = status end)
+
+local peak = 0
+local raised = nil
+-- H.measure() swallows an error, so it is caught here first.
+local function run(fn, ...)
+  local args = table.pack(...)
+  local cost = H.measure(function()
+    local ok, err = pcall(fn, table.unpack(args, 1, args.n))
+    if not ok then raised = raised or tostring(err) end
+  end)
+  if cost > peak then peak = cost end
+  return cost
+end
+local function ticks(n, seconds)
+  for _ = 1, n do
+    H.advance(seconds or 0.05)
+    run(task.wakeup)
+  end
+end
+
+local budget = math.floor(H.LIMIT * MAX_SHARE)
+H.start()
+H.linkUp = true
+
+-- Before the task ever runs: what an unload has to come back to.
+local keysBefore = suiteKeys()
+local sharedBefore = {
+  require = package.loaded[NS .. ".lib.require"],
+  settings = package.loaded[NS .. ".lib.settings_store"],
+}
+harnessLoads = #H.moduleLoads
+local heapBefore = heapKB()
+local netBefore = handlerCount()
+
+local tasks = package.loaded[TASKS_KEY]
+check("the task has an entry in the shared table under its own name",
+  type(tasks) == "table" and type(tasks[NS]) == "table" and type(tasks[NS].unload) == "function")
+local entry = tasks and tasks[NS] or {}
+check("an entry that never ran is not loaded", entry.loaded == false and entry.tick == nil)
+
+run(task.init)
+ticks(200)
+check("the task starts and says it is running", lastStatus and lastStatus.running == true)
+check("its entry is loaded and ticked by the last wakeup", entry.loaded == true and entry.tick == H.now,
+  tostring(entry.tick) .. " vs " .. tostring(H.now))
+
+-- Read after keysLoaded is built: the harness's own tables count in both readings.
+local keysLoaded = suiteKeys()
+local heapLoaded = heapKB()
+local netLoaded = handlerCount()
+check("loading the task takes heap (it is worth unloading)", heapLoaded - heapBefore > 50,
+  string.format("%.1f KB", heapLoaded - heapBefore))
+
+-- Another suite's task, standing in for Wingflight or Gripora.
+local otherUnloads = 0
+local other = {tick = H.now, loaded = true, unload = function()
+  otherUnloads = otherUnloads + 1
+  return true
+end}
+tasks.othersuite = other
+
+-- It keeps ticking: never unloaded.
+for _ = 1, 40 do
+  other.tick = H.now
+  ticks(10, 0.1)
+end
+check("a suite whose task keeps ticking is never unloaded", otherUnloads == 0, otherUnloads)
+
+-- It stops: not before STALE_SECONDS, then once.
+local stoppedAt = H.now
+while H.now - stoppedAt < STALE_SECONDS - 1 do ticks(1, 0.5) end
+check("a suite whose task stopped is not unloaded before " .. STALE_SECONDS .. " s", otherUnloads == 0,
+  otherUnloads)
+while H.now - stoppedAt < STALE_SECONDS + 3 do ticks(1, 0.5) end
+check("then it is unloaded", otherUnloads >= 1, otherUnloads)
+other.loaded = false
+local after = otherUnloads
+ticks(40, 0.5)
+check("an unloaded suite is not unloaded again", otherUnloads == after, otherUnloads)
+
+-- An unload that raises does not take this task down with it.
+tasks.brokensuite = {tick = H.now - 100, loaded = true, unload = function() error("broken") end}
+H.watchPrint("brokensuite")
+ticks(60, 0.1)
+check("another suite's failing unload is reported, not raised", raised == nil and H.watched("brokensuite") > 0,
+  raised)
+tasks.brokensuite = nil
+tasks.othersuite = nil
+
+-- A subscription of the tool's, made between the task's callbacks.
+local toolHeard = 0
+local function toolHandler() toolHeard = toolHeard + 1 end
+bus.subscribe("session.update", toolHandler)
+
+-- Not while the tool is open.
+bus.publish("app.state", {running = true})
+local refused = entry.unload()
+check("unload is refused while the tool is open", refused == false and entry.loaded == true, refused)
+ticks(20)
+check("and the task carries on", lastStatus and lastStatus.running == true)
+bus.publish("app.state", {running = false})
+
+-- The task stops being called: another suite unloads it.
+local cost = run(function() check("unload reports that it unloaded", entry.unload() == true) end)
+check("an unload stays under " .. budget .. " instructions", cost < budget, cost)
+check("the retained task.status says the task is not running", lastStatus and lastStatus.running == false)
+check("its entry is no longer loaded", entry.loaded == false)
+
+-- Read before the harness builds its key lists for the checks below.
+local heapAfter = heapKB()
+local keysAfter = suiteKeys()
+local left = keyDiff(keysBefore, keysAfter)
+check("package.loaded is back to what it was before the task ran", #left == 0, table.concat(left, ", "))
+check("the bus, the loader and the settings store are the same objects as before",
+  package.loaded[NS .. ".bus"] == bus
+    and package.loaded[NS .. ".lib.require"] == sharedBefore.require
+    and package.loaded[NS .. ".lib.settings_store"] == sharedBefore.settings)
+local unloaded = keyDiff(keysAfter, keysLoaded)
+check("the task's own modules left package.loaded", #unloaded >= 10, #unloaded .. " keys")
+-- The tool's handler is the one subscription left over.
+check("the bus subscriptions are back to what they were, less the tool's", handlerCount() == netBefore + 1,
+  string.format("%d, expected %d", handlerCount(), netBefore + 1))
+check(string.format("the unload gives back at least %d%% of what the task took", MIN_FREED_SHARE * 100),
+  (heapLoaded - heapAfter) >= MIN_FREED_SHARE * (heapLoaded - heapBefore),
+  string.format("before %.1f KB, loaded %.1f KB, after unload %.1f KB", heapBefore, heapLoaded, heapAfter))
+toolHeard = 0
+bus.publish("session.update", {connected = false})
+check("the tool's own subscription survives the unload", toolHeard == 1, toolHeard)
+bus.unsubscribe("session.update", toolHandler)
+local netUnloaded = handlerCount()
+
+-- Ethos calls it again (the pilot switched back): it starts from nothing.
+local cycleHeap = {}
+for cycle = 1, 3 do
+  run(task.init)
+  ticks(200)
+  check("cycle " .. cycle .. ": the task starts again and says it is running",
+    lastStatus and lastStatus.running == true and entry.loaded == true)
+  check("cycle " .. cycle .. ": with the same subscriptions as the first time, no more",
+    handlerCount() == netLoaded, string.format("%d vs %d", handlerCount(), netLoaded))
+  local cycleLoaded = heapKB()
+  run(entry.unload)
+  cycleHeap[cycle] = heapKB()
+  if cycle == 1 then
+    check(string.format("an unload after a reload gives back at least %d%% of what the reload took",
+        MIN_RELOAD_FREED_SHARE * 100),
+      (cycleLoaded - cycleHeap[1]) >= MIN_RELOAD_FREED_SHARE * (cycleLoaded - heapAfter),
+      string.format("before %.1f KB, loaded %.1f KB, after unload %.1f KB", heapAfter, cycleLoaded, cycleHeap[1]))
+  end
+end
+check("unload/reload cycles do not grow the heap", cycleHeap[3] - cycleHeap[1] < 4,
+  string.format("%.1f, %.1f, %.1f KB", cycleHeap[1], cycleHeap[2], cycleHeap[3]))
+
+-- Called without an init first (unloaded while Ethos still calls it).
+ticks(200)
+check("a wakeup after an unload, without init, starts the task again",
+  lastStatus and lastStatus.running == true and handlerCount() == netLoaded, handlerCount())
+
+-- The tool asks for a module the task loaded (lib/debug_log.lua, which
+-- subscribes to "settings.update"): it is shared now, and stays.
+local requireModule = package.loaded[NS .. ".lib.require"]
+local debugLogKey = NS .. ".lib.debug_log"
+local taskDebugLog = package.loaded[debugLogKey]
+check("the task loaded lib/debug_log.lua", taskDebugLog ~= nil)
+local toolDebugLog = requireModule("lib/debug_log.lua")
+run(entry.unload)
+check("a module the tool asked for too stays after the unload, the same object",
+  toolDebugLog == taskDebugLog and package.loaded[debugLogKey] == toolDebugLog)
+check("and so does its subscription, nothing else of the task's",
+  handlerCount() == netUnloaded + 1, string.format("%d, expected %d", handlerCount(), netUnloaded + 1))
+run(task.init)
+ticks(200)
+check("loading the task again does not subscribe the shared module twice",
+  handlerCount() == netLoaded and package.loaded[debugLogKey] == toolDebugLog,
+  string.format("%d vs %d", handlerCount(), netLoaded))
+run(entry.unload)
+check("nor does unloading it again take the shared module away",
+  handlerCount() == netUnloaded + 1 and package.loaded[debugLogKey] == toolDebugLog, handlerCount())
+
+check("no callback raised", raised == nil, raised)
+check("every callback stayed under " .. budget .. " instructions", peak < budget, peak)
+H.stop()
+
+-- The capture is the calling coroutine's only.
+do
+  local capture = assert(package.loaded[NS .. ".lib.require_capture"], "require capture missing")
+  local list = {}
+  capture.set(list)
+  package.loaded[NS .. ".lib.table_clone"] = nil
+  coroutine.wrap(function() requireModule("lib/table_clone.lua") end)()
+  local fromOther = #list
+  package.loaded[NS .. ".lib.table_clone"] = nil
+  requireModule("lib/table_clone.lua")
+  capture.set(nil)
+  check("lib/require.lua records the capturing coroutine's loads, not another's",
+    fromOther == 0 and #list == 1 and list[1] == NS .. ".lib.table_clone", table.concat(list, ", "))
+
+  local subs = {}
+  local function h() end
+  realSubscribe("capture.probe", h)
+  bus.capture(subs)
+  coroutine.wrap(function() realSubscribe("capture.probe", h) end)()
+  local fromOtherSubs = #subs
+  realSubscribe("capture.probe", h)
+  bus.capture(nil)
+  realSubscribe("capture.probe", h)
+  check("lib/bus.lua records the capturing coroutine's subscriptions, not another's, and stops",
+    fromOtherSubs == 0 and #subs == 3 and subs[1] == "capture.probe" and subs[2] == h and subs[3] == false,
+    #subs)
+
+  -- lib/system_alerts.lua loads lib/system_status.lua as it loads: once the
+  -- tool asks for system_alerts, what it loaded is shared too.
+  local alertsKey, statusKey = NS .. ".lib.system_alerts", NS .. ".lib.system_status"
+  package.loaded[alertsKey], package.loaded[statusKey] = nil, nil
+  local loaded = {}
+  capture.set(loaded)
+  requireModule("lib/system_alerts.lua")
+  capture.set(nil)
+  local before = capture.isShared(alertsKey) or capture.isShared(statusKey)
+  requireModule("lib/system_alerts.lua")
+  check("what a shared module loaded is shared too, and neither was before",
+    #loaded == 2 and not before and capture.isShared(alertsKey) and capture.isShared(statusKey),
+    table.concat(loaded, ", "))
+end
+
+H.print(string.format("%s: %d checks, %d failure(s)", failures == 0 and "PASSED" or "FAILED", checks, failures))
+os.exit(failures == 0 and 0 or 1)

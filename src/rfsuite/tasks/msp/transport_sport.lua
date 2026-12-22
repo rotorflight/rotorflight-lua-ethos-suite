@@ -34,6 +34,13 @@ local REPLY_FRAME_ID = 0x32
 
 local sensor
 
+-- The request frame and the reply bytes, refilled each time rather than built
+-- per frame: pushFrame() reads the frame before it returns, and common.lua's
+-- receivedReply() reads the reply before the next poll (as with
+-- transport_crsf.lua's payloadOut and rxBuf).
+local requestFrame = {physId = LOCAL_SENSOR_ID, primId = REQUEST_FRAME_ID, appId = 0, value = 0}
+local reply = {0, 0, 0, 0, 0, 0}
+
 local function getSensor()
   if not sensor then
     sensor = sport.getSensor({module = moduleNumber or 0, primId = REPLY_FRAME_ID})
@@ -48,7 +55,9 @@ function transport.mspSend(payload)
 
   local s = getSensor()
   if not s then return nil end
-  return s:pushFrame({physId = LOCAL_SENSOR_ID, primId = REQUEST_FRAME_ID, appId = dataId, value = value})
+  requestFrame.appId = dataId
+  requestFrame.value = value
+  return s:pushFrame(requestFrame)
 end
 
 function transport.mspPoll()
@@ -67,14 +76,13 @@ function transport.mspPoll()
 
     local sensorId, frameId, dataId, value = frame:physId(), frame:primId(), frame:appId(), frame:value()
     if (sensorId == SPORT_REMOTE_SENSOR_ID or sensorId == FPORT_REMOTE_SENSOR_ID) and frameId == REPLY_FRAME_ID then
-      return {
-        dataId & 0xFF,
-        (dataId >> 8) & 0xFF,
-        value & 0xFF,
-        (value >> 8) & 0xFF,
-        (value >> 16) & 0xFF,
-        (value >> 24) & 0xFF,
-      }
+      reply[1] = dataId & 0xFF
+      reply[2] = (dataId >> 8) & 0xFF
+      reply[3] = value & 0xFF
+      reply[4] = (value >> 8) & 0xFF
+      reply[5] = (value >> 16) & 0xFF
+      reply[6] = (value >> 24) & 0xFF
+      return reply
     end
     -- not an MSP reply frame; keep draining the queue for one that is
   end

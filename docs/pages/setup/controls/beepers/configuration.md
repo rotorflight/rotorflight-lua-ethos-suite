@@ -12,7 +12,7 @@ Controls -> Beepers -> Configuration page.
 
 *Configuration* → *Setup* → *Controls* → *Beepers* → *Configuration*
 
-Greyed out until the flight controller answers. Read-only while the model is armed.
+Greyed out until the flight controller answers. Read-only while the model is armed. Hidden below the *Advanced* user level.
 
 ## Settings
 

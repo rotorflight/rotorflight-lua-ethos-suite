@@ -1,0 +1,7 @@
+{
+  "id": "session-churn",
+  "name": "The session tick and publish build no throwaway tables",
+  "step": "Check the session task's allocations",
+  "script": "bin/session_churn/verify_session_churn.lua",
+  "rationale": "tasks/session.lua calls flight_timer.update() every 50 ms and publishes\nsession.update a few times a second while connected. update() built a\nthree-field snapshot before and after every step, and flush() copied the\nbattery config, the model stats and the handshake on every publish although\nthey change only at connect, on a save or on a profile switch. On the bench\nthe task allocated 429 B a wakeup with the link idle and 2490 B with\ntelemetry moving; 125 B and 1746 B after.\n\nupdate() now fills one table in place, and flush() hands out a copy again\nwhile its source holds the same values. This pins both: the same table from\nupdate() with fields that match current() and a change flag that is right on\nevery tick, a new copy (the old one untouched) whenever a battery field, a\nprofile capacity, a stat or a handshake flag changes, one handshake copy\nacross the real task's publishes, and no allocation on either path, with the\nremoved code run through the same measurement and required to fail the bound.\n\nPass --self-test to assert only that the bounds still have teeth."
+}
