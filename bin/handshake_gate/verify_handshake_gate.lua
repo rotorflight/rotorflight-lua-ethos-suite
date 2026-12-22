@@ -177,6 +177,7 @@ local function newRig(opts)
         load = function() return {} end,
         simulatedApiVersionMode = function() return false end,
         syncNameEnabled = function() return false end,
+        flightLogPolicy = function() return true, 0 end,
       }
     elseif name == "lib/battery_profile_index.lua" then
       return { fromTelemetrySensor = function() return nil end, index0 = function() return nil end }

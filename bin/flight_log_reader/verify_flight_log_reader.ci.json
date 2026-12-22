@@ -1,0 +1,7 @@
+{
+  "id": "flight-log-reader",
+  "name": "The flight log reader reads flights.csv a few lines per step",
+  "step": "Check the flight log reader's line parsing, chunked steps, newest-rows window, per-model totals, one model's rows and a flight's details",
+  "script": "bin/flight_log_reader/verify_flight_log_reader.lua",
+  "rationale": "Issue #2345, part 2: the reader behind the Flight log page. It reads LOGS:/rfsuite/flightlog/flights.csv a few lines per step, because Ethos aborts a callback at 20000 VM instructions, and keeps only the newest flights as rows while the totals count every line.\n\nThe harness pins the column names taken from the writer's header, the five-column line without statistics, a CRLF ending, a damaged or over-long line (skipped and counted), a missing file as an empty log, the step that finishes the file, closing a reader early, a reader for one model (only its rows, every model in the totals), and a flight's statistics read from its kept line by column name."
+}

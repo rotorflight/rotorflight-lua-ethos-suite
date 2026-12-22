@@ -273,6 +273,16 @@ function M.writeEntry(entry)
   return M.append(entry.startedAt, entry.craftName, entry.seconds, entry.columns)
 end
 
+-- Whether a finished flight of `seconds` is logged under the flight log settings (Tools -> Flight
+-- log -> Settings): `enabled` switches the log on, and an arm shorter than `minSeconds` is a
+-- spool-up check rather than a flight. Returns true, or false with the reason: "disabled", "short".
+function M.shouldLog(seconds, enabled, minSeconds)
+  if enabled ~= true then return false, "disabled" end
+  local minimum = tonumber(minSeconds) or 0
+  if minimum > 0 and (tonumber(seconds) or 0) < minimum then return false, "short" end
+  return true
+end
+
 -- The flight that the flight timer has just closed, written at once. The five-column form is
 -- written when the record is nil or holds no statistics.
 function M.recordFlight(event, craftName, record)

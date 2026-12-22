@@ -1923,6 +1923,176 @@
           "reverse_text": false
         }
       },
+      "flight_log": {
+        "name": {
+          "english": "Flight log",
+          "translation": "Flyloggbok",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "tab_flights": {
+          "english": "Flights",
+          "translation": "Flyvninger",
+          "needs_translation": false,
+          "max_length": 12
+        },
+        "tab_models": {
+          "english": "Models",
+          "translation": "Modeller",
+          "needs_translation": false,
+          "max_length": 12
+        },
+        "tab_settings": {
+          "english": "Settings",
+          "translation": "Innstillinger",
+          "needs_translation": false,
+          "max_length": 14
+        },
+        "loading": {
+          "english": "Reading flight log...",
+          "translation": "Leser flyloggboken ...",
+          "needs_translation": false,
+          "max_length": 40
+        },
+        "no_flights": {
+          "english": "NO FLIGHTS LOGGED",
+          "translation": "INGEN FLYVNINGER LOGGET",
+          "needs_translation": false,
+          "max_length": 30
+        },
+        "read_failed": {
+          "english": "FLIGHT LOG COULD NOT BE READ",
+          "translation": "FLYLOGGBOKEN KUNNE IKKE LESES",
+          "needs_translation": false,
+          "max_length": 40
+        },
+        "summary": {
+          "english": "%d flights, %s",
+          "translation": "%d flyvninger, %s",
+          "needs_translation": false,
+          "max_length": 30
+        },
+        "col_date": {
+          "english": "Date",
+          "translation": "Dato",
+          "needs_translation": false,
+          "max_length": 12
+        },
+        "col_model": {
+          "english": "Model",
+          "translation": "Modell",
+          "needs_translation": false,
+          "max_length": 12
+        },
+        "col_duration": {
+          "english": "Time",
+          "translation": "Tid",
+          "needs_translation": false,
+          "max_length": 8
+        },
+        "col_mah": {
+          "english": "mAh",
+          "translation": "mAh",
+          "needs_translation": false,
+          "max_length": 6
+        },
+        "col_flights": {
+          "english": "Flights",
+          "translation": "Flyvninger",
+          "needs_translation": false,
+          "max_length": 8
+        },
+        "prev": {
+          "english": "Prev",
+          "translation": "Forrige",
+          "needs_translation": false,
+          "max_length": 8
+        },
+        "next": {
+          "english": "Next",
+          "translation": "Neste",
+          "needs_translation": false,
+          "max_length": 8
+        },
+        "range": {
+          "english": "%d-%d of %d",
+          "translation": "%d-%d av %d",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "no_stats": {
+          "english": "Recorded without statistics",
+          "translation": "Registrert uten statistikk",
+          "needs_translation": false,
+          "max_length": 32
+        },
+        "writing_off": {
+          "english": "Writing is off: see Settings",
+          "translation": "Skriving er av: se Innstillinger",
+          "needs_translation": false,
+          "max_length": 40
+        },
+        "d_duration": {
+          "english": "Flight time",
+          "translation": "Flytid",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "d_mah": {
+          "english": "Consumption",
+          "translation": "Forbruk",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "d_vcel": {
+          "english": "Cell voltage",
+          "translation": "Cellespenning",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "d_hs": {
+          "english": "Headspeed P%d",
+          "translation": "Turtall P%d",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "d_curr": {
+          "english": "Current",
+          "translation": "Strøm",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "d_tesc": {
+          "english": "ESC temperature",
+          "translation": "ESC-temperatur",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "d_vbec": {
+          "english": "BEC voltage",
+          "translation": "BEC-spenning",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "enabled": {
+          "english": "Write a flight log",
+          "translation": "Skriv flyloggbok",
+          "needs_translation": false,
+          "max_length": 24
+        },
+        "min_seconds": {
+          "english": "Minimum flight length",
+          "translation": "Minste flytid",
+          "needs_translation": false,
+          "max_length": 24
+        },
+        "armed_stop": {
+          "english": "Locked while the model is armed. Reload after disarming.",
+          "translation": "Låst mens modellen er armed. Last inn på nytt etter disarm.",
+          "needs_translation": false,
+          "max_length": 60
+        }
+      },
       "settings": {
         "alert_max_repeats": {
           "english": "Max repeats (0 = all)",

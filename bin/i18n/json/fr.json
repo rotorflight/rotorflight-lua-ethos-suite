@@ -1923,6 +1923,176 @@
           "reverse_text": false
         }
       },
+      "flight_log": {
+        "name": {
+          "english": "Flight log",
+          "translation": "Journal de vol",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "tab_flights": {
+          "english": "Flights",
+          "translation": "Vols",
+          "needs_translation": false,
+          "max_length": 12
+        },
+        "tab_models": {
+          "english": "Models",
+          "translation": "Modèles",
+          "needs_translation": false,
+          "max_length": 12
+        },
+        "tab_settings": {
+          "english": "Settings",
+          "translation": "Réglages",
+          "needs_translation": false,
+          "max_length": 14
+        },
+        "loading": {
+          "english": "Reading flight log...",
+          "translation": "Lecture du journal de vol...",
+          "needs_translation": false,
+          "max_length": 40
+        },
+        "no_flights": {
+          "english": "NO FLIGHTS LOGGED",
+          "translation": "AUCUN VOL ENREGISTRÉ",
+          "needs_translation": false,
+          "max_length": 30
+        },
+        "read_failed": {
+          "english": "FLIGHT LOG COULD NOT BE READ",
+          "translation": "LE JOURNAL DE VOL NE PEUT PAS ÊTRE LU",
+          "needs_translation": false,
+          "max_length": 40
+        },
+        "summary": {
+          "english": "%d flights, %s",
+          "translation": "%d vols, %s",
+          "needs_translation": false,
+          "max_length": 30
+        },
+        "col_date": {
+          "english": "Date",
+          "translation": "Date",
+          "needs_translation": false,
+          "max_length": 12
+        },
+        "col_model": {
+          "english": "Model",
+          "translation": "Modèle",
+          "needs_translation": false,
+          "max_length": 12
+        },
+        "col_duration": {
+          "english": "Time",
+          "translation": "Durée",
+          "needs_translation": false,
+          "max_length": 8
+        },
+        "col_mah": {
+          "english": "mAh",
+          "translation": "mAh",
+          "needs_translation": false,
+          "max_length": 6
+        },
+        "col_flights": {
+          "english": "Flights",
+          "translation": "Vols",
+          "needs_translation": false,
+          "max_length": 8
+        },
+        "prev": {
+          "english": "Prev",
+          "translation": "Préc.",
+          "needs_translation": false,
+          "max_length": 8
+        },
+        "next": {
+          "english": "Next",
+          "translation": "Suiv.",
+          "needs_translation": false,
+          "max_length": 8
+        },
+        "range": {
+          "english": "%d-%d of %d",
+          "translation": "%d-%d sur %d",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "no_stats": {
+          "english": "Recorded without statistics",
+          "translation": "Enregistré sans statistiques",
+          "needs_translation": false,
+          "max_length": 32
+        },
+        "writing_off": {
+          "english": "Writing is off: see Settings",
+          "translation": "Écriture désactivée : voir Réglages",
+          "needs_translation": false,
+          "max_length": 40
+        },
+        "d_duration": {
+          "english": "Flight time",
+          "translation": "Durée du vol",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "d_mah": {
+          "english": "Consumption",
+          "translation": "Consommation",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "d_vcel": {
+          "english": "Cell voltage",
+          "translation": "Tension cellule",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "d_hs": {
+          "english": "Headspeed P%d",
+          "translation": "Régime P%d",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "d_curr": {
+          "english": "Current",
+          "translation": "Courant",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "d_tesc": {
+          "english": "ESC temperature",
+          "translation": "Température ESC",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "d_vbec": {
+          "english": "BEC voltage",
+          "translation": "Tension BEC",
+          "needs_translation": false,
+          "max_length": 16
+        },
+        "enabled": {
+          "english": "Write a flight log",
+          "translation": "Écrire le journal de vol",
+          "needs_translation": false,
+          "max_length": 24
+        },
+        "min_seconds": {
+          "english": "Minimum flight length",
+          "translation": "Durée minimale de vol",
+          "needs_translation": false,
+          "max_length": 24
+        },
+        "armed_stop": {
+          "english": "Locked while the model is armed. Reload after disarming.",
+          "translation": "Verrouillé pendant l'armement. Relire après le désarmement.",
+          "needs_translation": false,
+          "max_length": 60
+        }
+      },
       "settings": {
         "alert_max_repeats": {
           "english": "Max repeats (0 = all)",

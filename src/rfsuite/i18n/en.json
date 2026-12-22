@@ -4363,6 +4363,176 @@
           "translation": "NONE"
         }
       },
+      "flight_log": {
+        "armed_stop": {
+          "english": "Locked while the model is armed. Reload after disarming.",
+          "max_length": 60,
+          "needs_translation": false,
+          "translation": "Locked while the model is armed. Reload after disarming."
+        },
+        "col_date": {
+          "english": "Date",
+          "max_length": 12,
+          "needs_translation": false,
+          "translation": "Date"
+        },
+        "col_duration": {
+          "english": "Time",
+          "max_length": 8,
+          "needs_translation": false,
+          "translation": "Time"
+        },
+        "col_flights": {
+          "english": "Flights",
+          "max_length": 8,
+          "needs_translation": false,
+          "translation": "Flights"
+        },
+        "col_mah": {
+          "english": "mAh",
+          "max_length": 6,
+          "needs_translation": false,
+          "translation": "mAh"
+        },
+        "col_model": {
+          "english": "Model",
+          "max_length": 12,
+          "needs_translation": false,
+          "translation": "Model"
+        },
+        "d_curr": {
+          "english": "Current",
+          "max_length": 16,
+          "needs_translation": false,
+          "translation": "Current"
+        },
+        "d_duration": {
+          "english": "Flight time",
+          "max_length": 16,
+          "needs_translation": false,
+          "translation": "Flight time"
+        },
+        "d_hs": {
+          "english": "Headspeed P%d",
+          "max_length": 16,
+          "needs_translation": false,
+          "translation": "Headspeed P%d"
+        },
+        "d_mah": {
+          "english": "Consumption",
+          "max_length": 16,
+          "needs_translation": false,
+          "translation": "Consumption"
+        },
+        "d_tesc": {
+          "english": "ESC temperature",
+          "max_length": 16,
+          "needs_translation": false,
+          "translation": "ESC temperature"
+        },
+        "d_vbec": {
+          "english": "BEC voltage",
+          "max_length": 16,
+          "needs_translation": false,
+          "translation": "BEC voltage"
+        },
+        "d_vcel": {
+          "english": "Cell voltage",
+          "max_length": 16,
+          "needs_translation": false,
+          "translation": "Cell voltage"
+        },
+        "enabled": {
+          "english": "Write a flight log",
+          "max_length": 24,
+          "needs_translation": false,
+          "translation": "Write a flight log"
+        },
+        "loading": {
+          "english": "Reading flight log...",
+          "max_length": 40,
+          "needs_translation": false,
+          "translation": "Reading flight log..."
+        },
+        "min_seconds": {
+          "english": "Minimum flight length",
+          "max_length": 24,
+          "needs_translation": false,
+          "translation": "Minimum flight length"
+        },
+        "name": {
+          "english": "Flight log",
+          "max_length": 16,
+          "needs_translation": false,
+          "translation": "Flight log"
+        },
+        "next": {
+          "english": "Next",
+          "max_length": 8,
+          "needs_translation": false,
+          "translation": "Next"
+        },
+        "no_flights": {
+          "english": "NO FLIGHTS LOGGED",
+          "max_length": 30,
+          "needs_translation": false,
+          "translation": "NO FLIGHTS LOGGED"
+        },
+        "no_stats": {
+          "english": "Recorded without statistics",
+          "max_length": 32,
+          "needs_translation": false,
+          "translation": "Recorded without statistics"
+        },
+        "prev": {
+          "english": "Prev",
+          "max_length": 8,
+          "needs_translation": false,
+          "translation": "Prev"
+        },
+        "range": {
+          "english": "%d-%d of %d",
+          "max_length": 16,
+          "needs_translation": false,
+          "translation": "%d-%d of %d"
+        },
+        "read_failed": {
+          "english": "FLIGHT LOG COULD NOT BE READ",
+          "max_length": 40,
+          "needs_translation": false,
+          "translation": "FLIGHT LOG COULD NOT BE READ"
+        },
+        "summary": {
+          "english": "%d flights, %s",
+          "max_length": 30,
+          "needs_translation": false,
+          "translation": "%d flights, %s"
+        },
+        "tab_flights": {
+          "english": "Flights",
+          "max_length": 12,
+          "needs_translation": false,
+          "translation": "Flights"
+        },
+        "tab_models": {
+          "english": "Models",
+          "max_length": 12,
+          "needs_translation": false,
+          "translation": "Models"
+        },
+        "tab_settings": {
+          "english": "Settings",
+          "max_length": 14,
+          "needs_translation": false,
+          "translation": "Settings"
+        },
+        "writing_off": {
+          "english": "Writing is off: see Settings",
+          "max_length": 40,
+          "needs_translation": false,
+          "translation": "Writing is off: see Settings"
+        }
+      },
       "governor": {
         "auto_timeout": {
           "english": "Autorotation Timeout",
