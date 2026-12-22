@@ -181,6 +181,7 @@ SCRIPT_TO_DOC_PATH = {
     # System -> Tools
     "app/pages/copy_profiles.lua": "tools/copy_profiles.md",
     "app/pages/profile_select.lua": "tools/profile_select.md",
+    "app/pages/flight_log.lua": "tools/flight_log.md",
     "app/pages/diagnostics_rfstatus.lua": "tools/diagnostics/rfstatus.md",
     "app/pages/diagnostics_elrs_link.lua": "tools/diagnostics/elrs_link.md",
     "app/pages/diagnostics_fblstatus.lua": "tools/diagnostics/fblstatus.md",

@@ -124,6 +124,7 @@ are documented one file per step, in the order the wizard runs them.
 | --- | --- | --- | --- |
 | Copy Profiles | [tools/copy_profiles.md](tools/copy_profiles.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |
 | Select Profile | [tools/profile_select.md](tools/profile_select.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |
+| Flight Log | [tools/flight_log.md](tools/flight_log.md) | Always available offline without an active flight controller connection. Locked while the model is armed: reading the log costs RAM and CPU the flight needs. | written |
 | Status | [tools/diagnostics/rfstatus.md](tools/diagnostics/rfstatus.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |
 | ELRS Telemetry | [tools/diagnostics/elrs_link.md](tools/diagnostics/elrs_link.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |
 | FBL Status | [tools/diagnostics/fblstatus.md](tools/diagnostics/fblstatus.md) | Always available offline without an active flight controller connection. Read-only while the model is armed. | written |

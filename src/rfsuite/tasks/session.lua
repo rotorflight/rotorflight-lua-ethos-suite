@@ -1768,8 +1768,17 @@ local function updateFlightTimer(now)
   -- The flight log (#2345): one line per finished flight, under the model the flight was flown as.
   -- The line is copied now, while the record still holds this flight, and written once its owning
   -- connection has confirmed its UID (below), like the stats. Statistics that do not belong to the
-  -- flight are left out, so the line is written in the five-column form.
+  -- flight are left out, so the line is written in the five-column form. The flight log settings
+  -- decide at the flight's end whether it is logged at all: the log switched off, or an arm shorter
+  -- than the minimum flight length, writes no line.
+  local logThisFlight, notLoggedReason = false, nil
   if finishedFlight then
+    local logEnabled, logMinSeconds = settingsStore.flightLogPolicy(settingsStore.load())
+    logThisFlight, notLoggedReason = flightLog.shouldLog(event.finishedSegment, logEnabled, logMinSeconds)
+  end
+  if finishedFlight and not logThisFlight then
+    debugLog.print("[session] flight log: flight not logged (" .. tostring(notLoggedReason) .. ")")
+  elseif finishedFlight then
     if eventOwnerConnectionEpoch then
       local lines = pendingFlightLog[eventOwnerConnectionEpoch] or {}
       pendingFlightLog[eventOwnerConnectionEpoch] = lines

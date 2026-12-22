@@ -441,6 +441,20 @@ do
   os.date = realDate
 end
 
+print("the flight log settings decide whether a flight is logged (Tools -> Flight log -> Settings)")
+do
+  local logged, reason = flightLog.shouldLog(95, true, 30)
+  check("a flight at or over the minimum is logged", logged == true and reason == nil)
+  check("exactly the minimum is logged", flightLog.shouldLog(30, true, 30) == true)
+  logged, reason = flightLog.shouldLog(12, true, 30)
+  check("an arm shorter than the minimum is a spool-up check, not logged",
+    logged == false and reason == "short", tostring(reason))
+  check("a minimum of 0 logs every arm, even 0 seconds", flightLog.shouldLog(0, true, 0) == true)
+  logged, reason = flightLog.shouldLog(600, false, 30)
+  check("the log switched off writes no flight", logged == false and reason == "disabled", tostring(reason))
+  check("an unknown switch state is off, not on", flightLog.shouldLog(600, nil, 0) == false)
+end
+
 cleanup()
 print(string.rep("-", 60))
 print(string.format("checks: %d   failures: %d", checks, failures))

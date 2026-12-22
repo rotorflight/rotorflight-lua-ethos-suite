@@ -12,7 +12,7 @@ radio being switched off mid-save.
 | `SCRIPTS:/rfsuite.user/models/<mcuId>.ini` | Per-flight-controller preferences: battery/smart-fuel configuration, the flight statistics (flight count, total flight time, last flight time), and the name the flight controller reported (`[craft] name`). | `lib/model_preferences.lua` |
 | `LOGS:/rfsuite/telemetry/<mcuId>/logs.ini` | The model name shown in the *Logs* page for that flight-controller's folder. | `tasks/logging.lua` |
 | `LOGS:/rfsuite/telemetry/<mcuId>/<timestamp>.csv` | One telemetry CSV per flight, appended to while the flight is in progress. | `tasks/logging.lua` |
-| `LOGS:/rfsuite/flightlog/flights.csv` | One line per finished flight: start, model, flight time and the flight's extremes. Appended once per flight, see [Flight Log](flight-log.md). | `lib/flight_log.lua` |
+| `LOGS:/rfsuite/flightlog/flights.csv` | One line per finished flight: start, model, flight time and the flight's extremes. Appended once per flight while the flight log is on and the flight is not shorter than its minimum length, see [Flight Log](flight-log.md). | `lib/flight_log.lua` |
 
 `settings.ini` and the per-model files are INI: a `[section]` header per block,
 `key=value` per setting, `;` for a comment line. The reader
