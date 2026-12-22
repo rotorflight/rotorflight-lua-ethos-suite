@@ -22,9 +22,10 @@
 
 -- Measures wall time from the moment Ethos starts running this file to the
 -- moment every subsystem's init() has returned -- i.e. the eager loadfile()
--- chain rooted at the three requires below (background.lua/tool.lua/
--- dashboard.lua each transitively loadfile() their own dependencies at
--- module-load time, before init() is even called) plus each subsystem's own
+-- chain rooted at the three requires below (tool.lua/dashboard.lua each
+-- transitively loadfile() their own dependencies at module-load time, before
+-- init() is even called; background.lua loads its own on the task's first
+-- wakeup, see tasks/background.lua) plus each subsystem's own
 -- registration work. Answers "does the eager-load disk IO actually cost
 -- anything perceptible" with a real number instead of a guess -- see the
 -- eager-vs-lazy tradeoff noted below. Printed once, unconditionally: this
