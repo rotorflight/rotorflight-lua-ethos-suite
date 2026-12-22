@@ -17,9 +17,10 @@
 --   * another suite's task is unloaded once its tick is STALE_SECONDS old, and
 --     never while it keeps ticking;
 --   * unload is refused, changing nothing, while the tool is open;
---   * unload takes the heap, package.loaded and the bus subscriptions back to
---     where they were before the task first ran, and says the task is not
---     running in the retained "task.status";
+--   * unload takes package.loaded and the bus subscriptions back to where they
+--     were before the task first ran, gives back most of the heap the first
+--     load took and nearly all a reload took, and says the task is not running
+--     in the retained "task.status";
 --   * a subscription made outside the task's callbacks survives it;
 --   * a module the tool also asked for stays, with its subscription, and so
 --     does what it loaded; reloading the task does not subscribe it twice;
@@ -33,10 +34,15 @@ local NS = "rfsuite"
 local TASKS_KEY = "ethos.suite.tasks"
 local STALE_SECONDS = 10
 local MAX_SHARE = 0.6
--- Of what loading the task took, what an unload must give back. Left over: the
--- retained bus payloads (the last session.update and tune_history.state) and
--- the settings copy lib/settings_store.lua keeps for the tool and the dashboard.
-local MIN_FREED_SHARE = 0.9
+-- Of what loading the task first took, what an unload must give back. Left
+-- over: the retained bus payloads (the last session.update and
+-- tune_history.state), the settings copy lib/settings_store.lua keeps for the
+-- tool and the dashboard, and the room the first load made in Lua's own string
+-- table and hash parts, which the collector keeps. That room depends on the Lua
+-- build: 91% was given back on one, 88% on CI's lua5.4 5.4.6.
+local MIN_FREED_SHARE = 0.8
+-- Of what a reload took, the room already made: measured 99.7% to 100%.
+local MIN_RELOAD_FREED_SHARE = 0.98
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -153,9 +159,10 @@ check("the task starts and says it is running", lastStatus and lastStatus.runnin
 check("its entry is loaded and ticked by the last wakeup", entry.loaded == true and entry.tick == H.now,
   tostring(entry.tick) .. " vs " .. tostring(H.now))
 
+-- Read after keysLoaded is built: the harness's own tables count in both readings.
+local keysLoaded = suiteKeys()
 local heapLoaded = heapKB()
 local netLoaded = handlerCount()
-local keysLoaded = suiteKeys()
 check("loading the task takes heap (it is worth unloading)", heapLoaded - heapBefore > 50,
   string.format("%.1f KB", heapLoaded - heapBefore))
 
@@ -214,6 +221,8 @@ check("an unload stays under " .. budget .. " instructions", cost < budget, cost
 check("the retained task.status says the task is not running", lastStatus and lastStatus.running == false)
 check("its entry is no longer loaded", entry.loaded == false)
 
+-- Read before the harness builds its key lists for the checks below.
+local heapAfter = heapKB()
 local keysAfter = suiteKeys()
 local left = keyDiff(keysBefore, keysAfter)
 check("package.loaded is back to what it was before the task ran", #left == 0, table.concat(left, ", "))
@@ -226,7 +235,6 @@ check("the task's own modules left package.loaded", #unloaded >= 10, #unloaded .
 -- The tool's handler is the one subscription left over.
 check("the bus subscriptions are back to what they were, less the tool's", handlerCount() == netBefore + 1,
   string.format("%d, expected %d", handlerCount(), netBefore + 1))
-local heapAfter = heapKB()
 check(string.format("the unload gives back at least %d%% of what the task took", MIN_FREED_SHARE * 100),
   (heapLoaded - heapAfter) >= MIN_FREED_SHARE * (heapLoaded - heapBefore),
   string.format("before %.1f KB, loaded %.1f KB, after unload %.1f KB", heapBefore, heapLoaded, heapAfter))
@@ -245,8 +253,15 @@ for cycle = 1, 3 do
     lastStatus and lastStatus.running == true and entry.loaded == true)
   check("cycle " .. cycle .. ": with the same subscriptions as the first time, no more",
     handlerCount() == netLoaded, string.format("%d vs %d", handlerCount(), netLoaded))
+  local cycleLoaded = heapKB()
   run(entry.unload)
   cycleHeap[cycle] = heapKB()
+  if cycle == 1 then
+    check(string.format("an unload after a reload gives back at least %d%% of what the reload took",
+        MIN_RELOAD_FREED_SHARE * 100),
+      (cycleLoaded - cycleHeap[1]) >= MIN_RELOAD_FREED_SHARE * (cycleLoaded - heapAfter),
+      string.format("before %.1f KB, loaded %.1f KB, after unload %.1f KB", heapAfter, cycleLoaded, cycleHeap[1]))
+  end
 end
 check("unload/reload cycles do not grow the heap", cycleHeap[3] - cycleHeap[1] < 4,
   string.format("%.1f, %.1f, %.1f KB", cycleHeap[1], cycleHeap[2], cycleHeap[3]))

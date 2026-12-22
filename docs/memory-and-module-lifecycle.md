@@ -527,7 +527,9 @@ as Rotorflight alone) and from 1.72 MB to 1.36 MB the other way, flat over six
 switches. `bin/suite_tasks/verify_suite_task_unload.lua` checks staleness,
 the app guard, that `package.loaded` and the bus handlers return to their
 counts before the task loaded, that shared modules and their subscriptions
-stay, and that at least 90% of the task's heap is freed. Each sweep costs about
+stay, and that at least 98% of the heap a reload took is freed (80% of the
+first load's: the rest is room that load made in Lua's own string table and
+hash parts). Each sweep costs about
 80 instructions.
 
 ## 11. The C stack is a second budget, and it has exactly one unbounded term
