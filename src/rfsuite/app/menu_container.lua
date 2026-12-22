@@ -319,6 +319,22 @@ local function openScreen(nav, menus, rootEntries, screen, setEventHandler, setW
   end
 
   form.clear()
+  -- Tile icons are paths in app/menu_data.lua, loaded here for the screen
+  -- being built and shared between entries that name the same file. The
+  -- masks are held only by this screen's buttons and this table, so once the
+  -- next screen's form.clear() drops those buttons the previous screen's
+  -- bitmaps are collectable instead of staying in the bitmap arena for the
+  -- rest of the tool session.
+  local iconMasks = {}
+  local function resolveIcon(icon)
+    if type(icon) ~= "string" then return icon end
+    local mask = iconMasks[icon]
+    if mask == nil then
+      mask = lcd.loadMask(icon) or false
+      iconMasks[icon] = mask
+    end
+    return mask or nil
+  end
   local headerTitle = firstGroup or title
   local headerHandle = header.build(headerTitle, {onBack = goBack})
 
@@ -386,7 +402,7 @@ local function openScreen(nav, menus, rootEntries, screen, setEventHandler, setW
       -- icon, so there is nothing arm-related for fitLabel() to absorb.
       if col == 0 then x = TILE_LEFT_GAP end
       local label = tileLabel(entry)
-      local tileIcon = entry.icon
+      local tileIcon = resolveIcon(entry.icon)
       if isArmed and entry.lockedWhileArmed == true then
         tileIcon = forbiddenIcon()
       end

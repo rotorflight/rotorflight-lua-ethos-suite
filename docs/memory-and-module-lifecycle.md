@@ -454,6 +454,23 @@ model switch or a boot ended in `Max instructions count reached`. Therefore
 task reads it in slices with `settings_store.loadStep()`, at boot and after a save.
 `bin/model_switch/verify_model_switch.lua` checks both.
 
+### 10.2 Tile icons and page-owned codecs are released with their screen
+
+`app/menu_data.lua` stores each tile's icon as a path, not an
+`lcd.loadMask()` handle. `app/menu_container.lua` loads the masks for the
+screen it is building (sharing one mask between entries that name the same
+file) and lets them go with the next screen's `form.clear()`, so the previous
+screen's bitmaps are collectable instead of staying in the bitmap arena for
+the rest of the tool session.
+
+The older hand-built pages (those not using `app/page_runtime.lua`'s
+`unloadPackageKeys`) release their page-exclusive codecs from
+`package.loaded` in `goBack()`/`leave()` or the cleanup handler the same way.
+A module another subsystem already owns is left alone, matching
+`app/setup_wizard_ui.lua`'s `notLoaded()` pattern, and tasks that use one of
+those modules look it up in `package.loaded` on each use rather than holding
+a reference that would keep a second copy alive.
+
 ## 11. The C stack is a second budget, and it has exactly one unbounded term
 
 The heap is the budget everyone watches. It is not the only one. Ethos runs
