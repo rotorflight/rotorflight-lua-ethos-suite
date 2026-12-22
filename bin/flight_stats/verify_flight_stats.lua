@@ -131,6 +131,25 @@ do
     c.stats.minCellVoltage ~= nil and math.abs(c.stats.minCellVoltage - 3.7) < 1e-9)
   check("no cell count, no cell voltage", r.stats.minCellVoltage == nil)
 
+  -- Auto-detect (batteryConfig.cellCount 0) takes the cell count the radio reads from Cel#
+  -- (session.telemetryCellCount), as EdgeTX does; a configured count is taken before it.
+  local auto = newFlightStats()
+  tick(auto, true, true)
+  tick(auto, true, true, sample(1500, 10, {governorState = 4, batteryConfig = {cellCount = 0}, telemetryCellCount = 6}))
+  check("auto-detect uses the Cel# count (22.2 V over 6 cells)",
+    auto.stats.minCellVoltage ~= nil and math.abs(auto.stats.minCellVoltage - 3.7) < 1e-9,
+    tostring(auto.stats.minCellVoltage))
+  local configured = newFlightStats()
+  tick(configured, true, true)
+  tick(configured, true, true, sample(1500, 10, {governorState = 4, batteryConfig = {cellCount = 4}, telemetryCellCount = 6}))
+  check("a configured count is taken before Cel# (22.2 V over 4 cells)",
+    configured.stats.minCellVoltage ~= nil and math.abs(configured.stats.minCellVoltage - 5.55) < 1e-9,
+    tostring(configured.stats.minCellVoltage))
+  local unknown = newFlightStats()
+  tick(unknown, true, true)
+  tick(unknown, true, true, sample(1500, 10, {governorState = 4, batteryConfig = {cellCount = 0}}))
+  check("auto-detect without Cel# has no cell voltage", unknown.stats.minCellVoltage == nil)
+
   local before = r.stats.rpm.count
   tick(r, true, true, {governorState = 4, rpm = nil})
   check("a missing value is skipped, not recorded as zero", r.stats.rpm.count == before)
@@ -244,6 +263,29 @@ do
   check("reconnect closes the flight and clears the landing", fs.stats.landing == nil)
 end
 
+print("the landing takes the cell count from Cel# on auto-detect")
+do
+  local fs = newFlightStats()
+  tick(fs, true, false)
+  tick(fs, true, true)
+  tick(fs, true, true, sample(2000, 30, {throttlePercent = 60, voltage = 22.2}))
+  tick(fs, true, false, {voltage = 21.0, batteryConfig = {cellCount = 0}, telemetryCellCount = 6})
+  check("auto-detect with Cel# = 6 gives the landing 6 cells",
+    fs.stats.landing ~= nil and fs.stats.landing.cells == 6,
+    fs.stats.landing and tostring(fs.stats.landing.cells) or "nil")
+end
+
+print("the landing has no cell count when auto-detect has no Cel#")
+do
+  local fs = newFlightStats()
+  tick(fs, true, false)
+  tick(fs, true, true)
+  tick(fs, true, true, sample(2000, 30, {throttlePercent = 60, voltage = 22.2}))
+  tick(fs, true, false, {voltage = 21.0, batteryConfig = {cellCount = 0}})
+  check("the landing is set, its cell count is unknown",
+    fs.stats.landing ~= nil and fs.stats.landing.voltage == 21.0 and fs.stats.landing.cells == nil)
+end
+
 print("the landing is dropped when the next flight starts")
 do
   local fs = newFlightStats()
@@ -257,6 +299,22 @@ do
     fs.stats.landing ~= nil)
   tick(fs, true, true, sample(2000, 30, {throttlePercent = 60, voltage = 22.0}))
   check("the next flight clears the landing", fs.stats.landing == nil)
+end
+
+-- A link that has not yet confirmed the owner's UID may be another flight controller (#2345): its
+-- samples are not counted in the flight's extremes until the UID matches.
+print("samples of a link whose UID is not confirmed are not counted")
+do
+  local fs = newFlightStats()
+  tick(fs, true, false)
+  tick(fs, true, true)
+  tick(fs, true, true, {throttlePercent = 60, tempEsc = 40})
+  local mode = tick(fs, true, true, {throttlePercent = 60, tempEsc = 90, flightLinkUnconfirmed = true})
+  check("the flight stays in flight while the UID is unconfirmed", mode == "inflight", tostring(mode))
+  check("an unconfirmed sample is not in the flight's maximum",
+    fs.stats.maxTempEsc == 40, tostring(fs.stats.maxTempEsc))
+  tick(fs, true, true, {throttlePercent = 60, tempEsc = 70, flightLinkUnconfirmed = false})
+  check("once the UID matches, samples count again", fs.stats.maxTempEsc == 70, tostring(fs.stats.maxTempEsc))
 end
 
 -- Issue #2372: the headspeed band of each PID profile (maxRpmP1..3, minRpmP1..3). Both ends
@@ -338,6 +396,72 @@ do
     grown < 0.5, string.format("%.2f KB", grown))
   check("the bands were kept during those ticks",
     m.bands.maxRpmP1 ~= nil and m.bands.maxRpmP2 ~= nil and m.bands.maxRpmP3 ~= nil)
+end
+
+print("the flight log's claim on the record (#2345)")
+do
+  local fs = newFlightStats()
+  tick(fs, true, false)
+  check("a preflight record does not hold a flight", fs:holdsFlight() == false)
+  tick(fs, true, true)
+  check("arming does not hold a flight", fs:holdsFlight() == false)
+  tick(fs, true, true, sample(2000, 30, {throttlePercent = 60}))
+  check("a flight that flew holds its flight", fs:holdsFlight() == true)
+  tick(fs, true, false)
+  check("disarming keeps the flight", fs:holdsFlight() == true)
+  tick(fs, true, true)
+  check("re-arming claims no flight", fs:holdsFlight() == false)
+  tick(fs, true, false)
+  check("a short arm-and-disarm after a flight holds no flight", fs:holdsFlight() == false)
+end
+
+print("a held flight keeps its record across a reconnect")
+do
+  local fs = newFlightStats()
+  tick(fs, true, true)
+  tick(fs, true, true, sample(2000, 30, {throttlePercent = 60}))
+  check("the flight is recorded before the drop", fs.stats.maxRpm == 2000)
+  check("the link loss is offline", tick(fs, false, true) == "offline")
+  check("the reconnect of a held flight stays inflight",
+    tick(fs, true, true, {flightHeld = true}) == "inflight")
+  check("and keeps the extremes from before the drop", fs.stats.maxRpm == 2000 and fs:holdsFlight())
+end
+
+print("a reconnect that is not a held flight starts clean")
+do
+  local fs = newFlightStats()
+  tick(fs, true, true)
+  tick(fs, true, true, sample(2000, 30, {throttlePercent = 60}))
+  tick(fs, false, true)
+  tick(fs, true, true, {flightHeld = false})
+  check("without the hold the extremes are cleared", fs.stats.maxRpm == nil and not fs:holdsFlight())
+end
+
+print("a held flight that reconnects armed keeps its record when the arm state is unknown offline")
+do
+  -- The session reports isArmed as nil while the link is down, so the offline tick sees
+  -- armed=false and the reconnect looks like a new arming unless the hold is honoured.
+  local fs = newFlightStats()
+  tick(fs, true, true)
+  tick(fs, true, true, sample(2000, 30, {throttlePercent = 60}))
+  check("the link loss with the arm state unknown is offline", tick(fs, false, nil) == "offline")
+  check("the armed reconnect of a held flight stays inflight",
+    tick(fs, true, true, {flightHeld = true}) == "inflight")
+  check("and keeps the extremes from before the drop", fs.stats.maxRpm == 2000 and fs:holdsFlight())
+  check("the next flying tick keeps them too",
+    tick(fs, true, true, sample(1800, 30, {throttlePercent = 60})) == "inflight"
+    and fs.stats.maxRpm == 2000)
+end
+
+print("a new arming after a held flight's reconnect has ended starts clean")
+do
+  local fs = newFlightStats()
+  tick(fs, true, true)
+  tick(fs, true, true, sample(2000, 30, {throttlePercent = 60}))
+  tick(fs, false, nil)
+  check("a reconnect armed without the hold is a new arming",
+    tick(fs, true, true, {flightHeld = false}) == "armed")
+  check("and clears the extremes", fs.stats.maxRpm == nil and not fs:holdsFlight())
 end
 
 print(string.rep("-", 60))

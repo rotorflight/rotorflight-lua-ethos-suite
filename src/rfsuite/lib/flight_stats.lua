@@ -211,6 +211,8 @@ function FlightStats:land(s, read)
   local voltage = tonumber((read(s, "voltage"))) -- read() also returns the unit
   if voltage == nil then return end
   local cells = s.batteryConfig and tonumber(s.batteryConfig.cellCount)
+  -- A configured count of 0 is auto-detect: the count comes from Cel#, as in live_sensors.
+  if cells == nil or cells <= 0 then cells = tonumber(s.telemetryCellCount) end
   self.stats.landing = {voltage = voltage, cells = cells}
 end
 
@@ -220,6 +222,13 @@ function FlightStats:reset()
   self.flown = false
   self.lastArmed = false
   self:clear()
+end
+
+-- True while the record holds the statistics of a flight that flew. Arming clears it, so an
+-- armed-and-disarmed flight that never left the ground has none, and the flight log writes
+-- that flight without them (#2345).
+function FlightStats:holdsFlight()
+  return self.flown == true
 end
 
 function flight_stats.new()
@@ -242,8 +251,10 @@ function FlightStats:update(s, read, now)
     if self.lastMcuId and self.lastMcuId ~= mcuId then self:reset() end
     self.lastMcuId = mcuId
   end
-  -- The link is back: a finished flight is closed, the extremes start empty.
-  if connected and not self.prevConnected then
+  -- The link is back: a finished flight is closed, the extremes start empty. A flight the flight
+  -- timer still holds (s.flightHeld, set by the session) is the same flight: its extremes from
+  -- before the drop stay, so the flight log writes them with the flight (#2345).
+  if connected and not self.prevConnected and not s.flightHeld then
     if previous == "postflight" or previous == "offline" then self:reset() else self:clear() end
   end
 
@@ -271,11 +282,14 @@ function FlightStats:update(s, read, now)
   end
 
   -- `flown` is set exactly while the phase is inflight, postflight or offline.
+  -- A held flight that reconnects armed is the same flight: the session reports the arm state
+  -- as unknown while the link is down, so the offline tick has lastArmed=false, and this must
+  -- not start a new arming (which would clear the extremes of the flight the timer still holds).
   local mode
   if self.flown and not connected then
     self.flown = true
     mode = "offline"
-  elseif armed and not self.lastArmed then
+  elseif armed and not self.lastArmed and not (self.flown and s.flightHeld == true) then
     self.flown = false
     mode = "armed"
   elseif flying then
@@ -293,39 +307,44 @@ function FlightStats:update(s, read, now)
 
   if mode == "inflight" then
     if previous == "preflight" or previous == "armed" then self:clear() end
+    -- A link that has not yet confirmed the owner's UID may be another flight controller: its samples
+    -- stay out of the flight's extremes until the UID matches (#2345). The phase still follows the link.
+    local sampling = s.flightLinkUnconfirmed ~= true
     local stats, rpm, current, throttle = self.stats, nil, nil, nil
-    for i = 1, #ROWS, 3 do
-      local name = ROWS[i]
-      local value = read(s, name)
-      local gated = name == "rpm" or name == "current"
-      sample(stats, ROWS[i + 1], ROWS[i + 2], name, value, gated)
-      if name == "rpm" then rpm = tonumber(value)
-      elseif name == "current" then current = tonumber(value)
-      elseif name == "throttle_percent" then throttle = tonumber(value) end
-    end
-
-    now = now or os.clock()
-    if self.gateAt == nil or now >= self.gateAt then
-      self.gateAt = now + GATE_INTERVAL
-      local governor = tonumber(s.governorState)
-      if governor and governor >= 1 and governor <= 9 then self.govStateSeen = true end
-      local gate, need
-      if self.govStateSeen then
-        gate = POWERED_GOVERNOR_STATE[governor] == true
-        need = POWERED_HOLD_SAMPLES
-      else
-        gate = (rpm or 0) >= SPINNING_RPM
-          and ((throttle or 0) >= DRIVEN_THROTTLE_PERCENT or (current or 0) >= DRIVEN_CURRENT)
-        need = POWERED_HOLD_SAMPLES + POWERED_TAIL_SAMPLES
+    if sampling then
+      for i = 1, #ROWS, 3 do
+        local name = ROWS[i]
+        local value = read(s, name)
+        local gated = name == "rpm" or name == "current"
+        sample(stats, ROWS[i + 1], ROWS[i + 2], name, value, gated)
+        if name == "rpm" then rpm = tonumber(value)
+        elseif name == "current" then current = tonumber(value)
+        elseif name == "throttle_percent" then throttle = tonumber(value) end
       end
-      self.poweredSamples = gate and self.poweredSamples + 1 or 0
-      self.powered = self.poweredSamples >= need
-      offerRpm(self, rpm, s.pidProfile)
-      offerMin(self, self.currentLine, "current", "minCurrent", current)
-    end
-    local entry = stats.rpm
-    if rpm and entry and entry.avg > 0 then
-      self.headspeedVariancePct = math.floor(math.abs(rpm - entry.avg) / entry.avg * 100 + 0.5)
+
+      now = now or os.clock()
+      if self.gateAt == nil or now >= self.gateAt then
+        self.gateAt = now + GATE_INTERVAL
+        local governor = tonumber(s.governorState)
+        if governor and governor >= 1 and governor <= 9 then self.govStateSeen = true end
+        local gate, need
+        if self.govStateSeen then
+          gate = POWERED_GOVERNOR_STATE[governor] == true
+          need = POWERED_HOLD_SAMPLES
+        else
+          gate = (rpm or 0) >= SPINNING_RPM
+            and ((throttle or 0) >= DRIVEN_THROTTLE_PERCENT or (current or 0) >= DRIVEN_CURRENT)
+          need = POWERED_HOLD_SAMPLES + POWERED_TAIL_SAMPLES
+        end
+        self.poweredSamples = gate and self.poweredSamples + 1 or 0
+        self.powered = self.poweredSamples >= need
+        offerRpm(self, rpm, s.pidProfile)
+        offerMin(self, self.currentLine, "current", "minCurrent", current)
+      end
+      local entry = stats.rpm
+      if rpm and entry and entry.avg > 0 then
+        self.headspeedVariancePct = math.floor(math.abs(rpm - entry.avg) / entry.avg * 100 + 0.5)
+      end
     end
   end
 

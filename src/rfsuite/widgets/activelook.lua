@@ -156,6 +156,7 @@ local function sensor(widget, name)
   if name == "cell_voltage" then
     local voltage = tonumber(widget.voltage)
     local cellCount = widget.batteryConfig and tonumber(widget.batteryConfig.cellCount)
+    if cellCount == nil or cellCount <= 0 then cellCount = tonumber(widget.telemetryCellCount) end
     if voltage and cellCount and cellCount > 0 then return voltage / cellCount end
   end
   return nil
@@ -559,6 +560,7 @@ local function update(widget, snapshot)
   widget.rxMap = snapshot.rxMap
   widget.voltage = snapshot.voltage
   widget.batteryConfig = snapshot.batteryConfig
+  widget.telemetryCellCount = snapshot.telemetryCellCount
   widget.electricModel = engineType.isElectric(snapshot.batteryConfig, snapshot.smartfuelModelType)
   widget.consumption = snapshot.consumption
   widget.current = snapshot.current

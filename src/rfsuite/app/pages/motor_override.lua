@@ -32,6 +32,14 @@ local progressDialog = requireModule("app/progress_dialog.lua")
 local motorOverride = requireModule("lib/msp_motor_override.lua")
 local status = requireModule("lib/msp_status.lua")
 
+-- Codec only this page uses; freed when the page closes.
+local UNLOAD_PACKAGE_KEYS = {"rfsuite.lib.msp_motor_override"}
+local function unloadPageModules()
+  for i = 1, #UNLOAD_PACKAGE_KEYS do
+    package.loaded[UNLOAD_PACKAGE_KEYS[i]] = nil
+  end
+end
+
 -- A line of text across the whole screen.
 --
 -- form.addStaticText(line, nil, text) puts the text in that line's VALUE
@@ -339,6 +347,7 @@ local function open(opts)
     fields = {}
     headerHandle = nil
     if opts.setWakeupHandler then opts.setWakeupHandler(nil) end
+    unloadPageModules()
     if opts.onBack then opts.onBack() end
   end
 

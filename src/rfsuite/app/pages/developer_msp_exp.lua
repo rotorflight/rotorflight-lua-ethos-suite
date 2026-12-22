@@ -9,6 +9,14 @@ local settingsSave = requireModule("app/settings_save.lua")
 local mspExp = requireModule("lib/msp_experimental.lua")
 local eeprom = requireModule("lib/msp_eeprom.lua")
 
+-- Codec only this page uses; freed when the page closes.
+local UNLOAD_PACKAGE_KEYS = {"rfsuite.lib.msp_experimental"}
+local function unloadPageModules()
+  for i = 1, #UNLOAD_PACKAGE_KEYS do
+    package.loaded[UNLOAD_PACKAGE_KEYS[i]] = nil
+  end
+end
+
 local PAGE_TITLE = "@i18n(app.modules.settings.txt_developer)@ / @i18n(app.modules.msp_exp.name)@"
 local MSG_LOADING = "@i18n(app.msg_loading)@"
 local MSG_SAVING = "@i18n(app.msg_saving)@"
@@ -151,6 +159,7 @@ local function open(opts)
     if opts.setCleanupHandler then opts.setCleanupHandler(nil) end
     settings = nil
     fields = nil
+    unloadPageModules()
     if opts.onBack then opts.onBack() end
   end
 
