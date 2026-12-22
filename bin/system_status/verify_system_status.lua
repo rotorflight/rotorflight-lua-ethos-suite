@@ -254,6 +254,7 @@ local function newRig(source)
         load = function() return {} end,
         simulatedApiVersionMode = function() return false end,
         syncNameEnabled = function() return false end,
+        flightLogPolicy = function() return true, 0 end,
       }
     elseif name == "lib/smartfuel_reserve.lua" then
       return { applyPercent = function() end }

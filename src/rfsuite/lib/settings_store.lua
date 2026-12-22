@@ -41,6 +41,13 @@ local DEFAULTS = {
     -- visible side effect that shouldn't happen until opted into.
     syncname = false,
   },
+  -- The flight log (#2345): Tools -> Flight log -> Settings. Off by default, as in the EdgeTX
+  -- suite: nothing is written to the card until the pilot switches it on. An arm shorter than
+  -- min_seconds is a spool-up check rather than a flight and is not logged; 0 logs every arm.
+  flightlog = {
+    enabled = false,
+    min_seconds = 30,
+  },
   developer = {
     developer_mode = false,
     debug_logs = false,
@@ -331,6 +338,10 @@ local function normalize(settings)
   settings.general.battery_profile_startup = coerceBool(settings.general.battery_profile_startup, DEFAULTS.general.battery_profile_startup)
   settings.general.syncname = coerceBool(settings.general.syncname, DEFAULTS.general.syncname)
 
+  settings.flightlog = settings.flightlog or {}
+  settings.flightlog.enabled = coerceBool(settings.flightlog.enabled, DEFAULTS.flightlog.enabled)
+  settings.flightlog.min_seconds = clampNumber(settings.flightlog.min_seconds, DEFAULTS.flightlog.min_seconds, 0, 600)
+
   settings.developer = settings.developer or {}
   settings.developer.developer_mode = coerceBool(settings.developer.developer_mode, DEFAULTS.developer.developer_mode)
   settings.developer.debug_logs = coerceBool(settings.developer.debug_logs, DEFAULTS.developer.debug_logs)
@@ -573,6 +584,14 @@ end
 function settings_store.loggingSampleInterval(settings)
   local general = type(settings) == "table" and settings.general or nil
   return clampNumber(fieldValue(general, "log_sample_interval"), DEFAULTS.general.log_sample_interval, 1, 10)
+end
+
+-- Whether a finished flight is written to the flight log, and the shortest flight that is.
+function settings_store.flightLogPolicy(settings)
+  local flightlog = type(settings) == "table" and settings.flightlog or nil
+  local enabled = coerceBool(fieldValue(flightlog, "enabled"), DEFAULTS.flightlog.enabled) == true
+  local minSeconds = clampNumber(fieldValue(flightlog, "min_seconds"), DEFAULTS.flightlog.min_seconds, 0, 600)
+  return enabled, minSeconds
 end
 
 function settings_store.temperatureUnit(settings)

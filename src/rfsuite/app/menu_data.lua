@@ -216,6 +216,11 @@ local MENUS = {
       -- two write entries.
       {title = "@i18n(app.modules.copyprofiles.name)@", icon = "app/gfx/copy_profiles.png", script = "app/pages/copy_profiles.lua", lockedWhileArmed = true},
       {title = "@i18n(app.modules.profile_select.name)@", icon = "app/gfx/profile_select.png", script = "app/pages/profile_select.lua", lockedWhileArmed = true},
+      -- The flight log reads the card only, so it opens without a flight controller. It is the one
+      -- offline page locked while armed, as in the EdgeTX suite: it writes nothing to the flight
+      -- controller, but reading the whole file costs RAM and CPU the flight needs
+      -- (bin/armed_gating/suite_armed_gating.lua, rule 2d, names it as the exception).
+      {title = "@i18n(app.modules.flight_log.name)@", icon = "app/gfx/logs.png", script = "app/pages/flight_log.lua", offline = true, lockedWhileArmed = true},
       {title = "@i18n(app.modules.diagnostics.name)@", icon = "app/gfx/diagnostics.png", menuId = "diagnostics_menu", offline = true},
       {title = "@i18n(app.modules.settings.txt_developer)@", icon = "app/gfx/developer.png", menuId = "developer_menu", visibleWhen = function() return menu_data.developerModeEnabled == true end},
     },

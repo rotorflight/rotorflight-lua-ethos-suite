@@ -388,13 +388,24 @@ if ROOT_ENTRIES and MENUS then
 
   -- 2d. No entry anywhere may claim lockedWhileArmed on a page that is
   --     offline -- an offline page cannot touch the FC, so gating it would
-  --     be pure loss of function for the pilot.
+  --     be pure loss of function for the pilot. The exceptions are named
+  --     here, each with its reason, so a new one is a decision and not a slip.
+  local OFFLINE_LOCK_EXCEPTIONS = {
+    -- #2345: reading the whole flight log costs RAM and CPU the flight needs;
+    -- the EdgeTX suite locks its flight log while armed for the same reason.
+    ["app/pages/flight_log.lua"] = true,
+  }
   local offlineViolations = {}
+  local exceptionsSeen = {}
   local function audit(entries, path)
     for i = 1, #entries do
       local e = entries[i]
       if e.offline == true and e.lockedWhileArmed == true then
-        offlineViolations[#offlineViolations + 1] = path .. "/" .. tostring(e.title)
+        if e.script and OFFLINE_LOCK_EXCEPTIONS[e.script] then
+          exceptionsSeen[e.script] = true
+        else
+          offlineViolations[#offlineViolations + 1] = path .. "/" .. tostring(e.title)
+        end
       end
       if e.menuId then
         local sub = MENUS[e.menuId]
@@ -404,6 +415,8 @@ if ROOT_ENTRIES and MENUS then
   end
   audit(ROOT_ENTRIES, "root")
   check("no offline entry is gated", #offlineViolations == 0, table.concat(offlineViolations, ", "))
+  check("the flight log, the named exception, is offline and locked while armed",
+        exceptionsSeen["app/pages/flight_log.lua"] == true)
 
   -- 2e. Every connected leaf page is explicitly classified one way or the
   --     other -- i.e. someone looked at it. Reported as an inventory so a
