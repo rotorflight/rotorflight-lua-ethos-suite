@@ -119,12 +119,16 @@ end
 local Reader = {}
 Reader.__index = Reader
 
--- Whether something is at `path`, whatever it is. Used when the file cannot be opened: a file that
--- is there and cannot be opened is an error, a file that is not there is an empty log.
-local function exists(path)
-  if not (os and os.stat) then return false end
+-- What os.stat says about `path`, used after the file failed to open. os.stat answers nil for a
+-- path that is not there (the same convention as the dashboard's file checks). Anything else is an
+-- error: a folder or any other entry at the path, or a call that raised, where absence is not known.
+-- Without os.stat at all the reader cannot tell, and an absent file is the empty log.
+local function openFailure(path)
+  if not (os and os.stat) then return "missing" end
   local ok, info = pcall(os.stat, path)
-  return ok and type(info) == "table" and info.mode ~= 16
+  if not ok then return "error" end
+  if info == nil then return "missing" end
+  return "error"
 end
 
 -- `path` defaults to the flight log's file. The file is opened on creation and read by step().
@@ -147,10 +151,8 @@ function M.new(path, options)
   local file = io.open(self.path, "rb")
   if file then
     self.file = file
-  elseif exists(self.path) then
-    self.state = "error"
   else
-    self.state = "missing"
+    self.state = openFailure(self.path)
   end
   return self
 end

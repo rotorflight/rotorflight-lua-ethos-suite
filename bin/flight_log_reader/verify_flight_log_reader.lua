@@ -200,6 +200,22 @@ do
   io.open, os.stat = realOpen, realStat
   check("a file that is there but cannot be opened is the state error", locked.state == "error", tostring(locked.state))
   check("a file that is not there is the state missing", absent.state == "missing", tostring(absent.state))
+
+  -- A folder at the path, and an os.stat that raises, are not "not there": they are errors.
+  io.open = function(path, mode)
+    if path == "folder" or path == "raises" then return nil, "Is a directory" end
+    return realOpen(path, mode)
+  end
+  os.stat = function(path)
+    if path == "folder" then return {mode = 16, size = 0} end
+    if path == "raises" then error("stat failed") end
+    return nil
+  end
+  local folder = reader.new("folder")
+  local raises = reader.new("raises")
+  io.open, os.stat = realOpen, realStat
+  check("a folder at the path is the state error", folder.state == "error", tostring(folder.state))
+  check("an os.stat that raises is the state error, not missing", raises.state == "error", tostring(raises.state))
 end
 
 print("a duration or mAh that is not a usable number is not a flight's value")
