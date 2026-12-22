@@ -14,33 +14,26 @@
 -- learn about connection/battery state via the "session.update" topic (see
 -- tasks/session.lua). This module never reads or writes anything
 -- belonging to the system tool or the dashboard widget.
+--
+-- Loaded on the task's first wakeup, not when main.lua runs. Ethos calls a
+-- task's init and wakeup only on a model that has it turned on in its Lua page,
+-- and every Lua script on the radio shares one heap: loaded at boot, the modules
+-- below held about 400 KB on every model, Wingflight and Gripora models
+-- included, and with other scripts installed a radio ran out ("Lua has used too
+-- much RAM, it has been Killed"). bus and settings_store stay at boot: the tool
+-- and the dashboard load them anyway.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 local bus = requireModule("lib/bus.lua")
 local settingsStore = requireModule("lib/settings_store.lua")
-local mspCommon = requireModule("tasks/msp/common.lua")
-local mspTransportSelect = requireModule("tasks/msp/transport_select.lua")
-local Scheduler = requireModule("tasks/scheduler.lua")
-local telemetrySensors = requireModule("lib/telemetry_sensors.lua")
--- mspQueue is constructed with mspCommon explicitly, and handed to
--- session.lua the same way -- see the comment atop tasks/msp/queue.lua for
--- why nothing here may loadfile() its own second copy of either.
-local mspQueue = requireModule("tasks/msp/queue.lua").new(mspCommon)
-local session = requireModule("tasks/session.lua")
-local logging = requireModule("tasks/logging.lua")
--- Follows "session.update"; registerSubtasks() clocks its timed waits
-local tuneHistory = requireModule("tasks/tune_history.lua")
-local audioEvents = requireModule("tasks/audio_events.lua")
-local audioSwitches = requireModule("tasks/audio_switches.lua")
--- FC alerts as system toasts (Ethos 26.2+); does nothing without system.toast
-local statusToasts = requireModule("tasks/status_toasts.lua")
-local scheduler = Scheduler.new()
-local taskWatchdog = requireModule("lib/task_watchdog.lua")
+-- Set by loadSteps below, on the first wakeup.
+local mspCommon, mspTransportSelect, Scheduler, telemetrySensors, mspQueue, session,
+      logging, tuneHistory, audioEvents, audioSwitches, statusToasts, scheduler,
+      taskWatchdog, watchdog
 -- The same 3 s the tool waits for a heartbeat (app/tool.lua's
 -- TASK_STATUS_TIMEOUT): the pipeline is rebuilt at the moment the task would
 -- otherwise start being reported as missing.
 local WATCHDOG_STALL_SECONDS = 3
-local watchdog = taskWatchdog.new(WATCHDOG_STALL_SECONDS)
 
 local TASK_STATUS_INTERVAL = 0.5
 local MEMORY_LOG_INTERVAL = 5
@@ -234,9 +227,75 @@ end
 local started = false -- the one-time part of taskInit() has run
 local ready = false   -- finishInit() has run
 
--- The part of the first init that needs the settings, run by taskWakeup() once
--- they are read.
+-- Published before the queue exists: held here, then queued by finishInit().
+local pendingMspRequests = {}
+
+local function onMspRequest(message)
+  if not ready then
+    if message and message.clearQueue then
+      for i = #pendingMspRequests, 1, -1 do pendingMspRequests[i] = nil end
+      if not message.command then return end
+    end
+    pendingMspRequests[#pendingMspRequests + 1] = message
+    return
+  end
+  if message and message.clearQueue then
+    mspQueue:clear()
+    if not message.command then return end
+  end
+  if message and message.sessionBatteryProfile ~= nil and type(session.setBatteryProfile) == "function" then
+    local originalProcessReply = message.processReply
+    local selectedProfile = message.sessionBatteryProfile
+    message.processReply = function(msg, buf)
+      session.setBatteryProfile(selectedProfile)
+      if originalProcessReply then originalProcessReply(msg, buf) end
+    end
+  end
+  mspQueue:add(message)
+end
+
+-- One module a step; taskWakeup() runs as many a call as the instruction
+-- limit leaves room for. mspQueue is constructed with mspCommon explicitly, and
+-- handed to session.lua the same way -- see the comment atop
+-- tasks/msp/queue.lua for why nothing here may loadfile() its own second copy
+-- of either.
+local loadSteps = {
+  function() mspCommon = requireModule("tasks/msp/common.lua") end,
+  function() mspTransportSelect = requireModule("tasks/msp/transport_select.lua") end,
+  function()
+    Scheduler = requireModule("tasks/scheduler.lua")
+    scheduler = Scheduler.new()
+  end,
+  function()
+    taskWatchdog = requireModule("lib/task_watchdog.lua")
+    watchdog = taskWatchdog.new(WATCHDOG_STALL_SECONDS)
+  end,
+  function() telemetrySensors = requireModule("lib/telemetry_sensors.lua") end,
+  function() mspQueue = requireModule("tasks/msp/queue.lua").new(mspCommon) end,
+  function() session = requireModule("tasks/session.lua") end,
+  function() logging = requireModule("tasks/logging.lua") end,
+  -- Follows "session.update"; registerSubtasks() clocks its timed waits
+  function() tuneHistory = requireModule("tasks/tune_history.lua") end,
+  function() audioEvents = requireModule("tasks/audio_events.lua") end,
+  function() audioSwitches = requireModule("tasks/audio_switches.lua") end,
+  -- FC alerts as system toasts (Ethos 26.2+); does nothing without system.toast
+  function() statusToasts = requireModule("tasks/status_toasts.lua") end,
+}
+local loadStepIndex = 1
+
+-- Optional (Ethos 26.1.3+): without it every step runs in the first call.
+local getInstructionsUsage = system and system.getInstructionsUsage
+-- Percent of the call's instruction limit after which no further step starts.
+local LOAD_INSTRUCTION_LIMIT = 50
+
+-- The part of the first init that needs the modules and the settings, run by
+-- taskWakeup() once both are there.
 local function finishInit()
+  transport, protocol, moduleNumber = mspTransportSelect.select()
+  mspCommon.setTransport(transport)
+  session.setTelemetrySensors(telemetrySensors)
+  logging.setTelemetrySensors(telemetrySensors)
+  audioSwitches.setTelemetrySensors(telemetrySensors)
   local initialSettings = settingsStore.load()
   logging.setSettings(initialSettings)
   audioEvents.setSettings(initialSettings)
@@ -249,6 +308,12 @@ local function finishInit()
   end
   registerSubtasks()
   ready = true
+  -- In the order they were published.
+  for i = 1, #pendingMspRequests do
+    onMspRequest(pendingMspRequests[i])
+    pendingMspRequests[i] = nil
+  end
+  publishTaskStatus()
 end
 
 local function taskInit()
@@ -258,32 +323,18 @@ local function taskInit()
     return
   end
   started = true
-  transport, protocol, moduleNumber = mspTransportSelect.select()
-  mspCommon.setTransport(transport)
-  session.setTelemetrySensors(telemetrySensors)
-  logging.setTelemetrySensors(telemetrySensors)
-  audioSwitches.setTelemetrySensors(telemetrySensors)
-  publishTaskStatus()
+  -- Before the modules: a request published while they load is held, not lost.
   bus.subscribe("settings.update", onSettingsUpdate)
-  bus.subscribe("msp.request", function(message)
-    if message and message.clearQueue then
-      mspQueue:clear()
-      if not message.command then return end
-    end
-    if message and message.sessionBatteryProfile ~= nil and type(session.setBatteryProfile) == "function" then
-      local originalProcessReply = message.processReply
-      local selectedProfile = message.sessionBatteryProfile
-      message.processReply = function(msg, buf)
-        session.setBatteryProfile(selectedProfile)
-        if originalProcessReply then originalProcessReply(msg, buf) end
-      end
-    end
-    mspQueue:add(message)
-  end)
+  bus.subscribe("msp.request", onMspRequest)
 end
 
 local function taskWakeup()
   if not ready then
+    while loadStepIndex <= #loadSteps do
+      loadSteps[loadStepIndex]()
+      loadStepIndex = loadStepIndex + 1
+      if getInstructionsUsage and getInstructionsUsage() >= LOAD_INSTRUCTION_LIMIT then return end
+    end
     -- A slice of settings.ini per tick: in one go it can take more than half of
     -- the instructions Ethos allows this callback.
     if settingsStore.loadStep() then finishInit() end

@@ -18,7 +18,8 @@ know that this codebase already tried the opposite and measured it losing.
 
 The three top-level subsystems (`app/tool.lua`'s system tool,
 `widgets/dashboard.lua`, `tasks/background.lua`'s background task) are all
-`loadfile()`'d and `init()`'d unconditionally at boot, not behind a
+`loadfile()`'d and `init()`'d unconditionally at boot (the background task's
+own modules then load on its first wakeup, see §10.3), not behind a
 deferred/proxy registration layer, specifically because on-device testing
 showed the lazy version *grew* retained RAM over a session more than just
 paying the eager cost once at startup does. Don't reintroduce a lazy
@@ -62,7 +63,7 @@ behavior) when a module is:
 
 Do **not** bother self-caching a module that's only ever `loadfile()`'d
 once by a long-lived subsystem (e.g. something `tasks/session.lua` or
-`tasks/background.lua` loads once at task init) — there's nothing
+`tasks/background.lua` loads once, on the task's first wakeup) — there's nothing
 repeated to cache against.
 
 The idiom, verbatim, matching `lib/bus.lua`'s own (the pattern's origin
@@ -470,6 +471,24 @@ A module another subsystem already owns is left alone, matching
 `app/setup_wizard_ui.lua`'s `notLoaded()` pattern, and tasks that use one of
 those modules look it up in `package.loaded` on each use rather than holding
 a reference that would keep a second copy alive.
+
+### 10.3 The background task loads its modules on its first wakeup
+
+Every Lua script on the radio shares one heap, and Ethos calls a task's `init`
+and `wakeup` only on a model that has the task turned on in its Lua page. The
+task stays registered at boot, as §1 requires, but `tasks/background.lua` loads
+session, logging, the MSP queue and the rest from its first `wakeup`
+(`loadSteps`), as many a call as half the instruction limit allows. Loaded when
+`main.lua` ran, they held their memory on every model, also where the task is
+off. A pilot with Rotorflight, Wingflight and seven other scripts on an X20RS
+had the scripts killed with "Lua has used too much RAM". In the X20RS
+simulator (Ethos 26.2.1) with the same scripts, on a model with the Rotorflight
+task off, Lua used 1.46 MB with the modules loaded at boot and 1.25 MB with
+this. Gripora and Wingflight load their tasks the same way.
+
+Requests published to `msp.request` before the queue exists are held and
+queued, in order, once it does. Modules loaded once stay loaded after a model
+switch to a model with the task off.
 
 ## 11. The C stack is a second budget, and it has exactly one unbounded term
 
