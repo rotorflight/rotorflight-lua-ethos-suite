@@ -55,14 +55,24 @@ local CLEAR_FRAME_CAP = 2
 local mspSeq = 0
 local mspRemoteSeq = 0
 local mspRxBuf = {}
+-- True once mspPollReply() has handed mspRxBuf to a reply callback, which may
+-- keep it: the next reply then gets a table of its own. Until then a reset
+-- clears the one it has.
+local mspRxHandedOut = false
 local mspRxError = false
 local mspRxSize = 0
 local mspRxReq = 0
 local mspStarted = false
 local mspLastReq = 0
 local mspLastReqIsWrite = false
+-- The request being sent, reused from one request to the next: mspTxLen bytes
+-- of it are the request, whatever is left past them is not.
 local mspTxBuf = {}
+local mspTxLen = 0
 local mspTxIdx = 1
+-- One frame's payload, refilled for every frame: both transports copy it
+-- before mspSend() returns.
+local txFrame = {}
 -- The framing new requests are built in, and the one the request in flight
 -- was built in: a fallback mid-request must not relabel its remaining frames.
 local mspFraming = 2
@@ -117,28 +127,39 @@ local TX_REFUSAL_CAP = 10
 local mspTxRefusals = 0
 
 local function mspClearTxBuf()
-  mspTxBuf, mspTxIdx = {}, 1
+  mspTxLen, mspTxIdx = 0, 1
   mspTxRefusals = 0
+end
+
+-- Empties the reply being assembled.
+local function resetRxBuf()
+  if mspRxHandedOut then
+    mspRxBuf = {}
+    mspRxHandedOut = false
+  else
+    for i = #mspRxBuf, 1, -1 do mspRxBuf[i] = nil end
+  end
 end
 
 -- Process TX buffer into protocol-sized packets; returns true while more
 -- frames remain to be sent.
 local function mspProcessTxQ()
-  if #mspTxBuf == 0 then return false end
+  if mspTxLen == 0 then return false end
 
-  local payload = {}
+  local payload = txFrame
   payload[1] = mkStatusByte(mspTxIdx == 1)
   local seq, idx = mspSeq, mspTxIdx -- restored when the transport refuses the frame
   mspSeq = (mspSeq + 1) & 0x0F
 
   local limit = maxTx()
   local i = 2
-  while (i <= limit) and (mspTxIdx <= #mspTxBuf) do
+  while (i <= limit) and (mspTxIdx <= mspTxLen) do
     payload[i] = mspTxBuf[mspTxIdx]
     mspTxIdx = mspTxIdx + 1
     i = i + 1
   end
-  for j = i, limit do payload[j] = payload[j] or 0 end
+  for j = i, limit do payload[j] = 0 end
+  for j = #payload, limit + 1, -1 do payload[j] = nil end
 
   -- Only an explicit true is a handoff. false (queue full) and nil (no sensor,
   -- nothing queued) are both refusals, and a frame dropped past the cap is
@@ -152,7 +173,7 @@ local function mspProcessTxQ()
   mspTxRefusals = 0
   if accepted then mspTxFrames = mspTxFrames + 1 end
 
-  if mspTxIdx > #mspTxBuf then
+  if mspTxIdx > mspTxLen then
     mspClearTxBuf()
     return false
   end
@@ -164,24 +185,30 @@ end
 -- layer; ignored otherwise.
 local function mspSendRequest(cmd, payload, isWrite)
   if type(payload) ~= "table" or not cmd or type(cmd) ~= "number" then return false end
-  if #mspTxBuf ~= 0 then return false end -- TX already busy
+  if mspTxLen ~= 0 then return false end -- TX already busy
 
   local len = #payload
   local cmd1 = cmd % 256
   local cmd2 = math_floor(cmd / 256) % 256
   local len1 = len % 256
   local len2 = math_floor(len / 256) % 256
+  local buf, n = mspTxBuf, 0
   if mspFraming == 3 then
+    buf[1], buf[2] = cmd1, cmd2
     if len < 0xFF then
-      mspTxBuf = {cmd1, cmd2, len}
+      buf[3] = len
+      n = 3
     else
-      mspTxBuf = {cmd1, cmd2, 0xFF, len1, len2}
+      buf[3], buf[4], buf[5] = 0xFF, len1, len2
+      n = 5
     end
   else
-    mspTxBuf = {0, cmd1, cmd2, len1, len2}
+    buf[1], buf[2], buf[3], buf[4], buf[5] = 0, cmd1, cmd2, len1, len2
+    n = 5
   end
   mspTxFraming = mspFraming
-  for i = 1, len do mspTxBuf[#mspTxBuf + 1] = payload[i] % 256 end
+  for i = 1, len do buf[n + i] = payload[i] % 256 end
+  mspTxLen = n + len
 
   mspLastReq = cmd
   mspLastReqIsWrite = isWrite and true or false
@@ -197,7 +224,8 @@ local function mspSendRequest(cmd, payload, isWrite)
   -- appended to the *next* command's payload. Reset all four here, so
   -- receivedReply()'s start flag is the only thing that may open a buffer.
   mspStarted = false
-  mspRxBuf, mspRxSize, mspRemoteSeq = {}, 0, 0
+  resetRxBuf()
+  mspRxSize, mspRemoteSeq = 0, 0
   mspRxError = false
 
   return true
@@ -214,7 +242,7 @@ local function receivedReply(payload)
   idx = idx + 1
 
   if start then
-    mspRxBuf = {}
+    resetRxBuf()
     mspRxError = (status & 0x80) ~= 0
 
     local version = (status >> 5) & 0x03
@@ -239,7 +267,8 @@ local function receivedReply(payload)
       mspRxSize = ((len2 & 0xFF) << 8) | (len1 & 0xFF)
     else
       mspStarted = false
-      mspRxBuf, mspRxSize, mspRemoteSeq = {}, 0, 0
+      resetRxBuf()
+      mspRxSize, mspRemoteSeq = 0, 0
       return nil
     end
 
@@ -255,7 +284,8 @@ local function receivedReply(payload)
       mspFramingFallbacks = mspFramingFallbacks + 1
       mspClearTxBuf()
       mspStarted = false
-      mspRxBuf, mspRxSize, mspRemoteSeq = {}, 0, 0
+      resetRxBuf()
+      mspRxSize, mspRemoteSeq = 0, 0
       return nil
     end
 
@@ -266,7 +296,8 @@ local function receivedReply(payload)
     -- reply's start frame no longer matched and the message waited out its
     -- retry window (issue #2653).
     if not mspStarted then
-      mspRxBuf, mspRxSize, mspRemoteSeq = {}, 0, 0
+      resetRxBuf()
+      mspRxSize, mspRemoteSeq = 0, 0
       return nil
     end
   else
@@ -279,7 +310,8 @@ local function receivedReply(payload)
         mspRxBreakSize = mspRxSize
       end
       mspStarted = false
-      mspRxBuf, mspRxSize, mspRemoteSeq = {}, 0, 0
+      resetRxBuf()
+      mspRxSize, mspRemoteSeq = 0, 0
       return nil
     end
   end
@@ -345,6 +377,7 @@ local function mspPollReply()
       local ok, done = pcall(receivedReply, pkt)
       if ok and done then
         mspLastReq = 0
+        mspRxHandedOut = true
         return mspRxReq, mspRxBuf, mspRxError
       end
     end
@@ -361,7 +394,8 @@ end
 local function mspForgetRequest()
   mspLastReq = 0
   mspStarted = false
-  mspRxBuf, mspRxSize, mspRemoteSeq = {}, 0, 0
+  resetRxBuf()
+  mspRxSize, mspRemoteSeq = 0, 0
   mspRxError = false
 end
 
@@ -381,7 +415,8 @@ local function mspClearBufs()
   mspClearTxBuf()
   mspLastReq = 0
   mspStarted = false
-  mspRxBuf, mspRxSize, mspRemoteSeq = {}, 0, 0
+  resetRxBuf()
+  mspRxSize, mspRemoteSeq = 0, 0
   mspRxError = false
   if transport then
     for _ = 1, CLEAR_FRAME_CAP do

@@ -2106,6 +2106,10 @@ bus.subscribe("rx.map.saved", onRxMapSaved)
 -- lib/diy_sensor.lua's own existing-sensor check means this is a no-op
 -- write rather than a duplicate if something else also broadcasts at the
 -- same appId).
+-- The local estimator's inputs, refilled every 0.5 s: SmartFuel:update() reads
+-- them and keeps none.
+local fuelInputs = {}
+
 local function updateFuel(protocol)
   if not telemetrySensors then return end
   if session.smartfuelMode == nil or not session.batteryConfig then
@@ -2123,18 +2127,18 @@ local function updateFuel(protocol)
       percent = ensureSmartfuelReserve().applyPercent(raw, bc.consumptionWarningPercentage)
     end
   else
-    percent, settling = ensureLocalSmartFuel():update({
-      voltage = telemetrySensors.getValue(protocol, "voltage"),
-      consumption = telemetrySensors.getValue(protocol, "consumption"),
-      cellCount = bc.cellCount,
-      minV = bc.vbatMinCell,
-      fullV = bc.vbatFullCell,
-      packCapacity = batteryProfileCapacity(bc, session.batteryProfile),
-      voltageFallPerSecond = session.smartfuelVoltageFallPerSecond,
-      chargeDropPerSecond = session.smartfuelChargeDropPerSecond,
-      warningPercent = bc.consumptionWarningPercentage,
-      isArmed = session.isArmed,
-    })
+    local inputs = fuelInputs
+    inputs.voltage = telemetrySensors.getValue(protocol, "voltage")
+    inputs.consumption = telemetrySensors.getValue(protocol, "consumption")
+    inputs.cellCount = bc.cellCount
+    inputs.minV = bc.vbatMinCell
+    inputs.fullV = bc.vbatFullCell
+    inputs.packCapacity = batteryProfileCapacity(bc, session.batteryProfile)
+    inputs.voltageFallPerSecond = session.smartfuelVoltageFallPerSecond
+    inputs.chargeDropPerSecond = session.smartfuelChargeDropPerSecond
+    inputs.warningPercent = bc.consumptionWarningPercentage
+    inputs.isArmed = session.isArmed
+    percent, settling = ensureLocalSmartFuel():update(inputs)
   end
 
   -- A nil while the estimator re-settles (after disarm the pack voltage rises as the

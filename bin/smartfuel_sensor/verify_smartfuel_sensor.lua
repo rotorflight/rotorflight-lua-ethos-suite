@@ -234,7 +234,7 @@ do
   local source = readFile(SESSION_PATH)
   check("updateFuel() calls refresh() during settling instead of skipping the push",
     source:find("if percent == nil and settling then", 1, true) ~= nil)
-  check("and the estimator's reason reaches it", source:find("percent, settling = ensureLocalSmartFuel():update({", 1, true) ~= nil)
+  check("and the estimator's reason reaches it", source:find("percent, settling = ensureLocalSmartFuel():update(inputs)", 1, true) ~= nil)
 end
 
 -- Integration: simulate updateFuel()'s cadence during a settling period and
