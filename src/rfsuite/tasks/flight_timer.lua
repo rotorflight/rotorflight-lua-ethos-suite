@@ -27,6 +27,8 @@ local state = {
   -- already folded into `session`; this is what makes it resumable.
   resumable = false,
   lostAt = nil,
+  -- Wall-clock start of the flight, "YYYY-MM-DD HH:MM:SS" (flight log, #2345).
+  startedAt = nil,
 }
 
 local function roundedSeconds(value)
@@ -60,7 +62,14 @@ local function currentFlightTime()
   return state.session - state.flightBase
 end
 
+-- The wall clock when a flight begins, for the flight log. Taken at the start of a flight and not
+-- at its end, so a flight held across a link loss keeps the time it started.
+local function wallClock()
+  return os.date("%Y-%m-%d %H:%M:%S")
+end
+
 function flight_timer.reset()
+  state.startedAt = nil
   state.start = nil
   state.live = 0
   state.session = 0
@@ -96,6 +105,7 @@ local function closeFlight(now)
     event = {
       finishedSegment = roundedSeconds(flown),
       session = roundedSeconds(state.session),
+      startedAt = state.startedAt,
     }
   end
   state.flightBase = state.session
@@ -149,11 +159,13 @@ function flight_timer.update(connected, armed, now)
         -- new record from here.
         event = addEvent(event, closeFlight(now))
         state.start = now
+        state.startedAt = wallClock()
         state.flightBase = state.session
         state.flightCounted = false
       end
     elseif not state.start then
       state.start = now
+      state.startedAt = wallClock()
       state.flightCounted = false
       state.flightBase = state.session
     end
