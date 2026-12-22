@@ -5019,6 +5019,12 @@
         }
       },
       "flight_log": {
+        "armed_stop": {
+          "english": "Locked while the model is armed. Reload after disarming.",
+          "max_length": 60,
+          "needs_translation": false,
+          "translation": "Gesperrt, solange das Modell armed ist. Nach dem Disarmen neu laden."
+        },
         "col_date": {
           "english": "Date",
           "max_length": 12,

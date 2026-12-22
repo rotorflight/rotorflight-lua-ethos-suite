@@ -1815,6 +1815,12 @@
           "translation": "Minimum flight length",
           "needs_translation": false,
           "max_length": 24
+        },
+        "armed_stop": {
+          "english": "Locked while the model is armed. Reload after disarming.",
+          "translation": "Locked while the model is armed. Reload after disarming.",
+          "needs_translation": false,
+          "max_length": 60
         }
       },
       "settings": {

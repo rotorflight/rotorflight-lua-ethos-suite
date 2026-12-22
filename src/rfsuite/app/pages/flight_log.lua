@@ -9,7 +9,8 @@
 --             (lib/flight_log.shouldLog, applied in tasks/session.lua when the flight ends).
 --
 -- The page is locked while armed (app/menu_data.lua): reading the whole file costs RAM and CPU
--- the flight needs.
+-- the flight needs. The lock holds for the page's whole life, not only at the opening: arming
+-- while the page is open stops the read at once, and Reload is off until the model is disarmed.
 --
 -- The battery tab of the EdgeTX suite follows with the pack registry (#2903).
 --
@@ -36,6 +37,7 @@ local T = {
   loading = "@i18n(app.modules.flight_log.loading)@",
   noFlights = "@i18n(app.modules.flight_log.no_flights)@",
   readFailed = "@i18n(app.modules.flight_log.read_failed)@",
+  armedStop = "@i18n(app.modules.flight_log.armed_stop)@",
   summary = "@i18n(app.modules.flight_log.summary)@",
   colDate = "@i18n(app.modules.flight_log.col_date)@",
   colModel = "@i18n(app.modules.flight_log.col_model)@",
@@ -140,13 +142,33 @@ local function open(opts)
   opts = opts or {}
   local disposed = false
   local headerHandle = nil
-  local state = {tab = TAB_FLIGHTS, model = nil, flight = nil, page = 1}
-  local allReader = flightLogReader.new()
+  local state = {tab = TAB_FLIGHTS, model = nil, flight = nil, page = 1, modelPage = 1}
+  -- The model is armed, from the session the bus publishes. The subscription lasts as long as the
+  -- page, so arming while the page is open is seen too.
+  local armed = false
+  local sessionHandler = nil
+  local allReader = nil
   local modelReader = nil
   local settings, original = nil, nil
   -- Whether flights are written now; the Flights and Models tabs say so when they are not.
   local writingEnabled = settingsStore.flightLogPolicy(settingsStore.load())
   local render
+
+  -- A reader for the log, or for one model's flights. While armed it is stopped before it reads.
+  local function newReader(model)
+    local reader = flightLogReader.new(nil, model and {model = model} or nil)
+    if armed then reader:stop() end
+    return reader
+  end
+
+  local function unsubscribeSession()
+    if sessionHandler then
+      bus.unsubscribe("session.update", sessionHandler)
+      sessionHandler = nil
+    end
+  end
+
+  allReader = newReader()
 
   local function closeReaders()
     allReader:close()
@@ -221,6 +243,7 @@ local function open(opts)
     if disposed then return end
     disposed = true
     closeReaders()
+    unsubscribeSession()
     settings, original = nil, nil
     if opts.setWakeupHandler then opts.setWakeupHandler(nil) end
     if opts.setCleanupHandler then opts.setCleanupHandler(nil) end
@@ -254,6 +277,7 @@ local function open(opts)
       state.tab = tab
       state.flight = nil
       state.page = 1
+      state.modelPage = 1
       if tab == TAB_SETTINGS then
         settings = settingsStore.load()
         original = settingsStore.clone(settings)
@@ -265,15 +289,16 @@ local function open(opts)
   end
 
   local function reload()
-    if disposed or state.tab == TAB_SETTINGS then return end
+    if disposed or state.tab == TAB_SETTINGS or armed then return end
     allReader:close()
-    allReader = flightLogReader.new()
+    allReader = newReader()
     if state.model then
       modelReader:close()
-      modelReader = flightLogReader.new(nil, {model = state.model})
+      modelReader = newReader(state.model)
     end
     state.flight = nil
     state.page = 1
+    state.modelPage = 1
     render()
   end
 
@@ -283,7 +308,7 @@ local function open(opts)
     state.tab = TAB_FLIGHTS
     state.flight = nil
     state.page = 1
-    modelReader = flightLogReader.new(nil, {model = name})
+    modelReader = newReader(name)
     render()
   end
 
@@ -294,6 +319,11 @@ local function open(opts)
 
   local function setPage(page)
     state.page = page
+    render()
+  end
+
+  local function setModelPage(page)
+    state.modelPage = page
     render()
   end
 
@@ -319,22 +349,23 @@ local function open(opts)
     return activeButton
   end
 
-  local function addPager(width, first, last, total, pages)
+  -- The pager of a table: Prev and Next move `current` through `pages`, by `goTo`.
+  local function addPager(width, first, last, total, pages, current, goTo)
     local line = form.addLine("")
     local y, h = lineArea(line)
     local buttonW = math.floor(width / 4)
     local prev = form.addButton(line, {x = 0, y = y, w = buttonW, h = h}, {
       text = T.prev,
-      press = function() if state.page > 1 then setPage(state.page - 1) end end,
+      press = function() if current() > 1 then goTo(current() - 1) end end,
     })
     form.addStaticText(line, {x = buttonW + 4, y = y, w = width - 2 * buttonW - 8, h = h},
       string.format(T.range, first, last, total), CENTERED or LEFT)
     local nextButton = form.addButton(line, {x = width - buttonW, y = y, w = buttonW, h = h}, {
       text = T.next,
-      press = function() if state.page < pages then setPage(state.page + 1) end end,
+      press = function() if current() < pages then goTo(current() + 1) end end,
     })
-    if prev.enable then prev:enable(state.page > 1) end
-    if nextButton.enable then nextButton:enable(state.page < pages) end
+    if prev.enable then prev:enable(current() > 1) end
+    if nextButton.enable then nextButton:enable(current() < pages) end
   end
 
   local function buildFlights(reader, width)
@@ -369,7 +400,9 @@ local function open(opts)
         row.mah and tostring(math.floor(row.mah + 0.5)) or "-",
       }, function() openFlight(row) end)
     end
-    if total > PAGE_ROWS then addPager(width, first, last, total, pages) end
+    if total > PAGE_ROWS then
+      addPager(width, first, last, total, pages, function() return state.page end, setPage)
+    end
   end
 
   local function buildModels(reader, width)
@@ -378,13 +411,25 @@ local function open(opts)
       return
     end
     common.addTextLine(string.format(T.summary, reader.flights, duration(reader.seconds)))
+
+    -- Paged like the flights: one callback renders at most PAGE_ROWS models, so a long list of
+    -- models cannot exceed the callback's instruction limit.
+    local models = reader:modelList()
+    local total = #models
+    local pages = math.max(1, math.ceil(total / PAGE_ROWS))
+    if state.modelPage > pages then state.modelPage = pages end
+    local first = (state.modelPage - 1) * PAGE_ROWS + 1
+    local last = math.min(total, first + PAGE_ROWS - 1)
+
     local cols = columns(width, MODEL_COLUMNS)
     addRow(width, cols, {T.colModel, T.colFlights, T.colDuration})
-    local models = reader:modelList()
-    for i = 1, #models do
+    for i = first, last do
       local model = models[i]
       addRow(width, cols, {model.model, tostring(model.flights), duration(model.seconds)},
         function() openModel(model.model) end)
+    end
+    if total > PAGE_ROWS then
+      addPager(width, first, last, total, pages, function() return state.modelPage end, setModelPage)
     end
   end
 
@@ -442,7 +487,7 @@ local function open(opts)
       onSave = confirmSave,
       onReload = reload,
     })
-    if headerHandle.setReloadEnabled then headerHandle.setReloadEnabled(state.tab ~= TAB_SETTINGS) end
+    if headerHandle.setReloadEnabled then headerHandle.setReloadEnabled(state.tab ~= TAB_SETTINGS and not armed) end
     updateSaveEnabled()
 
     local width = rightEdge(headerHandle)
@@ -455,6 +500,8 @@ local function open(opts)
       local reader = activeReader()
       if reader.state == "open" then
         common.addTextLine(T.loading)
+      elseif reader.state == "stopped" and not state.flight then
+        common.addTextLine(T.armedStop)
       else
         if reader.state == "error" then common.addTextLine(T.readFailed) end
         if state.flight then
@@ -481,9 +528,23 @@ local function open(opts)
     end)
   end
 
+  -- Subscribed after the first render: the bus may replay the latest session at once, and the
+  -- handler re-renders.
+  sessionHandler = bus.subscribe("session.update", function(snapshot)
+    if disposed then return end
+    local nowArmed = snapshot ~= nil and snapshot.isArmed == true
+    if nowArmed == armed then return end
+    armed = nowArmed
+    if armed then
+      allReader:stop()
+      if modelReader then modelReader:stop() end
+    end
+    render()
+  end)
+
   if opts.setWakeupHandler then
     opts.setWakeupHandler(function()
-      if disposed then return end
+      if disposed or armed then return end
       local reader = activeReader()
       if reader and reader.state == "open" and reader:step(LINES_PER_STEP) then render() end
     end)
@@ -493,6 +554,7 @@ local function open(opts)
     opts.setCleanupHandler(function()
       disposed = true
       closeReaders()
+      unsubscribeSession()
       settings, original = nil, nil
     end)
   end

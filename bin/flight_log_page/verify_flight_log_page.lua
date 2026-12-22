@@ -331,11 +331,17 @@ end
 -- Opening the page.
 -- ---------------------------------------------------------------------------
 local wakeup, leftPage = nil, false
+-- The page's cleanup: each page opened here is closed before the next one opens, as the menu does,
+-- so an earlier page does not stay subscribed to the session and redraw the screen.
+local cleanup = nil
 local function openOn(path)
+  if cleanup then cleanup() end
+  cleanup = nil
   flightLog.csvPath = function() return path end
   wakeup, leftPage = nil, false
   page.open({
     setWakeupHandler = function(fn) wakeup = fn end,
+    setCleanupHandler = function(fn) cleanup = fn end,
     onBack = function() leftPage = true end,
   })
 end
@@ -355,6 +361,13 @@ local function writeFile(path, text)
   local f = assert(realOpen(path, "wb"))
   f:write(text)
   f:close()
+end
+
+-- A line with statistics has all 22 columns, as lib/flight_log.lua writes it.
+local function full(line)
+  local fields = select(2, string.gsub(line, ",", "")) + 1
+  if fields == 5 then return line end
+  return line .. string.rep(",", 22 - fields)
 end
 
 local tmp = os.tmpname()
@@ -419,7 +432,7 @@ do
   writeFile(tmp, table.concat({
     HEADER,
     "2026-12-19,10:00:00,Alpha,,300,1000,4.10,4.30,1200,1400,,,,,10.5,80.2,30.5,55,7.90,8.10,,\n",
-    "2026-12-20,11:00:00,Beta,,600,2000\n",
+    full("2026-12-20,11:00:00,Beta,,600,2000") .. "\n",
     "garbage line\n",
     "2026-12-21,12:00:00,Alpha,,120\n",
   }))
@@ -506,7 +519,7 @@ print("paging")
 do
   local content = {HEADER}
   for i = 1, 45 do
-    content[#content + 1] = string.format("2026-01-01,%02d:00:00,Gamma,,60,100\n", i % 24)
+    content[#content + 1] = full(string.format("2026-01-01,%02d:00:00,Gamma,,60,100", i % 24)) .. "\n"
   end
   writeFile(tmp, table.concat(content))
   openOn(tmp)
@@ -544,7 +557,7 @@ do
   check("Next is off on the last page", button(TEXT.next).enabled == false)
 
   -- Reload: a flight written since is read in.
-  content[#content + 1] = "2026-01-02,08:00:00,Delta,,90,300\n"
+  content[#content + 1] = full("2026-01-02,08:00:00,Delta,,90,300") .. "\n"
   writeFile(tmp, table.concat(content))
   lastHeader.onReload()
   check("Reload reads the file again", same(screen(), loadingScreen("flights")), show(screen()))
@@ -602,6 +615,142 @@ do
   button(TEXT.tab_models).press()
   check("saved settings let another tab open without asking", lastDialog == nil and screen()[1] == tabs("models"))
   check("with writing saved off, Models says so", screen()[2] == TEXT.writing_off, screen()[2])
+end
+
+-- ---------------------------------------------------------------------------
+-- 5b. Models: paged like the flights, so a long list of models stays under the callback limit.
+-- ---------------------------------------------------------------------------
+print("models paging")
+do
+  local function contains(list, text)
+    for _, line in ipairs(list) do if line == text then return true end end
+    return false
+  end
+  local bus = requireModule("lib/bus.lua")
+  bus.publish("session.update", {isArmed = false})
+  local content = {HEADER}
+  for i = 1, 120 do content[#content + 1] = full(string.format("2026-12-21,10:00:00,M%03d,,60,100", i)) .. "\n" end
+  writeFile(tmp, table.concat(content))
+  openOn(tmp)
+  local guard = 0
+  repeat guard = guard + 1; wakeup() until screen()[#screen()] ~= TEXT.loading or guard > 100
+
+  local function countInstructions(fn)
+    local n = 0
+    debug.sethook(function() n = n + 1 end, "", 100)
+    fn()
+    debug.sethook()
+    return n * 100
+  end
+  local cost = countInstructions(function() button(TEXT.tab_models).press() end)
+  local s = screen()
+  local rows = 0
+  for _, text in ipairs(s) do if text:find(" | 1 | 1:00 | [>]", 1, true) then rows = rows + 1 end end
+  check("Models: 20 models on the first page, not all 120", rows == 20, "rows: " .. rows)
+  check("Models: the pager says 1-20 of 120", s[#s]:find("1-20 of 120", 1, true) ~= nil, s[#s])
+  check("Models: the first page is the first 20 by name", contains(s, "M001 | 1 | 1:00 | [>]")
+    and contains(s, "M020 | 1 | 1:00 | [>]") and not contains(s, "M021 | 1 | 1:00 | [>]"), show(s))
+  check("Models: one tab switch to a page of 20 costs well under the callback limit", cost < 15000,
+    "instructions: " .. cost)
+  check("Models: Prev is off on the first page", button(TEXT.prev).enabled == false)
+
+  button(TEXT.next).press()
+  s = screen()
+  check("Models: Next shows models 21 to 40", s[#s]:find("21-40 of 120", 1, true) ~= nil, s[#s])
+  check("Models: the 21st model heads page 2", contains(s, "M021 | 1 | 1:00 | [>]")
+    and not contains(s, "M020 | 1 | 1:00 | [>]"), show(s))
+  for _ = 1, 5 do button(TEXT.next).press() end
+  s = screen()
+  check("Models: the last page holds the last 20", s[#s]:find("101-120 of 120", 1, true) ~= nil, s[#s])
+  check("Models: Next is off on the last page", button(TEXT.next).enabled == false)
+
+  button(TEXT.tab_flights).press()
+  button(TEXT.tab_models).press()
+  check("Models: a new visit starts on the first page", screen()[#screen()]:find("1-20 of 120", 1, true) ~= nil,
+    screen()[#screen()])
+  if cleanup then cleanup() end
+  cleanup = nil
+end
+
+-- ---------------------------------------------------------------------------
+-- 6. Armed: the lock holds for the page's whole life, not only at the opening.
+-- ---------------------------------------------------------------------------
+print("armed")
+do
+  local bus = requireModule("lib/bus.lua")
+  local function last(list) return list[#list] end
+  local big = {HEADER}
+  for i = 1, 60 do big[#big + 1] = full(string.format("2026-12-21,17:%02d:00,Heli X,,60,100", i % 60)) .. "\n" end
+  writeFile(tmp, table.concat(big))
+
+  bus.publish("session.update", {isArmed = false})
+  openOn(tmp)
+  wakeup()
+  check("disarmed, the list is still being read", last(screen()) == TEXT.loading, show(screen()))
+  check("Reload is offered while disarmed", reloadEnabled == true)
+
+  bus.publish("session.update", {isArmed = true})
+  check("arming during the read stops it at once: the armed notice, no list", last(screen()) == TEXT.armed_stop,
+    show(screen()))
+  check("the notice is the only line of the list, no partial totals", #screen() <= 3, show(screen()))
+  check("Reload is off while armed", reloadEnabled == false)
+  local frozen = show(screen())
+  wakeup()
+  wakeup()
+  wakeup()
+  check("wakeups while armed read nothing", show(screen()) == frozen, show(screen()))
+  lastHeader.onReload()
+  check("Reload while armed does nothing", show(screen()) == frozen, show(screen()))
+
+  bus.publish("session.update", {isArmed = false})
+  check("disarming does not resume the read by itself", show(screen()) == frozen, show(screen()))
+  check("Reload is offered again after disarming", reloadEnabled == true)
+  lastHeader.onReload()
+  local wakeups = 0
+  repeat
+    wakeups = wakeups + 1
+    wakeup()
+  until last(screen()) ~= TEXT.loading or wakeups > 10
+  check("Reload reads the log again, to the end, in more than one wakeup", last(screen()) ~= TEXT.armed_stop
+    and wakeups >= 3, "wakeups: " .. wakeups .. " " .. show(screen()))
+  local summary = false
+  for _, text in ipairs(screen()) do
+    if text == "60 flights, 1:00:00" then summary = true end
+  end
+  check("the list shows all 60 flights", summary, show(screen()))
+
+  -- A list that is read to the end costs nothing more while armed, so it stays on the screen.
+  local listed = show(screen())
+  bus.publish("session.update", {isArmed = true})
+  check("armed again, a finished list stays, and Reload is off", last(screen()) ~= TEXT.armed_stop
+    and reloadEnabled == false, show(screen()))
+  -- A repeat of the same state draws nothing: counted through the form's clear().
+  local clears = 0
+  local realClear = form.clear
+  form.clear = function() clears = clears + 1; realClear() end
+  bus.publish("session.update", {isArmed = true})
+  check("a repeat of the same state draws nothing", clears == 0, "redraws: " .. clears)
+  form.clear = realClear
+  check("the finished list is the same after arming", show(screen()) == listed, show(screen()))
+  bus.publish("session.update", {isArmed = false})
+
+  -- A page opened while the model is armed never reads at all.
+  bus.publish("session.update", {isArmed = true})
+  openOn(tmp)
+  check("a page opened while armed shows the notice straight away", last(screen()) == TEXT.armed_stop,
+    show(screen()))
+  wakeup()
+  wakeup()
+  check("and does not read while armed", last(screen()) == TEXT.armed_stop, show(screen()))
+  bus.publish("session.update", {isArmed = false})
+  lastHeader.onReload()
+  wakeUntilRead(10)
+  check("disarmed, it reads the log", last(screen()) ~= TEXT.armed_stop)
+
+  -- A flight opened from the list is still shown while armed: it is in memory already.
+  bus.publish("session.update", {isArmed = false})
+  if cleanup then cleanup() end
+  cleanup = nil
 end
 
 realRemove(tmp)

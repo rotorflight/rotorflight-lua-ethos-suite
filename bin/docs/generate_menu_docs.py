@@ -249,7 +249,8 @@ def parse_lua_menus():
             "group": group,
             "menuId": menu_id,
             "script": script,
-            "offline": offline
+            "offline": offline,
+            "lockedWhileArmed": "lockedWhileArmed = true" in entry_text,
         })
 
     # Extract MENUS table block
@@ -295,6 +296,9 @@ def parse_lua_menus():
                 em_m = re.search(r'menuId\s*=\s*"([^"]+)"', e_body)
                 e_menu_id = em_m.group(1) if em_m else None
                 offline = "offline = true" in e_body
+                # The flag as written in menu_data.lua. Submenu locks are derived by
+                # app/armed_gating.lua and are not written here.
+                locked_while_armed = "lockedWhileArmed = true" in e_body
                 requires_bus = "requiresServoBus = true" in e_body
                 # escProtocolId = 1, or escProtocolIds = {1, 16} for a tile lit by
                 # more than one protocol (AM32 and Goosky share an editor).
@@ -311,6 +315,7 @@ def parse_lua_menus():
                     "script": e_script,
                     "menuId": e_menu_id,
                     "offline": offline,
+                    "lockedWhileArmed": locked_while_armed,
                     "requiresServoBus": requires_bus,
                     "escProtocolId": esc_proto,
                     "developer": developer
@@ -328,6 +333,8 @@ def parse_lua_menus():
             curr_conds = dict(conds)
             if entry["offline"]:
                 curr_conds["offline"] = True
+            if entry["lockedWhileArmed"]:
+                curr_conds["lockedWhileArmed"] = True
             if entry["requiresServoBus"]:
                 curr_conds["requiresServoBus"] = True
             if entry["escProtocolId"]:
@@ -360,6 +367,8 @@ def parse_lua_menus():
         root_title = r_entry["title"]
         crumbs = [group_name, root_title] if group_name else [root_title]
         base_conds = {"offline": r_entry["offline"]}
+        if r_entry["lockedWhileArmed"]:
+            base_conds["lockedWhileArmed"] = True
         if r_entry["script"]:
             script = r_entry["script"]
             doc_path = SCRIPT_TO_DOC_PATH.get(script, f"{os.path.splitext(os.path.basename(script))[0]}.md")
@@ -498,7 +507,10 @@ def format_conditions(conds):
     else:
         sentences.append("Greyed out until the flight controller answers.")
 
-    if conds.get("lockedWhileArmed", True):
+    if conds.get("offline") and conds.get("lockedWhileArmed") is True:
+        # An offline page that is also locked is not read-only: it cannot be opened while armed.
+        sentences.append("Locked while the model is armed.")
+    elif conds.get("lockedWhileArmed", True):
         sentences.append("Read-only while the model is armed.")
 
     if conds.get("requiresServoBus"):

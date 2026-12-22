@@ -2085,6 +2085,12 @@
           "translation": "Mindestflugdauer",
           "needs_translation": false,
           "max_length": 24
+        },
+        "armed_stop": {
+          "english": "Locked while the model is armed. Reload after disarming.",
+          "translation": "Gesperrt, solange das Modell armed ist. Nach dem Disarmen neu laden.",
+          "needs_translation": false,
+          "max_length": 60
         }
       },
       "settings": {

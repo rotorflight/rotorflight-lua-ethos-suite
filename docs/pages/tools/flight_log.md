@@ -16,7 +16,10 @@ file and its columns are described in [Flight Log (CSV)](../../reference/flight-
 
 Always available offline without an active flight controller connection: the page reads the SD
 card only. Locked while the model is armed, as in the EdgeTX suite: it writes nothing to the
-flight controller, but reading the whole file costs RAM and CPU the flight needs.
+flight controller, but reading the whole file costs RAM and CPU the flight needs. The lock holds
+for the whole visit. Arming while the page is open stops a read that is still running, and *Reload*
+is off until the model is disarmed. Disarming does not resume the read by itself: *Reload* reads
+the file again.
 
 Nothing is written to the log until *Write a flight log* is switched on in the
 [*Settings*](#settings) tab. While it is off, *Flights* and *Models* say so above what the log
@@ -51,8 +54,9 @@ lowest and highest. A flight recorded without statistics says so instead.
 ## Models
 
 One row per model name in the log, with its number of flights and their total time, most flights
-first. `>` opens the *Flights* table with only that model's flights, headed by the model's name,
-its number of flights and its total time.
+first. Twenty models fit on one page; *Prev* and *Next* show the others, as on *Flights*. `>` opens
+the *Flights* table with only that model's flights, headed by the model's name, its number of
+flights and its total time.
 
 ## Settings
 

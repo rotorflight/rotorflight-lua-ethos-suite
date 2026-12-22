@@ -36,11 +36,18 @@ local function writeFile(path, text)
   f:close()
 end
 
+-- A line with statistics has all 22 columns, as lib/flight_log.lua writes it.
+local function full(line)
+  local fields = select(2, string.gsub(line, ",", "")) + 1
+  if fields == 5 then return line end
+  return line .. string.rep(",", 22 - fields)
+end
+
 local tmp = os.tmpname()
 
 print("a line is read by the header's column names")
 do
-  local full = reader.parseLine("2026-12-21,17:00:00,Heli X,,95,1500,4.10,4.30,1200,1400,,,,,,,,,,,,,")
+  local full = reader.parseLine("2026-12-21,17:00:00,Heli X,,95,1500,4.10,4.30,1200,1400,,,,,,,,,,,,")
   check("a line with statistics gives its date, time, model, seconds and mAh",
     full ~= nil and full.date == "2026-12-21" and full.time == "17:00:00" and full.model == "Heli X"
       and full.seconds == 95 and full.mah == 1500)
@@ -57,10 +64,10 @@ end
 print("a file is totalled per line, bad lines are skipped and counted")
 do
   writeFile(tmp, HEADER
-    .. "2026-12-21,17:00:00,Heli X,,600,1500,4.10,4.30\n"
+    .. full("2026-12-21,17:00:00,Heli X,,600,1500,4.10,4.30") .. "\n"
     .. "2026-12-21,18:00:00,Heli X,,300\n"
     .. "garbage line without columns\n"
-    .. "2026-12-22,09:00:00,Heli Y,,120,800\n")
+    .. full("2026-12-22,09:00:00,Heli Y,,120,800") .. "\n")
   local r = reader.new(tmp)
   while not r:step(10) do end
   check("the flights are counted", r.flights == 3, tostring(r.flights))
@@ -79,7 +86,7 @@ end
 print("each step reads a bounded number of lines")
 do
   local text = HEADER
-  for i = 1, 30 do text = text .. string.format("2026-12-21,17:%02d:00,Heli X,,60,100\n", i) end
+  for i = 1, 30 do text = text .. full(string.format("2026-12-21,17:%02d:00,Heli X,,60,100", i)) .. "\n" end
   writeFile(tmp, text)
   local r = reader.new(tmp)
   local steps = 0
@@ -126,9 +133,9 @@ end
 print("a reader for one model keeps that model's rows, and its totals count every model")
 do
   writeFile(tmp, HEADER
-    .. "2026-12-21,17:00:00,Heli X,,600,1500\n"
+    .. full("2026-12-21,17:00:00,Heli X,,600,1500") .. "\n"
     .. "2026-12-21,18:00:00,Heli Y,,300\n"
-    .. "2026-12-22,09:00:00,Heli X,,120,800\n")
+    .. full("2026-12-22,09:00:00,Heli X,,120,800") .. "\n")
   local r = reader.new(tmp, {model = "Heli X"})
   while not r:step(10) do end
   check("only the model's flights are rows", #r.rows == 2 and r.rows[1].model == "Heli X" and r.rows[2].model == "Heli X",
@@ -149,6 +156,128 @@ do
   local five, anyFive = reader.parseDetail(reader.parseLine("2026-12-21,12:00:00,Alpha,,120").text)
   check("a five-column line has no statistics", anyFive == false and next(five) == nil)
   check("no line at all has none either", select(2, reader.parseDetail(nil)) == false)
+end
+
+print("a read that fails is an error, not the end of the file")
+do
+  local content = HEADER .. "2026-12-21,17:00:00,Heli X,,600\n" .. "2026-12-21,18:00:00,Heli X,,300\n"
+  local realOpen = io.open
+  local pos = 1
+  local fake = {
+    read = function(_, n)
+      if pos > #content then return nil, "Input/output error" end
+      local piece = string.sub(content, pos, pos + n - 1)
+      pos = pos + n
+      return piece
+    end,
+    close = function() end,
+  }
+  io.open = function(path, mode)
+    if path == "fake-failing-read" then return fake end
+    return realOpen(path, mode)
+  end
+  local r = reader.new("fake-failing-read")
+  while not r:step(10) do end
+  io.open = realOpen
+  check("a failed read sets the state to error", r.state == "error", tostring(r.state))
+  check("the lines read before the failure stay counted", r.flights == 2 and r.seconds == 900,
+    tostring(r.flights) .. "/" .. tostring(r.seconds))
+end
+
+print("a file that is there but cannot be opened is an error, a missing one is an empty log")
+do
+  local realOpen, realStat = io.open, os.stat
+  io.open = function(path, mode)
+    if path == "locked.csv" then return nil, "Permission denied" end
+    return realOpen(path, mode)
+  end
+  os.stat = function(path)
+    if path == "locked.csv" then return {mode = 32768, size = 10} end
+    return nil
+  end
+  local locked = reader.new("locked.csv")
+  local absent = reader.new("absent.csv")
+  io.open, os.stat = realOpen, realStat
+  check("a file that is there but cannot be opened is the state error", locked.state == "error", tostring(locked.state))
+  check("a file that is not there is the state missing", absent.state == "missing", tostring(absent.state))
+end
+
+print("a duration or mAh that is not a usable number is not a flight's value")
+do
+  check("an infinite duration is no flight", reader.parseLine("2026-12-21,17:00:00,Heli X,,1e999") == nil)
+  check("a negative duration is no flight", reader.parseLine("2026-12-21,17:00:00,Heli X,,-5") == nil)
+  check("a fractional duration is no flight", reader.parseLine("2026-12-21,17:00:00,Heli X,,12.5") == nil)
+  check("a duration past the limit is no flight", reader.parseLine("2026-12-21,17:00:00,Heli X,,1e10") == nil)
+  local f = reader.parseLine("2026-12-21,17:00:00,Heli X,,95,1e999" .. string.rep(",", 16))
+  check("an infinite mAh drops the mAh and keeps the flight", f ~= nil and f.seconds == 95 and f.mah == nil)
+  local values = reader.parseDetail("2026-12-21,17:00:00,Heli X,,95,1500,1e999,4.30")
+  check("an infinite statistic is absent", values.mah == 1500 and values.vcel_min == nil and values.vcel_max == 4.30)
+  writeFile(tmp, HEADER .. "2026-12-21,17:00:00,Heli X,,1e999\n" .. "2026-12-21,18:00:00,Heli X,,90\n")
+  local r = reader.new(tmp)
+  while not r:step(10) do end
+  check("a file with an infinite duration is read through", r.flights == 1 and r.seconds == 90 and r.skipped == 1,
+    tostring(r.flights) .. "/" .. tostring(r.seconds) .. "/" .. tostring(r.skipped))
+end
+
+print("a line cut short by an interrupted append is not a flight")
+do
+  -- 22 columns when complete: 6 to 21 fields is a line that stopped part way.
+  check("a line cut inside the statistics is no flight",
+    reader.parseLine("2026-12-21,17:00:00,Heli X,,95,1500,4.10,4.30,1200") == nil)
+  check("a line one column short of its statistics is no flight",
+    reader.parseLine("2026-12-21,17:00:00,Heli X,,95,1500,4.10,4.30,1200,1400,,,,,,,,,,,") == nil)
+  check("a line with one column too many is no flight",
+    reader.parseLine("2026-12-21,17:00:00,Heli X,,95,1500,4.10,4.30,1200,1400,,,,,,,,,,,,,,") == nil)
+  check("a complete line with statistics is still a flight",
+    reader.parseLine("2026-12-21,17:00:00,Heli X,,95,1500,4.10,4.30,1200,1400,,,,,,,,,,,,") ~= nil)
+  check("a five-column line is still a flight", reader.parseLine("2026-12-21,17:00:00,Heli X,,95") ~= nil)
+  writeFile(tmp, HEADER .. "2026-12-21,17:00:00,Heli X,,600\n"
+    .. "2026-12-21,18:00:00,Heli X,,300,80,4.1\n"
+    .. "2026-12-21,19:00:00,Heli X,,90,1000,4.10,4.30,1200,1400,,,,,,,,,,,,\n")
+  local r = reader.new(tmp)
+  while not r:step(10) do end
+  check("the cut line is skipped, the two whole ones are counted", r.flights == 2 and r.seconds == 690 and r.skipped == 1,
+    tostring(r.flights) .. "/" .. tostring(r.seconds) .. "/" .. tostring(r.skipped))
+end
+
+print("a line of any length is held to a bounded piece, and a last line without its end counts")
+do
+  local long = string.rep("1", 200000)
+  writeFile(tmp, HEADER .. "2026-12-21,17:00:00,Heli X,,60," .. long .. "\n" .. "2026-12-21,18:00:00,Heli X,,90\n")
+  local r = reader.new(tmp)
+  local done = r:step(1)
+  check("one step over a 200 KB line stays within its read budget", done == false and #r.buffer <= reader.MAX_LINE + reader.CHUNK,
+    "buffer " .. tostring(#r.buffer))
+  while not r:step(10) do end
+  check("the long line is skipped, the next flight is read", r.skipped == 1 and r.flights == 1 and r.seconds == 90,
+    tostring(r.skipped) .. "/" .. tostring(r.flights))
+
+  writeFile(tmp, HEADER .. "2026-12-21,18:00:00,Heli X,,90\n" .. "2026-12-21,19:00:00,Heli X,,30")
+  local last = reader.new(tmp)
+  while not last:step(10) do end
+  check("a last line without its line end is still read", last.flights == 2 and last.seconds == 120,
+    tostring(last.flights) .. "/" .. tostring(last.seconds))
+
+  writeFile(tmp, HEADER .. "2026-12-21,18:00:00,Heli X,,90\n" .. string.rep("x", 5000))
+  local tail = reader.new(tmp)
+  while not tail:step(10) do end
+  check("a too long last line with no line end is skipped and counted", tail.flights == 1 and tail.skipped == 1,
+    tostring(tail.flights) .. "/" .. tostring(tail.skipped))
+end
+
+print("a stopped reader keeps what it read and does not read on")
+do
+  local text = HEADER
+  for i = 1, 30 do text = text .. full(string.format("2026-12-21,17:%02d:00,Heli X,,60,100", i)) .. "\n" end
+  writeFile(tmp, text)
+  local r = reader.new(tmp)
+  r:step(5)
+  r:stop()
+  check("the state is stopped, not done", r.state == "stopped", tostring(r.state))
+  check("the lines read so far stay", r.flights == 4, tostring(r.flights))
+  check("a stopped reader does not read on", r:step(50) == true and r.flights == 4)
+  r:close()
+  check("closing a stopped reader keeps the state", r.state == "stopped")
 end
 
 os.remove(tmp)

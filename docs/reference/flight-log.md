@@ -76,8 +76,10 @@ An append that was started can fail after the card has taken part or all of the 
 that fails, or whose size on the card does not match the bytes written, is reported in the log
 and not assumed to have worked. Afterwards the file may hold the complete row (the size check
 failed, not the write), or only part of it. A part is a fragment without its line feed; the next
-flight is then written on a line of its own, so the fragment stays in the file as a line the
-reader must skip.
+flight is then written on a line of its own, so the fragment stays in the file as a line. The
+reader skips a line that does not have five or all of its columns. A part that ends inside the
+flight time, or right after it, has five columns and is read as a flight with the time it has; the
+line itself cannot show that it was cut.
 
 ## On the radio
 
@@ -86,6 +88,11 @@ settings above: see [the page](../pages/tools/flight_log.md).
 
 The page reads the file with `lib/flight_log_reader.lua`, a few lines per wakeup, so no callback
 parses it whole. The reader keeps the newest 100 flights for the table and counts every line for
-the totals. It skips a line it cannot use and counts it: a line longer than 1024 bytes, and a line
-without a flight time. The header is not counted. A missing file is an empty log, and a file that
-cannot be read shows a read error.
+the totals. It skips a line it cannot use and counts it: a line longer than 1024 bytes, a line
+without a flight time or with a number of columns that is neither five nor all of them, and a
+flight time that is not a whole number of seconds between 0 and 1000000000. A mAh that is not a
+finite, non-negative number is left out of the sums and the flight is kept. The header is not
+counted. A missing file is an empty log. A file that is there but cannot be opened or read is a
+read error, and the lines read before the failure stay counted. While the model is armed the read
+stops and keeps what it has read, so the page can say that it is locked and not show a part of the
+log as the whole.

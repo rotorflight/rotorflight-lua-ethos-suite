@@ -5019,167 +5019,173 @@
         }
       },
       "flight_log": {
+        "armed_stop": {
+          "english": "Locked while the model is armed. Reload after disarming.",
+          "max_length": 60,
+          "needs_translation": false,
+          "translation": "Uzamčeno, dokud je model armed. Po odzbrojení načíst znovu."
+        },
         "col_date": {
           "english": "Date",
           "max_length": 12,
-          "needs_translation": true,
-          "translation": "Date"
+          "needs_translation": false,
+          "translation": "Datum"
         },
         "col_duration": {
           "english": "Time",
           "max_length": 8,
-          "needs_translation": true,
-          "translation": "Time"
+          "needs_translation": false,
+          "translation": "Čas"
         },
         "col_flights": {
           "english": "Flights",
           "max_length": 8,
-          "needs_translation": true,
-          "translation": "Flights"
+          "needs_translation": false,
+          "translation": "Lety"
         },
         "col_mah": {
           "english": "mAh",
           "max_length": 6,
-          "needs_translation": true,
+          "needs_translation": false,
           "translation": "mAh"
         },
         "col_model": {
           "english": "Model",
           "max_length": 12,
-          "needs_translation": true,
+          "needs_translation": false,
           "translation": "Model"
         },
         "d_curr": {
           "english": "Current",
           "max_length": 16,
-          "needs_translation": true,
-          "translation": "Current"
+          "needs_translation": false,
+          "translation": "Proud"
         },
         "d_duration": {
           "english": "Flight time",
           "max_length": 16,
-          "needs_translation": true,
-          "translation": "Flight time"
+          "needs_translation": false,
+          "translation": "Doba letu"
         },
         "d_hs": {
           "english": "Headspeed P%d",
           "max_length": 16,
-          "needs_translation": true,
-          "translation": "Headspeed P%d"
+          "needs_translation": false,
+          "translation": "Otáčky P%d"
         },
         "d_mah": {
           "english": "Consumption",
           "max_length": 16,
-          "needs_translation": true,
-          "translation": "Consumption"
+          "needs_translation": false,
+          "translation": "Spotřeba"
         },
         "d_tesc": {
           "english": "ESC temperature",
           "max_length": 16,
-          "needs_translation": true,
-          "translation": "ESC temperature"
+          "needs_translation": false,
+          "translation": "Teplota ESC"
         },
         "d_vbec": {
           "english": "BEC voltage",
           "max_length": 16,
-          "needs_translation": true,
-          "translation": "BEC voltage"
+          "needs_translation": false,
+          "translation": "Napětí BEC"
         },
         "d_vcel": {
           "english": "Cell voltage",
           "max_length": 16,
-          "needs_translation": true,
-          "translation": "Cell voltage"
+          "needs_translation": false,
+          "translation": "Napětí článku"
         },
         "enabled": {
           "english": "Write a flight log",
           "max_length": 24,
-          "needs_translation": true,
-          "translation": "Write a flight log"
+          "needs_translation": false,
+          "translation": "Zapisovat letový deník"
         },
         "loading": {
           "english": "Reading flight log...",
           "max_length": 40,
-          "needs_translation": true,
-          "translation": "Reading flight log..."
+          "needs_translation": false,
+          "translation": "Čtení letového deníku..."
         },
         "min_seconds": {
           "english": "Minimum flight length",
           "max_length": 24,
-          "needs_translation": true,
-          "translation": "Minimum flight length"
+          "needs_translation": false,
+          "translation": "Min. délka letu"
         },
         "name": {
           "english": "Flight log",
           "max_length": 16,
-          "needs_translation": true,
-          "translation": "Flight log"
+          "needs_translation": false,
+          "translation": "Letový deník"
         },
         "next": {
           "english": "Next",
           "max_length": 8,
-          "needs_translation": true,
-          "translation": "Next"
+          "needs_translation": false,
+          "translation": "Další"
         },
         "no_flights": {
           "english": "NO FLIGHTS LOGGED",
           "max_length": 30,
-          "needs_translation": true,
-          "translation": "NO FLIGHTS LOGGED"
+          "needs_translation": false,
+          "translation": "ŽÁDNÉ ZAZNAMENANÉ LETY"
         },
         "no_stats": {
           "english": "Recorded without statistics",
           "max_length": 32,
-          "needs_translation": true,
-          "translation": "Recorded without statistics"
+          "needs_translation": false,
+          "translation": "Zaznamenáno bez statistik"
         },
         "prev": {
           "english": "Prev",
           "max_length": 8,
-          "needs_translation": true,
-          "translation": "Prev"
+          "needs_translation": false,
+          "translation": "Zpět"
         },
         "range": {
           "english": "%d-%d of %d",
           "max_length": 16,
-          "needs_translation": true,
-          "translation": "%d-%d of %d"
+          "needs_translation": false,
+          "translation": "%d-%d z %d"
         },
         "read_failed": {
           "english": "FLIGHT LOG COULD NOT BE READ",
           "max_length": 40,
-          "needs_translation": true,
-          "translation": "FLIGHT LOG COULD NOT BE READ"
+          "needs_translation": false,
+          "translation": "LETOVÝ DENÍK NEBYL MOŽNÉ PŘEČÍST"
         },
         "summary": {
           "english": "%d flights, %s",
           "max_length": 30,
-          "needs_translation": true,
-          "translation": "%d flights, %s"
+          "needs_translation": false,
+          "translation": "%d letů, %s"
         },
         "tab_flights": {
           "english": "Flights",
           "max_length": 12,
-          "needs_translation": true,
-          "translation": "Flights"
+          "needs_translation": false,
+          "translation": "Lety"
         },
         "tab_models": {
           "english": "Models",
           "max_length": 12,
-          "needs_translation": true,
-          "translation": "Models"
+          "needs_translation": false,
+          "translation": "Modely"
         },
         "tab_settings": {
           "english": "Settings",
           "max_length": 14,
-          "needs_translation": true,
-          "translation": "Settings"
+          "needs_translation": false,
+          "translation": "Nastavení"
         },
         "writing_off": {
           "english": "Writing is off: see Settings",
           "max_length": 40,
-          "needs_translation": true,
-          "translation": "Writing is off: see Settings"
+          "needs_translation": false,
+          "translation": "Zápis je vypnutý: viz Nastavení"
         }
       },
       "governor": {
