@@ -182,6 +182,23 @@ local function isEntryEnabled(entry, taskGuard, menuGuard)
   return canOpenEntry(entry, taskGuard) and entryGuardAllows(entry, menuGuard)
 end
 
+-- Whether the level shows a path of submenu tiles from the root to this screen
+-- (nil, the root, always). A toolbar jump can still open a screen the level
+-- hides; this only tells where to land once the level has been lowered.
+local function screenShownAtLevel(menus, rootEntries, screen)
+  if screen == nil then return true end
+  local function scan(entries, depth)
+    if depth > 8 then return false end
+    for _, e in ipairs(entries or {}) do
+      if e.menuId and menus[e.menuId] and not (e.minLevel and e.minLevel > userLevel) then
+        if e.menuId == screen or scan(menus[e.menuId].entries, depth + 1) then return true end
+      end
+    end
+    return false
+  end
+  return scan(rootEntries, 0)
+end
+
 local function taskGuardExpired(taskGuard)
   return taskGuard and (not taskGuard.isRunning()) and taskGuard.graceExpired()
 end
@@ -274,10 +291,36 @@ local function openScreen(nav, menus, rootEntries, screen, setEventHandler, setW
   end
 
   -- The Info page over this screen; its Back returns here, as from any leaf page.
+  --
+  -- This screen's own handlers stop first. Info installs no wakeup of its own,
+  -- so the menu's updateMenuState would keep running under it and rebuild the
+  -- menu over the page on the next arm, disarm or connect. Opened through a
+  -- page's info request, the handlers are still the page's, because this
+  -- function returns before the reset further down.
+  --
+  -- A level lowered on the Info page can hide the screen it was opened from.
+  -- Back then lands on the nearest screen up the stack that the new level still
+  -- shows, the root at the latest, instead of a screen with no tile leading to it.
   local function openInfo()
     if menuGuard and menuGuard.close then menuGuard.close() end
+    setWakeupHandler(nil)
+    if setPaintHandler then setPaintHandler(nil) end
+    if setCleanupHandler then setCleanupHandler(nil) end
     nav.push(screen)
-    openLeafPage(INFO_PAGE, goBack, {
+    local levelAtOpen = userLevel
+    local function backFromInfo()
+      if userLevel >= levelAtOpen then
+        goBack()
+        return
+      end
+      -- An emptied stack pops (false, nil): the root, which every level shows.
+      local hadFrame, target = nav.pop()
+      while hadFrame and not screenShownAtLevel(menus, rootEntries, target) do
+        hadFrame, target = nav.pop()
+      end
+      openScreen(nav, menus, rootEntries, target, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, taskGuard, armedState)
+    end
+    openLeafPage(INFO_PAGE, backFromInfo, {
       setEventHandler = setEventHandler,
       setWakeupHandler = setWakeupHandler,
       setPaintHandler = setPaintHandler,

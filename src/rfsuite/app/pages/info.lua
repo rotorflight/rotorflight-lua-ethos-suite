@@ -59,6 +59,10 @@ local function apiVersionString(session)
 end
 
 function info.open(opts)
+  opts = opts or {}
+  -- This page is what the info button opens; pressed here, it would only close
+  -- the page and open it again.
+  opts.info = false
   common.openReadOnlyPage(opts, PAGE_TITLE, function(ctx)
     -- The file as it was when the page opened. A level change writes this table
     -- with the new level, which costs what a settings page's Save costs

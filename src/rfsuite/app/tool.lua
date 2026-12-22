@@ -279,8 +279,15 @@ local function updateMenuSettings(settings)
   settings = settings or settingsStore.load()
   developerModeEnabled = settingsStore.developerModeEnabled(settings)
   syncDeveloperMode()
+  local previousRank = userLevelRank
   userLevelRank = settingsStore.userLevelRank(settings)
   if menuContainer then menuContainer.setUserLevel(userLevelRank) end
+  -- A submenu's arm lock follows the tiles the level shows (app/armed_gating.lua),
+  -- so a level chosen while the tool is open resolves the locks again. Before the
+  -- first open nothing is resolved yet; create() does it with the level read here.
+  if armedGating and ROOT_ENTRIES and userLevelRank ~= previousRank then
+    armedGating.resolve(ROOT_ENTRIES, MENUS, userLevelRank)
+  end
   return settings
 end
 
@@ -320,7 +327,7 @@ local function create()
   -- installMenuGuards() has put them there, and before openRoot() builds the
   -- tiles from what it resolved.
   armedGating = armedGating or requireModule("app/armed_gating.lua")
-  armedGating.resolve(ROOT_ENTRIES, MENUS)
+  armedGating.resolve(ROOT_ENTRIES, MENUS, userLevelRank)
   -- ensureNav() rather than the `nav` local, because master made the
   -- navigation module lazy in #2421. The ninth argument is this pull
   -- request's armedState getter; menu_container.openRoot takes it

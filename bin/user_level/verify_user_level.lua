@@ -9,15 +9,22 @@
 --   1. lib/settings_store.lua, real, on a settings file of its own (the radio's
 --      SCRIPTS:/rfsuite.user/ is mapped to a temporary file): no file is a new install and starts on
 --      Beginner, and the first save keeps it; a file written before the levels (no user_level)
---      reads as Advanced, so an update hides nothing; an unknown value reads as Advanced.
+--      reads as Advanced, so an update hides nothing; an unknown value reads as Advanced; a file
+--      that fails to open for another reason than missing, or a missing file next to a staged
+--      settings.ini.tmp, is an existing install and reads as Advanced.
 --   2. app/menu_data.lua, real: every minLevel is 2 or 3; at no level does a submenu tile show
 --      that opens onto an empty screen; a few pages are pinned to the level the issue gives them;
---      and app/armed_gating.lua locks exactly the same entries with and without the minLevel
---      fields (minLevel is a field of its own because visibleWhen would unlock an entry).
+--      app/armed_gating.lua locks the same entries with and without the minLevel fields at
+--      Advanced, and at every level locks a submenu tile exactly when every tile it shows is
+--      locked (Controls and Power at Beginner); a level raised again lifts those derived locks,
+--      and a hand mark stays.
 --   3. app/menu_container.lua, real, with the real header and tile grid, on a small menu: the
 --      tiles a level shows; the info button on a menu screen opens the Info page over it and Back
 --      returns to that screen; the info button on a clean page leaves the page and opens the Info
 --      page over the menu screen it returns to; on a page that asks first it opens nothing.
+--      3b: the Info page stops the menu's wakeup and a page's leftover handlers, its own info
+--      button is disabled, a Back that raises leaves no Info request behind, and Back after a
+--      level lowered on Info skips the screen the new level hides.
 --   4. app/pages/info.lua, real: the level choice shows the stored level, writes a new one at once
 --      (with the rest of the file unchanged) and publishes settings.update; choosing the same
 --      level writes nothing; a refused write reports the failure and keeps the old level.
@@ -63,11 +70,16 @@ local function mapPath(path)
   return path
 end
 local refuseWrites = false
+-- An errno for every read open of settings.ini, the way a busy card fails (5 = EIO).
+local failSettingsOpen = nil
 local realOpen, realRename, realRemove, realExit = io.open, os.rename, os.remove, os.exit
 io.open = function(path, mode, ...)
   local real = mapPath(path)
   if refuseWrites and real ~= path and mode and mode:find("[wa]") then
     return nil, "refused by the harness"
+  end
+  if failSettingsOpen and path == USER_DIR .. "settings.ini" and not (mode and mode:find("[wa]")) then
+    return nil, "busy by the harness", failSettingsOpen
   end
   return realOpen(real, mode, ...)
 end
@@ -270,6 +282,26 @@ do
   writeSettings("[general]\nuser_level=expert\n")
   check("an unknown value reads as Advanced", freshStore().load().general.user_level == "advanced")
 
+  -- Not every failed open is a new install.
+  writeSettings("[general]\nuser_level=advanced\n")
+  failSettingsOpen = 5
+  s = freshStore().load()
+  failSettingsOpen = nil
+  check("a settings file that fails to open for another reason than missing reads as Advanced",
+    s.general.user_level == "advanced", tostring(s.general.user_level))
+  check("that failed read leaves the file as it was", iniValue(readSettings(), "user_level") == "advanced", readSettings())
+
+  writeSettings(nil)
+  local staged = assert(io.open(SETTINGS .. ".tmp", "wb"))
+  staged:write("[general]\nuser_level=advanced\n")
+  staged:close()
+  s = freshStore().load()
+  check("no settings file but a staged settings.ini.tmp (save cut off before its rename) is no new install",
+    s.general.user_level == "advanced", tostring(s.general.user_level))
+  os.remove(SETTINGS .. ".tmp")
+  check("without the staged file the same radio is a new install again",
+    freshStore().load().general.user_level == "beginner")
+
   local store2 = freshStore()
   check("userLevelRank without settings is Advanced", store2.userLevelRank(nil) == 3 and store2.userLevelRank({}) == 3)
   check("the levels are Beginner, Intermediate, Advanced in that order",
@@ -353,9 +385,9 @@ do
     end
     return copy({root = ROOT_ENTRIES, menus = MENUS})
   end
-  local function locks(tree)
+  local function locks(tree, level)
     package.loaded["rfsuite.app.armed_gating"] = nil
-    requireModule("app/armed_gating.lua").resolve(tree.root, tree.menus)
+    requireModule("app/armed_gating.lua").resolve(tree.root, tree.menus, level)
     local out = {}
     local function walk(entries, path, depth)
       if depth > 16 then return end
@@ -369,7 +401,68 @@ do
     return table.concat(out, "\n")
   end
   local with, without = locks(copyTree(false)), locks(copyTree(true))
-  check("armed_gating locks the same entries with and without minLevel", with == without)
+  check("at Advanced armed_gating locks the same entries with and without minLevel", with == without)
+
+  -- Below Advanced a submenu's lock follows the tiles the level shows: no submenu tile opens onto
+  -- a screen where every shown tile is locked, and none is locked while a shown tile is open.
+  local function lockMismatches(tree, level)
+    local bad = {}
+    local function walk(entries, path, depth)
+      if depth > 16 then return end
+      for _, e in ipairs(entries or {}) do
+        local here = path .. "/" .. tostring(e.menuId or e.script or e.title)
+        local sub = e.menuId and tree.menus[e.menuId]
+        if sub and e.visibleWhen == nil then
+          local shown, open = 0, false
+          for _, child in ipairs(sub.entries or {}) do
+            if child.visibleWhen ~= nil then
+              open = true
+            elseif (child.minLevel or 1) <= level then
+              shown = shown + 1
+              if child.lockedWhileArmed ~= true then open = true end
+            end
+          end
+          local locked = e.lockedWhileArmed == true
+          if shown > 0 and (locked == open) then bad[#bad + 1] = here end
+          walk(sub.entries, here, depth + 1)
+        end
+      end
+    end
+    walk(tree.root, "", 0)
+    return table.concat(bad, " ")
+  end
+  local function tileLocked(tree, menuId)
+    local found = nil
+    local function walk(entries, depth)
+      if depth > 16 then return end
+      for _, e in ipairs(entries or {}) do
+        if e.menuId == menuId then found = e.lockedWhileArmed == true end
+        if e.menuId and tree.menus[e.menuId] then walk(tree.menus[e.menuId].entries, depth + 1) end
+      end
+    end
+    walk(tree.root, 0)
+    return found
+  end
+  for level = 1, 3 do
+    local tree = copyTree(false)
+    locks(tree, level)
+    local bad = lockMismatches(tree, level)
+    check(string.format("at level %d a submenu tile is locked exactly when every tile it shows is", level),
+      bad == "", bad)
+  end
+  local tree = copyTree(false)
+  locks(tree, 1)
+  check("at Beginner Controls and Power are locked (Stats and Power preferences are hidden)",
+    tileLocked(tree, "controls_menu") == true and tileLocked(tree, "power_menu") == true)
+  check("raising the level again lifts those derived locks",
+    locks(tree, 2) and tileLocked(tree, "controls_menu") == false and tileLocked(tree, "power_menu") == false)
+  check("resolved at Beginner and then at Advanced, the locks equal a fresh Advanced resolve",
+    locks(tree, 3) == without)
+  local marked = {root = {{title = "M", menuId = "m", lockedWhileArmed = true}},
+    menus = {m = {entries = {{title = "Open", script = "x.lua"}}}}}
+  locks(marked, 1)
+  locks(marked, 3)
+  check("a hand-marked submenu tile stays locked at every level", marked.root[1].lockedWhileArmed == true)
 end
 
 -- ---------------------------------------------------------------------------
@@ -389,6 +482,26 @@ local pages = {
         if pageStyle == "clean" then opts.onBack() end
         -- "asks": a page with unsaved changes opens its leave dialog and stays.
       end})
+    end}
+  end,
+  -- A page with its own wakeup, paint and cleanup that leaves them for the menu screen to clear,
+  -- as app/pages/servos_pwm.lua's list does.
+  ["app/pages/leaf_wake.lua"] = function()
+    return {open = function(opts)
+      opened[#opened + 1] = "wake"
+      form.clear()
+      opts.setWakeupHandler(function() end)
+      opts.setPaintHandler(function() end)
+      opts.setCleanupHandler(function() end)
+      requireModule("app/header.lua").build("Wake", {onSave = noop, onBack = function() opts.onBack() end})
+    end}
+  end,
+  -- A page whose Back raises.
+  ["app/pages/leaf_throw.lua"] = function()
+    return {open = function()
+      opened[#opened + 1] = "throw"
+      form.clear()
+      requireModule("app/header.lua").build("Throw", {onSave = noop, onBack = function() error("boom", 0) end})
     end}
   end,
 }
@@ -491,6 +604,99 @@ end
 
 print("3. menu_container")
 local menuLevelOk = runMenuChecks()
+
+-- ---------------------------------------------------------------------------
+-- 3b. The Info page over the menu: handlers, its own info button, Back after a level change
+-- ---------------------------------------------------------------------------
+
+print("3b. the Info page over the menu")
+do
+  package.loaded["rfsuite.app.menu_container"] = nil
+  package.loaded["rfsuite.app.header"] = nil
+  package.loaded["rfsuite.app.diagnostics_common"] = nil
+  local container = requireModule("app/menu_container.lua")
+  local header = requireModule("app/header.lua")
+  local store = freshStore()
+  -- What app/tool.lua does with settings.update.
+  local function followLevel(s) container.setUserLevel(store.userLevelRank(s)) end
+  bus.subscribe("settings.update", followLevel)
+
+  local wakeup, paint, cleanup = nil, nil, nil
+  local function setWakeup(fn) wakeup = fn end
+  local function setPaint(fn) paint = fn end
+  local function setCleanup(fn) cleanup = fn end
+  -- With a task guard every menu screen installs its wakeup (updateMenuState).
+  local guard = {
+    isRunning = function() return true end,
+    isConnected = function() return true end,
+    graceExpired = function() return false end,
+  }
+  local ROOT = {
+    {title = "Wake", script = "app/pages/leaf_wake.lua"},
+    {title = "Throw", script = "app/pages/leaf_throw.lua"},
+    {title = "Sub", menuId = "sub", minLevel = 2},
+  }
+  local nav
+  local function openRoot()
+    nav = requireModule("app/navigation.lua").new()
+    container.openRoot(nav, ROOT, noop, setWakeup, setPaint, setCleanup, MENU_TREE, guard, nil)
+  end
+
+  writeSettings("[general]\nuser_level=advanced\n")
+  store = freshStore()
+  container.setUserLevel(3)
+  openRoot()
+  check("a menu screen with a task guard installs its wakeup", wakeup ~= nil)
+  opened = {}
+  headerButton(INFO).opts.press()
+  check("opening the Info page over a menu screen stops the menu's wakeup",
+    opened[#opened] == "info" and wakeup == nil and paint == nil)
+  check("on the Info page its own info button is disabled", headerButton(INFO).enabled == false)
+  infoOpts.onBack()
+  check("Back from the Info page builds the menu with its wakeup again",
+    wakeup ~= nil and tileTitles() == "Wake,Throw,Sub", tileTitles())
+
+  opened = {}
+  tile("Wake").opts.press()
+  local pageCleanup = cleanup
+  check("a page can install its own wakeup, paint and cleanup",
+    opened[#opened] == "wake" and wakeup ~= nil and paint ~= nil and cleanup ~= nil)
+  headerButton(INFO).opts.press()
+  check("the info button on that page opens the Info page without the page's handlers",
+    opened[#opened] == "info" and wakeup == nil and paint == nil and cleanup ~= pageCleanup,
+    table.concat(opened, ","))
+  infoOpts.onBack()
+
+  opened = {}
+  tile("Throw").opts.press()
+  local ok = pcall(headerButton(INFO).opts.press)
+  check("a page's Back that raises still raises through the info button", not ok)
+  check("and the Info request is gone afterwards", header.takeInfoRequest() == false)
+  openRoot()
+  check("so the next menu screen opens as a menu, not as the Info page",
+    opened[#opened] == "throw" and tileTitles() == "Wake,Throw,Sub", table.concat(opened, ",") .. " / " .. tileTitles())
+
+  -- Back from Info after the level was lowered there.
+  writeSettings("[general]\nuser_level=intermediate\n")
+  store = freshStore()
+  container.setUserLevel(2)
+  openRoot()
+  tile("Sub").opts.press()
+  headerButton(INFO).opts.press()
+  infoOpts.onBack()
+  check("Back from Info without a level change returns to the screen it was opened on",
+    tileTitles() == "Inner", tileTitles())
+  headerButton(INFO).opts.press()
+  choices[1].set(1)
+  infoOpts.onBack()
+  check("after lowering the level on Info, Back skips the screen the level now hides and lands on the root",
+    tileTitles() == "Wake,Throw" and exits == 0, tileTitles())
+  headerButton(1).opts.press()
+  check("the stack holds nothing left over from the skipped screen", exits == 1, "exits=" .. exits)
+  exits = 0
+
+  bus.unsubscribe("settings.update", followLevel)
+end
 
 -- ---------------------------------------------------------------------------
 -- 4. The level on the Info page

@@ -44,6 +44,11 @@ local env = setmetatable({
   collectgarbage = function() end,
   io = {
     open = function(path, mode)
+      -- load() looks for a staged save once the file is missing, to tell a new
+      -- install from an interrupted save (issue #2898). Never there, not counted.
+      if path == "SCRIPTS:/rfsuite.user/settings.ini.tmp" and mode == "rb" then
+        return nil, "No such file or directory", 2
+      end
       assert(path == "SCRIPTS:/rfsuite.user/settings.ini" and mode == "rb")
       opens = opens + 1
       if fault == "open-throw" then error("injected SD open error") end

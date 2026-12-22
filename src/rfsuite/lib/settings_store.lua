@@ -455,6 +455,33 @@ local function dropReader()
   reader = nil
 end
 
+local function closeQuietly(file)
+  pcall(function() file:close() end)
+end
+
+-- Whether the radio has never saved its settings (issue #2898), asked only once
+-- the file could not be opened. A failed open is not proof of that: a busy card
+-- fails too, and an existing pilot must not drop to Beginner, nor have his next
+-- save write it. So the file must be missing -- ENOENT, errno 2, the test
+-- startupGlassesEnabled() below makes; a platform that returns no code is taken
+-- at its word -- and no staged save may have survived either: atomicWrite.commit
+-- removes the live file before its second rename, so a power loss there leaves
+-- only settings.ini.tmp behind.
+local function isNewInstall()
+  local file, _, code = io.open(SETTINGS_PATH, "rb")
+  if file then
+    closeQuietly(file)
+    return false
+  end
+  if code ~= nil and code ~= 2 then return false end
+  local temp = io.open(requireModule("lib/atomic_write.lua").tempPath(SETTINGS_PATH), "rb")
+  if temp then
+    closeQuietly(temp)
+    return false
+  end
+  return true
+end
+
 -- The caller owns the result and may change it.
 function settings_store.load()
   if not cached then
@@ -463,7 +490,7 @@ function settings_store.load()
     local data, err = ini.load_ini_file(SETTINGS_PATH)
     local settings = settings_store.withDefaults(data or {})
     -- No file: a new install (issue #2898). The level is written with the first save.
-    if not data then settings.general.user_level = NEW_INSTALL_USER_LEVEL end
+    if not data and isNewInstall() then settings.general.user_level = NEW_INSTALL_USER_LEVEL end
     -- No file, or only part of it: good enough for now, not to be kept.
     if not data or err then return settings end
     cached = settings

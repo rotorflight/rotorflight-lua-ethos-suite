@@ -130,7 +130,10 @@ local MENUS = {
       -- model.stats.update record, never writes the FC. Keeping it
       -- reachable is also what keeps controls_menu itself unlocked (see
       -- app/armed_gating.lua's "all children locked" rule), so
-      -- Modes/Adjustments/Failsafe get their own badges instead.
+      -- Modes/Adjustments/Failsafe get their own badges instead. At
+      -- Beginner Stats is hidden, and the rule counts only the tiles the
+      -- level shows: every shown tile is locked, so the Controls tile is
+      -- locked while armed rather than opening onto a screen of locks.
       {title = "@i18n(app.modules.stats.name)@", icon = "app/gfx/stats.png", script = "app/pages/stats.lua", minLevel = 2},
     },
   },
@@ -158,6 +161,7 @@ local MENUS = {
       {title = "@i18n(app.modules.power.smartfuel_name)@", icon = "app/gfx/power_smartfuel.png", script = "app/pages/power_smartfuel.lua", lockedWhileArmed = true, minLevel = 2},
       -- Deliberately not marked: this page stores the model's own ESC current limit and asks the
       -- flight controller for nothing, so it stays open while armed -- the policy above.
+      -- Hidden at Beginner, so there the Power tile is locked while armed, see Stats.
       {title = "@i18n(app.modules.power.preferences_name)@", icon = "app/gfx/power.png", script = "app/pages/power_preferences.lua", minLevel = 2},
     },
   },

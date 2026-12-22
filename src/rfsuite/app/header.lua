@@ -227,11 +227,15 @@ end
 
 local function infoPress(opts)
   if opts.onInfo then return opts.onInfo end
+  -- The request is cleared on every way out of onBack, an error included: left
+  -- set, it would open the Info page on the next menu screen built anywhere,
+  -- the root on the next tool open too.
   return function()
     if not opts.onBack then return end
     infoRequested = true
-    opts.onBack()
+    local ok, err = pcall(opts.onBack)
     infoRequested = false
+    if not ok then error(err, 0) end
   end
 end
 
@@ -245,7 +249,8 @@ end
 
 -- A screen whose Back stays inside the page (a sub-screen such as a log view,
 -- or the setup wizard's step list) passes info = false: its Back does not lead
--- to a menu screen, so the info button would act as Back. It is shown disabled,
+-- to a menu screen, so the info button would act as Back. The Info page passes it
+-- too, since the button would only reopen that page. It is shown disabled,
 -- like Save on a page that cannot save, so the row keeps its layout.
 local function addInfoButton(line, rect, opts)
   local button = addNavButton(line, rect, INFO_ICON, opts.info == false and noop or infoPress(opts))

@@ -16,13 +16,15 @@ Always available offline without an active flight controller connection. Editabl
 
 On a page the button leaves the page first, as *Back* does, and *Info* opens over the menu screen the page was opened from. Back from *Info* returns to that menu screen, not to the page. A page with unsaved changes asks first, as on *Back*; after leaving it the menu screen shows and *Info* needs a second press.
 
-The button is disabled where *Back* stays inside the page: a model or a flight in the flight log, a log list or a log in *Logs*, a theme's settings under *Dashboard*, and the setup wizard's step list.
+The button is disabled where *Back* stays inside the page: a model or a flight in the flight log, a log list or a log in *Logs*, a theme's settings under *Dashboard*, the setup wizard's step list, and on *Info* itself.
+
+If a lower level was chosen on *Info* and that level hides the menu screen *Info* was opened from, Back returns to the nearest menu screen above it that the level still shows.
 
 ## Settings
 
 | Setting | What it does |
 | --- | --- |
-| *User level* | How much of the menu shows. *Beginner* shows the pages needed to set up and fly a model, *Intermediate* adds tuning and the remaining setup pages, *Advanced* shows everything. Takes effect as soon as it is chosen, without Save. The same choice is under [*System* → *Settings* → *General*](settings/general.md). |
+| *User level* | How much of the menu shows. *Beginner* shows the pages needed to set up and fly a model, *Intermediate* adds tuning and the remaining setup pages, *Advanced* shows everything. Takes effect as soon as it is chosen, without Save. The same choice is under [*System* → *Settings* → *General*](settings/general.md). While the model is armed, a submenu is locked when every entry the level shows in it is locked. At *Beginner* this locks *Controls*, *Power* and with them *Setup*, because the level hides their entries that stay open while armed (*Stats*, *Preferences*). |
 
 ## Connection
 
