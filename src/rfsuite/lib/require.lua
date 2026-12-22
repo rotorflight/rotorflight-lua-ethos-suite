@@ -62,6 +62,46 @@ end
 
 local NAMESPACE = "rfsuite"
 
+-- What the background task loads, so that it can let go of it again
+-- (tasks/background.lua's unloadTask). Recorded only for the coroutine that
+-- turned the capture on: Ethos can pause a callback and run another (see
+-- requireModule below), and what that one loads is not the task's.
+local captureList, captureOwner
+local running = coroutine and coroutine.running
+local function setCapture(list)
+  captureList = list
+  captureOwner = list and running and running() or nil
+end
+local function capturing()
+  return captureList ~= nil and (not running or running() == captureOwner)
+end
+
+-- The key of the module whose body is running: the module that loads
+-- another, and the one a subscription belongs to (lib/bus.lua).
+local loadingKey = nil
+
+-- For each module the task loaded, the module that loaded it (false: the task
+-- itself). One the tool or the dashboard asks for as well is shared, and so is
+-- everything it loaded: the task's unload leaves those alone.
+local loadedBy = {}
+local shared = {}
+
+local function isShared(key)
+  while key do
+    if shared[key] then return true end
+    key = loadedBy[key]
+  end
+  return false
+end
+
+local capture = {
+  set = setCapture,
+  loading = function() return loadingKey end,
+  isShared = isShared,
+  -- Called by the unload for each module it took out of package.loaded.
+  forget = function(key) loadedBy[key] = nil end,
+}
+
 -- "lib/bus.lua" -> "rfsuite.lib.bus", matching the key every module
 -- already self-registers under (see e.g. lib/table_clone.lua).
 local function deriveKey(path)
@@ -75,24 +115,44 @@ end
 local function requireModule(path, cacheKey)
   cacheKey = cacheKey or deriveKey(path)
   local cached = package.loaded[cacheKey]
-  if cached ~= nil then return cached end
+  if cached ~= nil then
+    if loadedBy[cacheKey] ~= nil and not capturing() then shared[cacheKey] = true end
+    return cached
+  end
 
-  local result = assert(loadfile(path))()
+  local chunk = assert(loadfile(path))
+  local outerKey = loadingKey
+  loadingKey = cacheKey
+  local ok, result = pcall(chunk)
+  loadingKey = outerKey
+  if not ok then error(result, 0) end
   -- Ethos can pause a long module body and run another script callback
   -- before it returns; if that callback required the same path, it built
   -- and cached its own copy first. Keep that one: callers already hold it,
   -- and two live copies of a stateful module (widgets/dashboard/context.lua
   -- left the dashboard blank this way) must never coexist.
   local existing = package.loaded[cacheKey]
-  if existing ~= nil then return existing end
-  -- A module that returns nothing (relies purely on package.loaded's
-  -- own self-guard returning it on the *next* raw loadfile(), never on
-  -- this wrapper) would otherwise recompute `cached ~= nil` as false on
-  -- every call and defeat its own cache -- store `true` as a sentinel,
-  -- same convention the old RF-2.2.x compile.require() used.
-  package.loaded[cacheKey] = (result == nil) and true or result
-  return package.loaded[cacheKey]
+  if existing == nil then
+    -- A module that returns nothing (relies purely on package.loaded's
+    -- own self-guard returning it on the *next* raw loadfile(), never on
+    -- this wrapper) would otherwise recompute `cached ~= nil` as false on
+    -- every call and defeat its own cache -- store `true` as a sentinel,
+    -- same convention the old RF-2.2.x compile.require() used.
+    existing = (result == nil) and true or result
+    package.loaded[cacheKey] = existing
+  elseif result ~= nil and existing ~= result then
+    -- Another callback's copy, not this load's.
+    return existing
+  end
+  -- Most modules cache themselves under cacheKey before returning: that is
+  -- still this load's.
+  if capturing() then
+    captureList[#captureList + 1] = cacheKey
+    loadedBy[cacheKey] = outerKey or false
+  end
+  return existing
 end
 
+package.loaded["rfsuite.lib.require_capture"] = capture
 package.loaded["rfsuite.lib.require"] = requireModule
 return requireModule
