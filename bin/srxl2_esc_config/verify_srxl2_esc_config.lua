@@ -178,7 +178,7 @@ if row then
   -- lib/msp_esc_sensor_config.lua's SRXL2 from API 12.10.
   check("menu row is gated on ESC telemetry protocol 14 (SRXL2)",
     row:find("escProtocolId%s*=%s*14[^%d]") ~= nil, row)
-  local icon = row:match('lcd%.loadMask%("([^"]+)"%)')
+  local icon = row:match('icon%s*=%s*"([^"]+)"')
   check("menu row icon exists", icon ~= nil and readFile(SUITE .. "/" .. icon) ~= nil, icon)
 end
 check("esc_motors_menu has an ESC protocol guard",

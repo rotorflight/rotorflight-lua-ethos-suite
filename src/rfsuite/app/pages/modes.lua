@@ -15,6 +15,14 @@ local progressDialog = requireModule("app/progress_dialog.lua")
 local mspModes = requireModule("lib/msp_modes.lua")
 local leaveConfirm = requireModule("app/leave_confirm.lua")
 
+-- Codec only this page uses; freed when the page closes.
+local UNLOAD_PACKAGE_KEYS = {"rfsuite.lib.msp_modes"}
+local function unloadPageModules()
+  for i = 1, #UNLOAD_PACKAGE_KEYS do
+    package.loaded[UNLOAD_PACKAGE_KEYS[i]] = nil
+  end
+end
+
 local PAGE_TITLE = "@i18n(app.modules.modes.name)@"
 local BTN_ADD = "@i18n(app.btn_add)@"
 local BTN_OK = "@i18n(app.btn_ok_long)@"
@@ -653,6 +661,7 @@ local function open(opts)
     if opts.setCleanupHandler then opts.setCleanupHandler(nil) end
     if sessionHandler then bus.unsubscribe("session.update", sessionHandler) end
     closeDialog()
+    unloadPageModules()
     if opts.onBack then opts.onBack() end
   end
 
@@ -851,6 +860,7 @@ local function open(opts)
       disposed = true
       if sessionHandler then bus.unsubscribe("session.update", sessionHandler) end
       closeDialog()
+      unloadPageModules()
     end)
   end
 

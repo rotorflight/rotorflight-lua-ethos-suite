@@ -9,6 +9,14 @@ local statusMsp = requireModule("lib/msp_status.lua")
 local copyProfile = requireModule("lib/msp_copy_profile.lua")
 local eeprom = requireModule("lib/msp_eeprom.lua")
 
+-- Codec only this page uses; freed when the page closes.
+local UNLOAD_PACKAGE_KEYS = {"rfsuite.lib.msp_copy_profile"}
+local function unloadPageModules()
+  for i = 1, #UNLOAD_PACKAGE_KEYS do
+    package.loaded[UNLOAD_PACKAGE_KEYS[i]] = nil
+  end
+end
+
 local PAGE_TITLE = "@i18n(app.modules.copyprofiles.name)@"
 local BTN_OK = "@i18n(app.btn_ok_long)@"
 local BTN_CANCEL = "@i18n(app.btn_cancel)@"
@@ -122,6 +130,7 @@ local function open(opts)
     if opts.setCleanupHandler then opts.setCleanupHandler(nil) end
     closeDialog()
     fields = nil
+    unloadPageModules()
     if opts.onBack then opts.onBack() end
   end
 
@@ -286,6 +295,7 @@ local function open(opts)
       disposed = true
       closeDialog()
       fields = nil
+      unloadPageModules()
     end)
   end
 end
