@@ -456,6 +456,15 @@ function settings_store.load()
   return tableClone.nested(cached)
 end
 
+-- One value of the settings, read without a copy: `getter` is one of the
+-- accessors below (syncNameEnabled, audioEvents, ...), which return a value or
+-- a table of their own, so the shared table never leaves this module. load()
+-- copies every section to answer one question.
+function settings_store.read(getter)
+  if cached then return getter(cached) end
+  return getter(settings_store.load())
+end
+
 -- One slice of the file read that load() would otherwise do in one go. Returns
 -- true once load() is cheap, or when there is nothing it can read ahead. The background task calls it every tick, so the
 -- file is also read again, in slices, after a save.

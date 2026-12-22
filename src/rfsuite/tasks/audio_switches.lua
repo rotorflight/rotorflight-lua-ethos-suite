@@ -6,7 +6,8 @@ local settingsStore = requireModule("lib/settings_store.lua")
 
 local audio_switches = {}
 
-local settings = nil
+-- Whether the switches were read: only they are kept, not the settings.
+local settingsRead = false
 local switches = nil
 local telemetrySensors = nil
 local switchSources = {}
@@ -48,17 +49,17 @@ local function clearRuntime()
 end
 
 local function onSettingsUpdate(snapshot)
-  settings = snapshot or {}
-  switches = settingsStore.audioSwitches(settings)
+  settingsRead = true
+  switches = settingsStore.audioSwitches(snapshot or {})
   clearRuntime()
 end
 
 bus.subscribe("settings.update", onSettingsUpdate)
 
 local function ensureSettings()
-  if settings then return end
-  settings = settingsStore.load()
-  switches = settingsStore.audioSwitches(settings)
+  if settingsRead then return end
+  settingsRead = true
+  switches = settingsStore.read(settingsStore.audioSwitches)
 end
 
 local function initializeSwitches()

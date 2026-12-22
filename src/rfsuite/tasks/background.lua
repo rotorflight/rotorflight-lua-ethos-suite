@@ -213,7 +213,8 @@ local function resumeAfterModelSwitch()
   telemetrySensors.reset()
   session.onModelSwitch()
   -- Makes it look its switch sources up again.
-  audioSwitches.setSettings(settingsStore.load())
+  -- setSettings() keeps a copy of the switches only, so it can read the shared table.
+  settingsStore.read(audioSwitches.setSettings)
   lastMemoryLogAt = nil
   -- A fresh window rather than a minimum from the previous model. Guarded: if
   -- no line was ever logged, the probe was never loaded.
