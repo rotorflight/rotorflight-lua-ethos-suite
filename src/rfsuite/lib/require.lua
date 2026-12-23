@@ -94,11 +94,27 @@ end
 
 -- A bus handler runs inside whichever coroutine published, but its loads belong
 -- to the subsystem that registered it (lib/bus.lua): the handler's own capture
--- list, or false when it is deliberately outside every capture. Nested calls
--- save/restore the previous value.
-local context = nil
+-- list, or false when it is deliberately outside every capture. The context is
+-- scoped to the running coroutine: Ethos can pause a callback inside a handler
+-- (and run another script callback before it resumes), which must not inherit
+-- that handler's owner. Weak keys let a finished coroutine's entry go with it.
+local contexts = setmetatable({}, { __mode = "k" })
+local noCoroutineKey = {}
+
+local function contextKey()
+  if running then
+    local current = running()
+    if current ~= nil then return current end
+  end
+  return noCoroutineKey
+end
+
+local function currentContext()
+  return contexts[contextKey()]
+end
 
 local function activeCapture()
+  local context = currentContext()
   if context ~= nil then
     if context then return context end
     return nil
@@ -146,22 +162,24 @@ local function isShared(key)
 end
 
 local function enterContext(list)
-  local previous = context
-  context = list or false
+  local key = contextKey()
+  local previous = contexts[key]
+  contexts[key] = list or false
   return previous
 end
 
 local function leaveContext(previous)
-  context = previous
+  contexts[contextKey()] = previous
 end
 
 -- Runs fn with every capture suspended, for a subsystem that is not the tool
 -- and must not have what it loads attributed to the open tool session.
 local function withoutCapture(fn, ...)
-  local previous = context
-  context = false
+  local key = contextKey()
+  local previous = contexts[key]
+  contexts[key] = false
   local ok, result = pcall(fn, ...)
-  context = previous
+  contexts[key] = previous
   if not ok then error(result, 0) end
   return result
 end
@@ -169,6 +187,7 @@ end
 local capture = {
   set = setCapture,
   active = activeCapture,
+  context = currentContext,
   loading = function() return loadingKey end,
   isShared = isShared,
   enter = enterContext,

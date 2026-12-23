@@ -102,10 +102,22 @@ local running = coroutine and coroutine.running
 local handlerRequire = {}
 local handlerBus = {}
 local handlerRefs = {}
--- Set while a handler runs (see callHandler): that handler's owner context.
-local context = nil
+-- Set while a handler runs (see callHandler): that handler's owner context,
+-- keyed by the running coroutine so a paused callback cannot leak its owner
+-- into another callback. Weak keys let a finished coroutine's entry go with it.
+local contexts = setmetatable({}, { __mode = "k" })
+local noCoroutineKey = {}
+
+local function contextKey()
+  if running then
+    local current = running()
+    if current ~= nil then return current end
+  end
+  return noCoroutineKey
+end
 
 local function activeCapture()
+  local context = contexts[contextKey()]
   if context ~= nil then
     if context then return context end
     return nil
@@ -153,6 +165,24 @@ local function capture(list, allCoroutines)
   end
 end
 
+-- Runs the handler with its owner contexts installed. Separate from
+-- callHandler so the whole setup/handler/restore sequence is protected:
+-- Ethos's instruction limit can fire on any instruction, including the setup
+-- or restore lines, not only inside the handler.
+local function runHandler(handler, payload, requireCapture, requireOwner, busOwner, key, previousBus)
+  if busOwner ~= nil then contexts[key] = busOwner end
+  local requirePrevious
+  if requireOwner ~= nil and requireCapture then
+    requirePrevious = requireCapture.enter(requireOwner)
+  end
+  local ok, err = pcall(handler, payload)
+  if requireOwner ~= nil and requireCapture then
+    requireCapture.leave(requirePrevious)
+  end
+  contexts[key] = previousBus
+  return ok, err
+end
+
 -- Recursively call a handler under its own capture context. Returns pcall's
 -- results; the caller reports any error. Nested publishes restore each context
 -- on the way out. No closure or table is built per call.
@@ -163,18 +193,24 @@ local function callHandler(handler, payload)
     return pcall(handler, payload)
   end
   local requireCapture = package.loaded["rfsuite.lib.require_capture"]
-  local previous = context
-  if busOwner ~= nil then context = busOwner end
-  local requirePrevious
+  local key = contextKey()
+  local previousBus = contexts[key]
+  local previousRequire
   if requireOwner ~= nil and requireCapture then
-    requirePrevious = requireCapture.enter(requireOwner)
+    previousRequire = requireCapture.context()
   end
-  local ok, err = pcall(handler, payload)
+  local completed, handlerOk, handlerErr =
+    pcall(runHandler, handler, payload, requireCapture, requireOwner, busOwner, key, previousBus)
+  if completed then
+    return handlerOk, handlerErr
+  end
+  -- An error escaped runHandler before it could restore. Put both contexts
+  -- back so later callbacks do not inherit this handler's owner.
+  contexts[key] = previousBus
   if requireOwner ~= nil and requireCapture then
-    requireCapture.leave(requirePrevious)
+    requireCapture.leave(previousRequire)
   end
-  context = previous
-  return ok, err
+  return false, handlerOk
 end
 
 -- uncaptured: registration belongs to the caller's own lifecycle (a widget,
@@ -213,7 +249,16 @@ local function subscribe(topic, handler, uncaptured)
 
   local last = retainedTopics[topic] and lastPublished[topic] or nil
   if last ~= nil then
-    local ok, err = callHandler(handler, last)
+    local replayKey = contextKey()
+    local replayBus = contexts[replayKey]
+    local replayRequire
+    if requireCapture then replayRequire = requireCapture.context() end
+    local called, ok, err = pcall(callHandler, handler, last)
+    contexts[replayKey] = replayBus
+    if requireCapture then requireCapture.leave(replayRequire) end
+    if not called then
+      ok, err = false, ok
+    end
     if not ok then
       print("[bus] handler error replaying last '" .. topic .. "' to new subscriber: " .. tostring(err))
     end
@@ -346,8 +391,15 @@ local function publish(topic, payload)
   -- MAX_PUBLISH_DEPTH such aborts every publish -- msp.request included --
   -- would fail until the script reloaded. Restoring the saved depth also
   -- undoes anything a nested publish leaked.
+  local requireCapture = package.loaded["rfsuite.lib.require_capture"]
+  local publishKey = contextKey()
+  local publishBus = contexts[publishKey]
+  local publishRequire
+  if requireCapture then publishRequire = requireCapture.context() end
   local ok, err = pcall(dispatch, snapshot, count, topic, payload)
   publishDepth = depth
+  contexts[publishKey] = publishBus
+  if requireCapture then requireCapture.leave(publishRequire) end
   if not ok then
     for i = 1, count do snapshot[i] = nil end
     error(err, 0)

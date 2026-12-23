@@ -461,9 +461,12 @@ local function close(state)
   if memstatsPrint then
     memstatsPrint("app.close (start)")
   end
+  local cleanupError = nil
   if currentCleanupHandler then
-    currentCleanupHandler()
+    local cleanup = currentCleanupHandler
     currentCleanupHandler = nil
+    local cleanupOk, cleanupErr = pcall(cleanup)
+    if not cleanupOk then cleanupError = cleanupErr end
   end
   if nav then
     nav.clear()
@@ -495,6 +498,7 @@ local function close(state)
   if memstatsPrint then
     memstatsPrint("app.close (end)")
   end
+  if cleanupError ~= nil then error(cleanupError, 0) end
 end
 
 local function create()
@@ -512,7 +516,14 @@ local function create()
   -- Lets background-screen widgets (widgets/dashboard.lua) skip their own
   -- wakeup work while this full-screen tool owns the display -- matches
   -- master's rfsuite.tasks.appRunning gate (dashboard.lua's wakeup()).
-  bus.publish("app.state", {running = true})
+  -- A failed publish (e.g. instruction budget) must take the same cleanup path
+  -- as a failed createSession, including publishing running=false in close().
+  local publishOk, publishErr = pcall(bus.publish, "app.state", {running = true})
+  if not publishOk then
+    captureAppOff()
+    pcall(close)
+    error(publishErr, 0)
+  end
   return result
 end
 

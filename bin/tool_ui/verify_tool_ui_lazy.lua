@@ -374,6 +374,59 @@ registeredTool.close()
 check("a failed create() leaves no session capture behind", package.loaded[strayKey] == stray)
 
 out("")
+out("case 6: a failed running-state publish cleans up create()")
+do
+  local bus = package.loaded["rfsuite.lib.bus"]
+  local realPublish = bus.publish
+  bus.publish = function(topic, payload)
+    if topic == "app.state" and type(payload) == "table" and payload.running == true then
+      error("forced app.state publish failure", 0)
+    end
+    return realPublish(topic, payload)
+  end
+  local createOk = pcall(registeredTool.create)
+  bus.publish = realPublish
+  check("create() reports the running-state publish failure", not createOk)
+  local replayRunning = nil
+  local function replay(state) replayRunning = state and state.running end
+  bus.subscribe("app.state", replay, true)
+  bus.unsubscribe("app.state", replay)
+  check("a failed running-state publish leaves app.state not running", replayRunning ~= true,
+    string.format("replay running=%s", tostring(replayRunning)))
+  local strayKey = "rfsuite.lib.table_clone"
+  package.loaded[strayKey] = nil
+  local stray = requireModule("lib/table_clone.lua")
+  registeredTool.create()
+  registeredTool.close()
+  check("a failed running-state publish leaves no session capture behind",
+    package.loaded[strayKey] == stray)
+end
+
+out("")
+out("case 7: a page cleanup error does not skip close() teardown")
+do
+  local menuContainer = assert(package.loaded["rfsuite.app.menu_container"]
+    or requireModule("app/menu_container.lua"), "menu_container missing")
+  local realOpenRoot = menuContainer.openRoot
+  menuContainer.openRoot = function(nav, rootEntries, setEvent, setWakeup, setPaint, setCleanup, ...)
+    return realOpenRoot(nav, rootEntries, setEvent, setWakeup, setPaint, function()
+      setCleanup(function() error("forced cleanup failure", 0) end)
+    end, ...)
+  end
+  registeredTool.create()
+  local closeOk = pcall(registeredTool.close)
+  menuContainer.openRoot = realOpenRoot
+  check("close() reports the cleanup failure", not closeOk)
+  local strayKey = "rfsuite.lib.table_clone"
+  package.loaded[strayKey] = nil
+  local stray = requireModule("lib/table_clone.lua")
+  registeredTool.create()
+  registeredTool.close()
+  check("a failed page cleanup leaves no session capture behind",
+    package.loaded[strayKey] == stray)
+end
+
+out("")
 out(string.rep("-", 60))
 out(string.format("checks: %d   failures: %d", checks, failures))
 out("lcd.loadMask calls: " .. maskCalls)

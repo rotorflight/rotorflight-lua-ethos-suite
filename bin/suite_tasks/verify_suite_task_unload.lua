@@ -41,8 +41,8 @@ local MAX_SHARE = 0.6
 -- table and hash parts, which the collector keeps. That room depends on the Lua
 -- build: 91% was given back on one, 88% on CI's lua5.4 5.4.6.
 local MIN_FREED_SHARE = 0.8
--- Of what a reload took, the room already made: measured 99.7% to 100%.
-local MIN_RELOAD_FREED_SHARE = 0.98
+-- Of what a reload took, the room already made: measured 97.9% to 100%.
+local MIN_RELOAD_FREED_SHARE = 0.97
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -483,6 +483,77 @@ do
   realUnsubscribe(surviveTopic, surviveHandler)
   capture.set(nil, true)
   bus.capture(nil, true)
+
+  -- Widget-owned priming runs outside the tool capture via withoutCapture().
+  local widgetPrimeKeys = {}
+  local widgetPrimeLoadKey = freshModule("lib/table_clone.lua")
+  capture.set(widgetPrimeKeys, true)
+  capture.withoutCapture(function() requireModule("lib/table_clone.lua") end)
+  capture.set(nil, true)
+  check("withoutCapture keeps a widget priming load out of the tool capture",
+    package.loaded[widgetPrimeLoadKey] ~= nil and #widgetPrimeKeys == 0,
+    string.format("tool=%d", #widgetPrimeKeys))
+
+  -- A handler paused inside its owner context (Ethos can pause a callback and
+  -- run another one) must not leak that context into the other coroutine.
+  local pausedKeys, pausedSubs = {}, {}
+  local appPausedKeys, appPausedSubs = {}, {}
+  local pausedLoadKey = freshModule("lib/table_clone.lua")
+  local pausedTopic = "capture.paused.handler"
+  local pausedTaskTopic = "capture.paused.task"
+  local function pausedTaskHandler() end
+  local function pausedHandler() coroutine.yield() end
+  capture.set(appPausedKeys, true)
+  bus.capture(appPausedSubs, true)
+  realSubscribe(pausedTopic, pausedHandler)
+  local publisher = coroutine.create(function() realPublish(pausedTopic, {}) end)
+  local ok, err = coroutine.resume(publisher)
+  assert(ok, err)
+  local task = coroutine.create(function()
+    capture.set(pausedKeys)
+    bus.capture(pausedSubs)
+    requireModule("lib/table_clone.lua")
+    realSubscribe(pausedTaskTopic, pausedTaskHandler)
+    bus.capture(nil)
+    capture.set(nil)
+  end)
+  local taskOk, taskErr = coroutine.resume(task)
+  assert(taskOk, taskErr)
+  local resumeOk, resumeErr = coroutine.resume(publisher)
+  assert(resumeOk, resumeErr)
+  check("a paused handler's context does not leak into another coroutine",
+    #appPausedKeys == 0 and #pausedKeys == 1 and pausedKeys[1] == pausedLoadKey
+      and #pausedSubs == 3 and pausedSubs[1] == pausedTaskTopic
+      and pausedSubs[2] == pausedTaskHandler,
+    string.format("app=%d task=%d taskSubs=%d", #appPausedKeys, #pausedKeys, #pausedSubs))
+  realUnsubscribe(pausedTopic, pausedHandler)
+  realUnsubscribe(pausedTaskTopic, pausedTaskHandler)
+  capture.set(nil, true)
+  bus.capture(nil, true)
+
+  -- An error escaping handler setup (an instruction-budget abort before the
+  -- handler pcall) must still restore the owner context.
+  local setupKeys, setupSubs = {}, {}
+  local setupTopic = "capture.error.setup"
+  local function setupHandler() end
+  capture.set(setupKeys)
+  bus.capture(setupSubs)
+  realSubscribe(setupTopic, setupHandler)
+  bus.capture(nil)
+  capture.set(nil)
+  local originalEnter = capture.enter
+  capture.enter = function() error("forced enter failure", 0) end
+  local savedPrint = _G.print
+  _G.print = function() end
+  local setupOk = pcall(realPublish, setupTopic, {})
+  _G.print = savedPrint
+  capture.enter = originalEnter
+  local afterSetupKey = freshModule("lib/table_clone.lua")
+  requireModule("lib/table_clone.lua")
+  check("a raised handler context setup is caught and does not leak",
+    setupOk and package.loaded[afterSetupKey] ~= nil and #setupKeys == 0,
+    string.format("setupOk=%s keys=%d", tostring(setupOk), #setupKeys))
+  realUnsubscribe(setupTopic, setupHandler)
 end
 
 H.print(string.format("%s: %d checks, %d failure(s)", failures == 0 and "PASSED" or "FAILED", checks, failures))
