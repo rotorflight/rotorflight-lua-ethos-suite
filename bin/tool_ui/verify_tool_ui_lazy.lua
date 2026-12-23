@@ -17,11 +17,15 @@
 --   1. After loading tool.lua (init has not run yet) NONE of the tool's UI
 --      subtree modules are in package.loaded.
 --   2. After create() they are ALL there.
---   3. close() loads nothing that was not there before.
---   4. A second create() loads nothing again (requireModule caches).
+--   3. close() loads nothing that was not there before, and releases the UI
+--      subtree again (app/tool.lua's close unloads the modules the open session
+--      loaded, so the radio does not keep them after the tool is closed).
+--   4. A second create() loads each of them once again (and no more than once).
 --
 -- Against the pre-change file case 1 must go RED -- there the requireModule
--- calls sit in column 1 and the modules are present immediately.
+-- calls sit in column 1 and the modules are present immediately. Against the
+-- pre-unload close() case 3's released checks go RED, and case 4's reload
+-- checks go RED.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -268,13 +272,16 @@ settingsStore.load = function()
 end
 registeredTool.create()
 check("first open loads settings only once", settingsLoads == 1)
+local requireModule = package.loaded["rfsuite.lib.require"]
+local escLimitKey = "rfsuite.lib.esc_current_limit"
+local escLimit = requireModule("lib/esc_current_limit.lua")
 for _, name in ipairs(UNDER_TEST) do
   check(string.format("%-34s loaded", name), moduleLoaded(name),
     "still not loaded after create()")
 end
 
 out("")
-out("case 3: close() loads nothing further and emits memstats")
+out("case 3: close() loads nothing further, releases the UI subtree and emits memstats")
 local before = {}
 for _, name in ipairs(UNDER_TEST) do before[name] = countUnder(name) end
 
@@ -298,40 +305,219 @@ end
 for _, name in ipairs(UNDER_TEST) do
   check(string.format("%-34s unchanged", name), countUnder(name) == before[name],
     string.format("newly loaded: %d", countUnder(name) - before[name]))
+  check(string.format("%-34s released", name), not moduleLoaded(name))
 end
 check("close() released menu_data", not moduleLoaded("app/menu_data.lua"))
+check("close() keeps lib/esc_current_limit.lua loaded", package.loaded[escLimitKey] == escLimit)
 check("close() logged app.close (start)", memstatsPrints[1] == "app.close (start)",
   string.format("got %s", tostring(memstatsPrints[1])))
 check("close() logged app.close (end)", memstatsPrints[2] == "app.close (end)",
   string.format("got %s", tostring(memstatsPrints[2])))
 
+-- lib/esc_current_limit.lua is kept loaded because a pending limit waits for
+-- the session's next MCU ID: its session.update subscription must survive too.
 out("")
-out("case 4: a second create() reloads menu_data and reuses the cached UI modules")
+out("case 3b: the kept esc_current_limit still receives session updates")
+do
+  local sharedBus = package.loaded["rfsuite.lib.bus"]
+  local delivered = 0
+  local limitHandler = function(payload)
+    if type(payload) == "table" and payload.mcuId == "ESC1" and payload.amps == 42 then
+      delivered = delivered + 1
+    end
+  end
+  sharedBus.subscribe("model.esc_current_limit.update", limitHandler)
+  sharedBus.publish("session.update", {connected = true})
+  local remembered = escLimit.remember(42)
+  sharedBus.publish("session.update", {connected = true, mcuId = "ESC1"})
+  sharedBus.unsubscribe("model.esc_current_limit.update", limitHandler)
+  check("the pending limit is still handed over after close", remembered == true and delivered == 1,
+    string.format("remembered=%s delivered=%d", tostring(remembered), delivered))
+end
+
+out("")
+out("case 4: a second create() loads the released UI modules once again")
 for _, name in ipairs(UNDER_TEST) do before[name] = countUnder(name) end
 registeredTool.create()
 check("second open refreshes settings exactly once", settingsLoads == 2)
 for _, name in ipairs(UNDER_TEST) do
-  if name == "app/menu_data.lua" then
-    check(string.format("%-34s reloaded once", name), countUnder(name) == before[name] + 1,
-      string.format("loaded %d times", countUnder(name) - before[name]))
-    check(string.format("%-34s loaded", name), moduleLoaded(name))
-  else
-    check(string.format("%-34s no second load", name), countUnder(name) == before[name],
-      string.format("loaded again: %d", countUnder(name) - before[name]))
-  end
+  check(string.format("%-34s reloaded once", name), countUnder(name) == before[name] + 1,
+    string.format("loaded %d times", countUnder(name) - before[name]))
+  check(string.format("%-34s loaded", name), moduleLoaded(name))
 end
 
 local diagnosticLines = 0
 _G.print = function() diagnosticLines = diagnosticLines + 1 end
 local bus = package.loaded["rfsuite.lib.bus"]
+local memstatsMod2 = package.loaded["rfsuite.lib.memstats"]
 bus.publish("settings.update", {developer = {memory_logs = true}})
-memstatsMod.print("enabled")
+memstatsMod2.print("enabled")
 check("saved memory logging enable takes effect", diagnosticLines == 1)
 bus.publish("settings.update", {developer = {memory_logs = false}})
-memstatsMod.print("disabled")
+memstatsMod2.print("disabled")
 check("saved memory logging disable takes effect", diagnosticLines == 1)
 check("diagnostic updates need no file read", settingsLoads == 2)
 settingsStore.load = originalLoad
+
+out("")
+out("case 5: a failed create() turns the session capture off again")
+registeredTool.close()
+settingsStore.load = function() error("forced create failure") end
+local createOk = pcall(registeredTool.create)
+settingsStore.load = originalLoad
+check("create() reports the failure", not createOk)
+local strayKey = "rfsuite.lib.table_clone"
+package.loaded[strayKey] = nil
+local stray = requireModule("lib/table_clone.lua")
+registeredTool.create()
+registeredTool.close()
+check("a failed create() leaves no session capture behind", package.loaded[strayKey] == stray)
+
+out("")
+out("case 6: a failed running-state publish cleans up create()")
+do
+  local bus = package.loaded["rfsuite.lib.bus"]
+  local realPublish = bus.publish
+  bus.publish = function(topic, payload)
+    if topic == "app.state" and type(payload) == "table" and payload.running == true then
+      error("forced app.state publish failure", 0)
+    end
+    return realPublish(topic, payload)
+  end
+  local createOk = pcall(registeredTool.create)
+  bus.publish = realPublish
+  check("create() reports the running-state publish failure", not createOk)
+  local replayRunning = nil
+  local function replay(state) replayRunning = state and state.running end
+  bus.subscribe("app.state", replay, true)
+  bus.unsubscribe("app.state", replay)
+  check("a failed running-state publish leaves app.state not running", replayRunning ~= true,
+    string.format("replay running=%s", tostring(replayRunning)))
+  local strayKey = "rfsuite.lib.table_clone"
+  package.loaded[strayKey] = nil
+  local stray = requireModule("lib/table_clone.lua")
+  registeredTool.create()
+  registeredTool.close()
+  check("a failed running-state publish leaves no session capture behind",
+    package.loaded[strayKey] == stray)
+
+  -- Late failure: realPublish stores running=true before the raise, so the
+  -- failure path itself must clear it and run close cleanup.
+  bus.publish = function(topic, payload)
+    local result = realPublish(topic, payload)
+    if topic == "app.state" and type(payload) == "table" and payload.running == true then
+      error("forced late app.state publish failure", 0)
+    end
+    return result
+  end
+  local lateOk = pcall(registeredTool.create)
+  bus.publish = realPublish
+  check("create() reports a late running-state publish failure", not lateOk)
+  replayRunning = nil
+  bus.subscribe("app.state", replay, true)
+  bus.unsubscribe("app.state", replay)
+  check("a late running-state publish failure leaves app.state not running",
+    replayRunning == false, string.format("replay running=%s", tostring(replayRunning)))
+  check("a late running-state publish failure runs close cleanup",
+    not moduleLoaded("app/menu_container.lua"))
+  local lateStrayKey = "rfsuite.lib.table_clone"
+  package.loaded[lateStrayKey] = nil
+  local lateStray = requireModule("lib/table_clone.lua")
+  registeredTool.create()
+  registeredTool.close()
+  check("a late running-state publish failure leaves no session capture behind",
+    package.loaded[lateStrayKey] == lateStray)
+end
+
+out("")
+out("case 7: a page cleanup error does not skip close() teardown")
+do
+  local menuContainer = assert(package.loaded["rfsuite.app.menu_container"]
+    or requireModule("app/menu_container.lua"), "menu_container missing")
+  local realOpenRoot = menuContainer.openRoot
+  menuContainer.openRoot = function(nav, rootEntries, setEvent, setWakeup, setPaint, setCleanup, ...)
+    return realOpenRoot(nav, rootEntries, setEvent, setWakeup, setPaint, function()
+      setCleanup(function() error("forced cleanup failure", 0) end)
+    end, ...)
+  end
+  registeredTool.create()
+  local closeOk = pcall(registeredTool.close)
+  menuContainer.openRoot = realOpenRoot
+  check("close() reports the cleanup failure", not closeOk)
+  local strayKey = "rfsuite.lib.table_clone"
+  package.loaded[strayKey] = nil
+  local stray = requireModule("lib/table_clone.lua")
+  registeredTool.create()
+  registeredTool.close()
+  check("a failed page cleanup leaves no session capture behind",
+    package.loaded[strayKey] == stray)
+end
+
+out("")
+out("case 8: a failed stopped-state publish does not skip close() teardown")
+do
+  local bus = package.loaded["rfsuite.lib.bus"]
+  local realPublish = bus.publish
+  registeredTool.create()
+  bus.publish = function(topic, payload)
+    if topic == "app.state" and type(payload) == "table" and payload.running == false then
+      error("forced stopped-state publish failure", 0)
+    end
+    return realPublish(topic, payload)
+  end
+  local closeOk = pcall(registeredTool.close)
+  bus.publish = realPublish
+  check("close() reports the stopped-state publish failure", not closeOk)
+  check("a failed stopped-state publish still releases the session",
+    not moduleLoaded("app/menu_container.lua"))
+  local strayKey = "rfsuite.lib.table_clone"
+  package.loaded[strayKey] = nil
+  local stray = requireModule("lib/table_clone.lua")
+  registeredTool.create()
+  registeredTool.close()
+  check("a failed stopped-state publish leaves no session capture behind",
+    package.loaded[strayKey] == stray)
+
+  -- A stopped-state publish that fails once is retried after teardown, and
+  -- close() succeeds once the retry delivers running=false.
+  registeredTool.create()
+  local attempts = 0
+  bus.publish = function(topic, payload)
+    if topic == "app.state" and type(payload) == "table" and payload.running == false then
+      attempts = attempts + 1
+      if attempts == 1 then error("forced first stopped-state publish failure", 0) end
+    end
+    return realPublish(topic, payload)
+  end
+  local retryCloseOk = pcall(registeredTool.close)
+  bus.publish = realPublish
+  local replayRunning = nil
+  local function replay(state) replayRunning = state and state.running end
+  bus.subscribe("app.state", replay, true)
+  bus.unsubscribe("app.state", replay)
+  check("a stopped-state publish failure is retried once after teardown",
+    retryCloseOk and attempts == 2 and replayRunning == false
+      and not moduleLoaded("app/menu_container.lua"),
+    string.format("ok=%s attempts=%d running=%s",
+      tostring(retryCloseOk), attempts, tostring(replayRunning)))
+end
+
+out("")
+out("case 9: a shared module keeps its bookkeeping after close()")
+do
+  local requireCapture = assert(package.loaded["rfsuite.lib.require_capture"], "require capture missing")
+  registeredTool.create()
+  local key = "rfsuite.lib.memstats"
+  local shared = assert(package.loaded[key], "memstats not loaded by create()")
+  local otherKeys = {}
+  requireCapture.set(otherKeys)
+  requireModule("lib/memstats.lua")
+  requireCapture.set(nil)
+  check("the probe marked the module shared", requireCapture.isShared(key))
+  registeredTool.close()
+  check("a shared module survives close()", package.loaded[key] == shared)
+  check("a shared module keeps its shared bookkeeping after close()", requireCapture.isShared(key))
+end
 
 out("")
 out(string.rep("-", 60))

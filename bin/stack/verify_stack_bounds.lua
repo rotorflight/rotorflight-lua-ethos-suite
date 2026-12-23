@@ -180,6 +180,52 @@ do
     "maxPublishDepth " .. tostring(before) .. " -> " .. tostring(after))
 end
 
+-- ── 4b. An aborted publish level still restores the depth ──────────────────
+do
+  local function publishDepthValue()
+    for i = 1, 64 do
+      local name, value = debug.getupvalue(bus.publish, i)
+      if name == nil then break end
+      if name == "publishDepth" then return value end
+    end
+  end
+  local targetLine = nil
+  local f = io.open(SUITE .. "/lib/bus.lua", "r")
+  if f then
+    local n = 0
+    for line in f:lines() do
+      n = n + 1
+      if line:find("if publishDepth > maxPublishDepth then", 1, true) then targetLine = n end
+    end
+    f:close()
+  end
+  local function abortHook(_, line)
+    if line == targetLine then
+      local info = debug.getinfo(2, "S")
+      if info and info.source:find("lib/bus.lua", 1, true) then
+        error("forced publish level abort", 0)
+      end
+    end
+  end
+  bus.subscribe("t.abort.probe", function() end)
+  local beforeDepth = publishDepthValue()
+  local aborts = 0
+  debug.sethook(abortHook, "l")
+  for _ = 1, 10 do
+    if not pcall(bus.publish, "t.abort.probe", "go") then aborts = aborts + 1 end
+  end
+  debug.sethook()
+  local afterDepth = publishDepthValue()
+  local reached = false
+  bus.subscribe("t.after.abort", function() reached = true end)
+  local okAfter = pcall(bus.publish, "t.after.abort", "go")
+  check("an aborted publish level restores its depth and leaves the bus usable",
+    beforeDepth ~= nil and aborts == 10 and afterDepth == beforeDepth and okAfter and reached,
+    string.format("target=%s aborts=%d depth %s->%s ok=%s reached=%s",
+      tostring(targetLine), aborts, tostring(beforeDepth), tostring(afterDepth),
+      tostring(okAfter), tostring(reached)))
+end
+
 -- ── 5 + 6. The minimum tracker ─────────────────────────────────────────────
 check("lib/stack_probe.lua is present", stackProbe ~= nil,
   "module did not load -- pre-change master has no such file")

@@ -20,6 +20,8 @@ local currentLimit = nil
 -- it cannot reach another connection.
 local pendingLimit = nil
 
+-- Uncaptured: app/tool.lua keeps this module loaded on close, so its handler
+-- belongs to the module's own lifetime, not to an open tool session.
 bus.subscribe("session.update", function(snapshot)
   if type(snapshot) ~= "table" then
     currentConnected = false
@@ -47,7 +49,7 @@ bus.subscribe("session.update", function(snapshot)
       currentLimit = pending.amps
     end
   end
-end)
+end, true)
 
 local esc_current_limit = {}
 

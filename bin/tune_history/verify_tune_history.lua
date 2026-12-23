@@ -794,6 +794,13 @@ do
   files[CHANGES] = "date;axis;setting\n2026-10-01 10:00:00,roll,P,50,60\n"
   check("rows under another header are still read", #tuneHistory.readChanges(MCU) == 1)
   files[CHANGES] = nil
+  -- lib/require.lua releases the page-only module on tool close; tune_history
+  -- must not keep it in an upvalue, or the next page open would run a second copy.
+  package.loaded["rfsuite.lib.tune_history_changes"] = nil
+  cache["lib/tune_history_changes.lua"] = nil
+  local reread = tuneHistory.readChanges(MCU)
+  check("the Apply-record module reloads after release instead of being held stale",
+    package.loaded["rfsuite.lib.tune_history_changes"] ~= nil and #reread == 0, #reread)
 end
 
 print("Appending an Apply upgrades the recognized legacy CSV header")

@@ -34,6 +34,7 @@
 -- module level and settingsStore.developerModeEnabled() both run from here at
 -- boot, and the whole point of a deferred load is that it does not.
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local requireCapture = package.loaded["rfsuite.lib.require_capture"]
 local bus = requireModule("lib/bus.lua")
 local settingsStore = requireModule("lib/settings_store.lua")
 -- Loaded at its one call site in init(), not here: it is only needed when the tool
@@ -87,11 +88,6 @@ local developerModeEnabled = false
 -- settings are read, which is what app/menu_container.lua assumes too.
 local userLevelRank = 3
 
-local APP_SESSION_PACKAGE_KEYS = {
-  "rfsuite.app.pages.esc_forward_4way",
-  "rfsuite.app.pages.esc_forward_vendor",
-}
-
 -- Root and submenu tile definitions live in app/menu_data.lua and are loaded
 -- on the first create(), not at boot: building them calls lcd.loadMask() for
 -- every tile icon and allocates every entry table, ~38 kB of Lua heap a session
@@ -129,6 +125,83 @@ local function ensureNav()
     nav = ensureNavigation().new()
   end
   return nav
+end
+
+-- What this open session loaded, so that close() can release it the same way
+-- the background task's unload does (lib/require.lua, lib/bus.lua): its own
+-- modules in package.loaded, and any lib module or bus subscription nobody
+-- else uses. Running this from boot would also capture the task's and the
+-- dashboard's own loads, so the capture is only on while the tool is open.
+local appKeys = {}
+local appSubscriptions = {}
+
+local APP_MODULE_PREFIX = "rfsuite.app."
+-- The tool itself belongs to the boot registration, and field_layout's pool is
+-- shared across page visits on purpose (docs/memory-and-module-lifecycle.md
+-- section 8a: releasing it per visit creates a fresh closure set each time).
+-- lib/esc_current_limit.lua is kept because its pendingLimit holds a page's read
+-- until the session's next session.update carries the MCU ID; unloading it and
+-- its subscription on close would lose that figure (#2355).
+local KEEP_APP_MODULES = {
+  ["rfsuite.app.tool"] = true,
+  ["rfsuite.app.field_layout"] = true,
+  ["rfsuite.lib.esc_current_limit"] = true,
+}
+
+local function captureAppOn()
+  -- Both helpers are idempotent for the session's lists, so a retry after an
+  -- interrupted activation or close cannot stack a second capture.
+  if requireCapture then requireCapture.set(appKeys, true) end
+  if bus.capture then bus.capture(appSubscriptions, true) end
+end
+
+local function captureAppOff()
+  -- Always perform every step, even if activation was interrupted before it
+  -- finished: an instruction-limit abort part way through captureAppOn() or
+  -- an earlier captureAppOff() must not leave a capture or handler binding
+  -- behind for the next close to skip.
+  if requireCapture then requireCapture.set(nil, true) end
+  if bus.capture then bus.capture(nil, true) end
+  -- A handler kept because its module is shared or kept must not keep
+  -- pointing at the session's lists: they are reused by the next open. The
+  -- same detach clears the context of a handler paused inside it.
+  if bus.detachCapture then bus.detachCapture(appSubscriptions, appKeys) end
+end
+
+local function releaseAppSubscriptions()
+  for i = 1, #appSubscriptions, 3 do
+    local owner = appSubscriptions[i + 2]
+    if owner == false
+        or (not KEEP_APP_MODULES[owner]
+          and (not requireCapture or not requireCapture.isShared(owner))) then
+      bus.unsubscribe(appSubscriptions[i], appSubscriptions[i + 1])
+    end
+  end
+  for i = #appSubscriptions, 1, -1 do appSubscriptions[i] = nil end
+end
+
+local function releaseAppModules()
+  -- Every app module, including the pages loaded through loadfile() (which
+  -- cache themselves in package.loaded without going through requireModule).
+  for key in pairs(package.loaded) do
+    if type(key) == "string" and key:sub(1, #APP_MODULE_PREFIX) == APP_MODULE_PREFIX
+        and not KEEP_APP_MODULES[key] then
+      package.loaded[key] = nil
+      if requireCapture then requireCapture.forget(key) end
+    end
+  end
+  -- lib modules this session loaded, unless the task or dashboard asked for
+  -- one too (lib/require.lua marks it shared, and everything it loaded). A
+  -- shared key keeps its bookkeeping: forgetting it would clear `shared` and
+  -- let a later task unload take it away from its other owner.
+  for i = 1, #appKeys do
+    local key = appKeys[i]
+    if not KEEP_APP_MODULES[key] and not (requireCapture and requireCapture.isShared(key)) then
+      if package.loaded[key] ~= nil then package.loaded[key] = nil end
+      if requireCapture then requireCapture.forget(key) end
+    end
+  end
+  for i = #appKeys, 1, -1 do appKeys[i] = nil end
 end
 
 local currentEventHandler = nil
@@ -309,7 +382,7 @@ local function setCleanupHandler(handler)
   currentCleanupHandler = handler
 end
 
-local function create()
+local function createSession()
   ensureMenus()
   appOpenedAt = os.clock()
   taskAlertPending = false
@@ -344,10 +417,6 @@ local function create()
   else
     ensureMenuContainer().openRoot(ensureNav(), ROOT_ENTRIES, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, MENUS, taskGuard, function() return sessionArmed end)
   end
-  -- Lets background-screen widgets (widgets/dashboard.lua) skip their own
-  -- wakeup work while this full-screen tool owns the display -- matches
-  -- master's rfsuite.tasks.appRunning gate (dashboard.lua's wakeup()).
-  bus.publish("app.state", {running = true})
   return {}
 end
 
@@ -380,6 +449,10 @@ end
 -- collectgarbage("collect") -- matching rotorflight-lua-ethos-suite's own
 -- app.close() (which also forces a full collect right before exiting) --
 -- rather than whatever incremental garbage happened to still be pending.
+-- The same full collect also reclaims the app's own modules and the lib
+-- modules this session loaded (releaseAppModules above): the next create()
+-- loads them again, instead of the whole UI subtree staying on the radio's
+-- floor until the script is reloaded.
 -- Do not call form.clear() here: on real Ethos the tool close callback can
 -- run after form mutation has already been forbidden, and Ethos owns final
 -- form teardown during app exit.
@@ -389,12 +462,18 @@ local function close(state)
   -- stack and no memory log to print -- calling them unconditionally here
   -- would either raise on nil or, worse, load the very modules this change
   -- exists to keep off the boot floor.
-  if memstats then
-    memstats.print("app.close (start)")
+  local memstatsPrint = memstats and memstats.print
+  if memstatsPrint then
+    -- Diagnostic output must not abort teardown if it raises.
+    pcall(memstatsPrint, "app.close (start)")
   end
+  local cleanupError = nil
+  local cleanupErrorFromPublish = false
   if currentCleanupHandler then
-    currentCleanupHandler()
+    local cleanup = currentCleanupHandler
     currentCleanupHandler = nil
+    local cleanupOk, cleanupErr = pcall(cleanup)
+    if not cleanupOk then cleanupError = cleanupErr end
   end
   if nav then
     nav.clear()
@@ -402,20 +481,75 @@ local function close(state)
   setEventHandler(nil)
   setWakeupHandler(nil)
   setPaintHandler(nil)
-  bus.publish("app.state", {running = false})
-  -- The menu tables and their tile icon masks belong to this open tool; the
-  -- next create() reloads them from app/menu_data.lua.
+  -- Off before telling the dashboard, so anything its handlers load belongs to
+  -- the dashboard, not this closing session.
+  captureAppOff()
+  -- Keep going even if the stopped-state publish raises: the release below
+  -- must still run, and the first error is re-raised after teardown.
+  local publishOk, publishErr = pcall(bus.publish, "app.state", {running = false})
+  if not publishOk and cleanupError == nil then
+    cleanupError = publishErr
+    cleanupErrorFromPublish = true
+  end
+  -- Subscriptions made while open (a page's, the guards', memstats') end with
+  -- the open tool; a shared module's own subscription stays, as in the task.
+  releaseAppSubscriptions()
+  -- Drop the tool's own references first: package.loaded alone would leave the
+  -- modules reachable from these locals.
+  navigation = nil
+  menuContainer = nil
+  escProtocolGuard = nil
+  servoBusGuard = nil
+  memstats = nil
+  armedGating = nil
+  nav = nil
   ROOT_ENTRIES = nil
   MENUS = nil
   menuData = nil
-  package.loaded["rfsuite.app.menu_data"] = nil
-  for _, key in ipairs(APP_SESSION_PACKAGE_KEYS) do
-    package.loaded[key] = nil
+  releaseAppModules()
+  if not publishOk then
+    -- One retry after teardown: a publish aborted before dispatch would
+    -- otherwise leave the dashboard and session task with appRunning true.
+    -- Keep the first publish error if this also fails.
+    if pcall(bus.publish, "app.state", {running = false}) and cleanupErrorFromPublish then
+      cleanupError = nil
+    end
   end
   collectgarbage("collect")
-  if memstats then
-    memstats.print("app.close (end)")
+  if memstatsPrint then
+    pcall(memstatsPrint, "app.close (end)")
   end
+  if cleanupError ~= nil then error(cleanupError, 0) end
+end
+
+-- Protected as one step: an instruction-limit abort during captureAppOn()
+-- (or between it and createSession()) must enter the recovery branch rather
+-- than leave the capture active with no close() callback.
+local function runCreate()
+  captureAppOn()
+  local ok, result = pcall(createSession)
+  if not ok then return false, result end
+  -- Lets background-screen widgets (widgets/dashboard.lua) skip their own
+  -- wakeup work while this full-screen tool owns the display -- matches
+  -- master's rfsuite.tasks.appRunning gate (dashboard.lua's wakeup()).
+  -- A failed publish (e.g. instruction budget) must take the same cleanup path
+  -- as a failed createSession, including publishing running=false in close().
+  local publishOk, publishErr = pcall(bus.publish, "app.state", {running = true})
+  if not publishOk then return false, publishErr end
+  return true, result
+end
+
+local function create()
+  local runOk, created, result = pcall(runCreate)
+  if runOk and created then return result end
+  local failure = runOk and result or created
+  -- A create() that raises (Ethos's instruction budget on a cold open) does
+  -- not reliably get a close() callback. Turn the capture off before anything
+  -- else so the dead session cannot claim later task/dashboard work, then
+  -- clean up whatever the partial session built.
+  pcall(captureAppOff)
+  pcall(close)
+  error(failure, 0)
 end
 
 local tool = {

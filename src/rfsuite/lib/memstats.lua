@@ -31,13 +31,15 @@ local settingsStore = requireModule("lib/settings_store.lua")
 
 local memoryLogsEnabled = nil
 
-function memstats.setSettings(settings)
+local function setSettings(settings)
   -- Only retain the diagnostic flag, not an entire settings snapshot.
   memoryLogsEnabled = settingsStore.memoryLogsEnabled(settings)
 end
 
+memstats.setSettings = setSettings
+
 local function enabled()
-  if memoryLogsEnabled == nil then memstats.setSettings(settingsStore.load()) end
+  if memoryLogsEnabled == nil then setSettings(settingsStore.load()) end
   return memoryLogsEnabled
 end
 
@@ -56,7 +58,7 @@ function memstats.print(tag)
   ))
 end
 
-bus.subscribe("settings.update", memstats.setSettings)
+bus.subscribe("settings.update", setSettings)
 
 package.loaded["rfsuite.lib.memstats"] = memstats
 return memstats
