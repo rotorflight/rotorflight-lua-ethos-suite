@@ -468,6 +468,7 @@ local function close(state)
     pcall(memstatsPrint, "app.close (start)")
   end
   local cleanupError = nil
+  local cleanupErrorFromPublish = false
   if currentCleanupHandler then
     local cleanup = currentCleanupHandler
     currentCleanupHandler = nil
@@ -486,7 +487,10 @@ local function close(state)
   -- Keep going even if the stopped-state publish raises: the release below
   -- must still run, and the first error is re-raised after teardown.
   local publishOk, publishErr = pcall(bus.publish, "app.state", {running = false})
-  if not publishOk and cleanupError == nil then cleanupError = publishErr end
+  if not publishOk and cleanupError == nil then
+    cleanupError = publishErr
+    cleanupErrorFromPublish = true
+  end
   -- Subscriptions made while open (a page's, the guards', memstats') end with
   -- the open tool; a shared module's own subscription stays, as in the task.
   releaseAppSubscriptions()
@@ -507,7 +511,7 @@ local function close(state)
     -- One retry after teardown: a publish aborted before dispatch would
     -- otherwise leave the dashboard and session task with appRunning true.
     -- Keep the first publish error if this also fails.
-    if pcall(bus.publish, "app.state", {running = false}) and cleanupError == publishErr then
+    if pcall(bus.publish, "app.state", {running = false}) and cleanupErrorFromPublish then
       cleanupError = nil
     end
   end

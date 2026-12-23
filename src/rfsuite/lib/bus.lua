@@ -92,6 +92,32 @@ local snapshots = {}
 local captures = {}
 local running = coroutine and coroutine.running
 
+-- Contexts record a capture list's token rather than the list itself:
+-- detaching a session invalidates its token, so a wrapper that saved the token
+-- before teardown cannot restore the retired list afterwards. A token lives
+-- across a session's normal capture on/off cycles (a handler keeps its owner
+-- between callbacks) and is replaced when the list is activated after detach.
+local captureTokens = setmetatable({}, { __mode = "k" })
+local function tokenFor(list)
+  local token = captureTokens[list]
+  if token and token.valid then return token end
+  token = { list = list, valid = true }
+  captureTokens[list] = token
+  return token
+end
+local function invalidateToken(list)
+  local token = captureTokens[list]
+  if token then
+    token.valid = false
+    captureTokens[list] = nil
+  end
+end
+local function validContext(context)
+  if context == nil or context == false then return context end
+  if context.valid then return context end
+  return false
+end
+
 -- A handler's registrations belong to the subsystem that registered it, not to
 -- whichever capture happens to be active when it runs: a task handler invoked
 -- by a tool page's publish must not be attributed to the tool session. Each
@@ -119,7 +145,7 @@ end
 local function activeCapture()
   local context = contexts[contextKey()]
   if context ~= nil then
-    if context then return context end
+    if context and context.valid then return context.list end
     return nil
   end
   if not running then
@@ -154,6 +180,7 @@ local function capture(list, allCoroutines)
         if captures[i].all and captures[i].list == list then return end
       end
     end
+    tokenFor(list)
     captures[#captures + 1] = {
       list = list,
       owner = (not allCoroutines) and running and running() or nil,
@@ -185,12 +212,12 @@ end
 local function enterContext(owner)
   local key = contextKey()
   local previous = contexts[key]
-  contexts[key] = owner
+  contexts[key] = owner and tokenFor(owner) or false
   return previous
 end
 
 local function leaveContext(previous)
-  contexts[contextKey()] = previous
+  contexts[contextKey()] = validContext(previous)
 end
 
 -- Read-only accessor for the running coroutine's saved context, so callers
@@ -208,11 +235,12 @@ end
 -- subscriptions to them.
 local function detachCapture(list, requireList)
   if list ~= nil then
+    invalidateToken(list)
     for handler, owner in pairs(handlerBus) do
       if owner == list then handlerBus[handler] = false end
     end
     for key, owner in pairs(contexts) do
-      if owner == list then contexts[key] = false end
+      if owner == list or (owner and owner.list == list) then contexts[key] = false end
     end
   end
   if requireList ~= nil then
@@ -231,7 +259,9 @@ end
 -- Ethos's instruction limit can fire on any instruction, including the setup
 -- or restore lines, not only inside the handler.
 local function runHandler(handler, payload, requireCapture, requireOwner, busOwner, key, previousBus)
-  if busOwner ~= nil then contexts[key] = busOwner end
+  if busOwner ~= nil then
+    contexts[key] = busOwner and tokenFor(busOwner) or false
+  end
   local requirePrevious
   if requireOwner ~= nil and requireCapture then
     requirePrevious = requireCapture.enter(requireOwner)
@@ -240,7 +270,7 @@ local function runHandler(handler, payload, requireCapture, requireOwner, busOwn
   if requireOwner ~= nil and requireCapture then
     requireCapture.leave(requirePrevious)
   end
-  contexts[key] = previousBus
+  contexts[key] = validContext(previousBus)
   return ok, err
 end
 
@@ -267,7 +297,7 @@ local function callHandler(handler, payload)
   end
   -- An error escaped runHandler before it could restore. Put both contexts
   -- back so later callbacks do not inherit this handler's owner.
-  contexts[key] = previousBus
+  contexts[key] = validContext(previousBus)
   if requireOwner ~= nil and requireCapture then
     requireCapture.leave(previousRequire)
   end
@@ -320,7 +350,7 @@ local function subscribe(topic, handler, uncaptured)
     local replayRequire
     if requireCapture then replayRequire = requireCapture.context() end
     local called, ok, err = pcall(callHandler, handler, last)
-    contexts[replayKey] = replayBus
+    contexts[replayKey] = validContext(replayBus)
     if requireCapture then requireCapture.leave(replayRequire) end
     if not called then
       ok, err = false, ok
@@ -334,9 +364,34 @@ local function subscribe(topic, handler, uncaptured)
 end
 
 local function unsubscribe(topic, handler)
-  -- Drop the capture records too: a closed page's handler must not stay
-  -- reachable through the app session's captured-subscription list until
-  -- app.close(). They are triples {topic, handler, owner}.
+  local list = subscribers[topic]
+  if list then
+    local removed = 0
+    for i = #list, 1, -1 do
+      if list[i] == handler then
+        table.remove(list, i)
+        removed = removed + 1
+      end
+    end
+    if removed > 0 then
+      local refs = handlerRefs[handler]
+      if refs then
+        refs = refs - removed
+        if refs <= 0 then
+          handlerRefs[handler] = nil
+          handlerRequire[handler] = nil
+          handlerBus[handler] = nil
+        else
+          handlerRefs[handler] = refs
+        end
+      end
+    end
+  end
+  -- Drop the capture records last: if teardown is interrupted before the live
+  -- handler is removed, the capture list still carries this subscription for
+  -- close()/unload to finish on the next pass. Removing the records only after
+  -- the live removal keeps that recovery path available, and retrying after a
+  -- live removal still clears a record that was left behind.
   for c = 1, #captures do
     local captured = captures[c].list
     for i = #captured - 2, 1, -3 do
@@ -344,30 +399,6 @@ local function unsubscribe(topic, handler)
         table.remove(captured, i + 2)
         table.remove(captured, i + 1)
         table.remove(captured, i)
-      end
-    end
-  end
-  local list = subscribers[topic]
-  if not list then
-    return
-  end
-  local removed = 0
-  for i = #list, 1, -1 do
-    if list[i] == handler then
-      table.remove(list, i)
-      removed = removed + 1
-    end
-  end
-  if removed > 0 then
-    local refs = handlerRefs[handler]
-    if refs then
-      refs = refs - removed
-      if refs <= 0 then
-        handlerRefs[handler] = nil
-        handlerRequire[handler] = nil
-        handlerBus[handler] = nil
-      else
-        handlerRefs[handler] = refs
       end
     end
   end
@@ -473,7 +504,7 @@ local function publish(topic, payload)
   local depth = publishDepth
   local ok, err = pcall(runPublishLevel, depth, snapshot, count, topic, payload)
   publishDepth = depth
-  contexts[publishKey] = publishBus
+  contexts[publishKey] = validContext(publishBus)
   if requireCapture then requireCapture.leave(publishRequire) end
   if not ok then
     for i = 1, count do snapshot[i] = nil end

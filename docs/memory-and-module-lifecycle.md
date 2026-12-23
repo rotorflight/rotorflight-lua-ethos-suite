@@ -885,7 +885,9 @@ copies of a stateful module, which `lib/require.lua` explains must never happen:
   re-enters them while it runs. Those handler contexts are keyed by the running
   coroutine and protected around setup/handler/restore, so an Ethos pause inside
   a handler cannot hand that owner to another callback and an error cannot leave
-  it stuck. `publish()` runs its depth increment, max-depth update and handler
+  it stuck. Detaching a capture invalidates its context token, so a wrapper that
+  saved an owner before teardown cannot restore the retired list afterwards.
+  `publish()` runs its depth increment, max-depth update and handler
   loop under one `pcall`, restoring the depth and context afterwards. A task
   handler invoked by a tool page's publish
   therefore loads into the task's captured list, marks a tool-loaded module

@@ -520,7 +520,9 @@ do
   local withoutOk, withoutErr = pcall(capture.withoutCapture, function() end)
   bus.enterContext = savedEnter
   local activeAfterFailure = capture.active()
-  local busAfterFailure = bus.context()
+  local busAfterFailureToken = bus.context()
+  local busAfterFailure = busAfterFailureToken and busAfterFailureToken.list
+    or busAfterFailureToken
   local innerLoadKey = freshModule("lib/table_clone.lua")
   requireModule("lib/table_clone.lua")
   check("withoutCapture restores both contexts when bus setup fails",
@@ -662,6 +664,44 @@ do
     string.format("keys=%d subs=%d", #detachPausedKeys, #detachPausedSubs))
   realUnsubscribe(detachPausedTopic, detachPausedHandler)
   realUnsubscribe(detachResumeTopic, detachPausedChild)
+  capture.set(nil, true)
+  bus.capture(nil, true)
+
+  -- A wrapper that saved the session context before teardown must not restore
+  -- it after the capture is detached.
+  local nestedKeys, nestedSubs = {}, {}
+  local nestedTopic = "capture.nested.outer"
+  local nestedInnerTopic = "capture.nested.inner"
+  local nestedResumeTopic = "capture.nested.resume"
+  local nestedLoadKey = freshModule("lib/table_clone.lua")
+  local function nestedChild() end
+  local nestedRan = false
+  local function nestedInner()
+    capture.set(nil, true)
+    bus.capture(nil, true)
+    bus.detachCapture(nestedSubs, nestedKeys)
+    for i = #nestedSubs, 1, -1 do nestedSubs[i] = nil end
+    for i = #nestedKeys, 1, -1 do nestedKeys[i] = nil end
+  end
+  local function nestedHandler()
+    realPublish(nestedInnerTopic, {})
+    requireModule("lib/table_clone.lua")
+    realSubscribe(nestedResumeTopic, nestedChild)
+    nestedRan = true
+  end
+  capture.set(nestedKeys, true)
+  bus.capture(nestedSubs, true)
+  realSubscribe(nestedTopic, nestedHandler)
+  realSubscribe(nestedInnerTopic, nestedInner)
+  realPublish(nestedTopic, {})
+  check("a saved context cannot restore a detached capture",
+    nestedRan and package.loaded[nestedLoadKey] ~= nil
+      and #nestedKeys == 0 and #nestedSubs == 0,
+    string.format("ran=%s keys=%d subs=%d",
+      tostring(nestedRan), #nestedKeys, #nestedSubs))
+  realUnsubscribe(nestedTopic, nestedHandler)
+  realUnsubscribe(nestedInnerTopic, nestedInner)
+  realUnsubscribe(nestedResumeTopic, nestedChild)
   capture.set(nil, true)
   bus.capture(nil, true)
 

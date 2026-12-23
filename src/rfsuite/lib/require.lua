@@ -71,6 +71,33 @@ local NAMESPACE = "rfsuite"
 -- its own callbacks are entered by Ethos one at a time while the tool is open.
 local captures = {}
 local running = coroutine and coroutine.running
+
+-- Contexts record a capture list's token rather than the list itself:
+-- detaching a session invalidates its token, so a wrapper that saved the token
+-- before teardown cannot restore the retired list afterwards. A token lives
+-- across a session's normal capture on/off cycles (a handler keeps its owner
+-- between callbacks) and is replaced when the list is activated after detach.
+local captureTokens = setmetatable({}, { __mode = "k" })
+local function tokenFor(list)
+  local token = captureTokens[list]
+  if token and token.valid then return token end
+  token = { list = list, valid = true }
+  captureTokens[list] = token
+  return token
+end
+local function invalidateToken(list)
+  local token = captureTokens[list]
+  if token then
+    token.valid = false
+    captureTokens[list] = nil
+  end
+end
+local function validContext(context)
+  if context == nil or context == false then return context end
+  if context.valid then return context end
+  return false
+end
+
 local function setCapture(list, allCoroutines)
   if list then
     -- Adding the all-coroutines capture is idempotent: it is the tool's one
@@ -81,6 +108,7 @@ local function setCapture(list, allCoroutines)
         if captures[i].all and captures[i].list == list then return end
       end
     end
+    tokenFor(list)
     captures[#captures + 1] = {
       list = list,
       owner = (not allCoroutines) and running and running() or nil,
@@ -130,7 +158,7 @@ end
 local function activeCapture()
   local context = currentContext()
   if context ~= nil then
-    if context then return context end
+    if context and context.valid then return context.list end
     return nil
   end
   if not running then
@@ -165,7 +193,10 @@ local loadingKey = nil
 -- well is shared, and so is everything it loaded: the unload leaves those alone.
 local loadedBy = {}
 local loadedOwner = {}
-local loadedValue = {}
+-- Weak values: a competing module is kept alive by package.loaded (and its
+-- caller) while an overlapping load needs it, but a completed module whose
+-- package.loaded entry a page clears must still be reclaimable.
+local loadedValue = setmetatable({}, { __mode = "v" })
 local shared = {}
 
 local function isShared(key)
@@ -179,21 +210,23 @@ end
 local function enterContext(list)
   local key = contextKey()
   local previous = contexts[key]
-  contexts[key] = list or false
+  contexts[key] = list and tokenFor(list) or false
   return previous
 end
 
 local function leaveContext(previous)
-  contexts[contextKey()] = previous
+  contexts[contextKey()] = validContext(previous)
 end
 
 -- Clear a capture list from any coroutine that still holds it in its context
 -- (for example a handler paused inside callHandler() when its owner closes),
--- so resuming it cannot book later loads into the released, reused list.
+-- and invalidate its token so a saved enclosing wrapper cannot restore it, so
+-- resuming cannot book later loads into the released, reused list.
 local function detachCapture(list)
   if list == nil then return end
+  invalidateToken(list)
   for key, owner in pairs(contexts) do
-    if owner == list then contexts[key] = false end
+    if owner == list or (owner and owner.list == list) then contexts[key] = false end
   end
 end
 
@@ -217,7 +250,7 @@ local function withoutCapture(fn, ...)
   local busPrevious
   if bus and bus.context then busPrevious = bus.context() end
   local ok, result = pcall(runWithoutCapture, key, bus, fn, ...)
-  contexts[key] = previous
+  contexts[key] = validContext(previous)
   if bus and bus.context and bus.leaveContext then
     local restored, restoreErr = pcall(bus.leaveContext, busPrevious)
     if not restored and ok then error(restoreErr, 0) end
