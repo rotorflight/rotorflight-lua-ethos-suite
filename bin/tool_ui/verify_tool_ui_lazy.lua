@@ -400,6 +400,33 @@ do
   registeredTool.close()
   check("a failed running-state publish leaves no session capture behind",
     package.loaded[strayKey] == stray)
+
+  -- Late failure: realPublish stores running=true before the raise, so the
+  -- failure path itself must clear it and run close cleanup.
+  bus.publish = function(topic, payload)
+    local result = realPublish(topic, payload)
+    if topic == "app.state" and type(payload) == "table" and payload.running == true then
+      error("forced late app.state publish failure", 0)
+    end
+    return result
+  end
+  local lateOk = pcall(registeredTool.create)
+  bus.publish = realPublish
+  check("create() reports a late running-state publish failure", not lateOk)
+  replayRunning = nil
+  bus.subscribe("app.state", replay, true)
+  bus.unsubscribe("app.state", replay)
+  check("a late running-state publish failure leaves app.state not running",
+    replayRunning == false, string.format("replay running=%s", tostring(replayRunning)))
+  check("a late running-state publish failure runs close cleanup",
+    not moduleLoaded("app/menu_container.lua"))
+  local lateStrayKey = "rfsuite.lib.table_clone"
+  package.loaded[lateStrayKey] = nil
+  local lateStray = requireModule("lib/table_clone.lua")
+  registeredTool.create()
+  registeredTool.close()
+  check("a late running-state publish failure leaves no session capture behind",
+    package.loaded[lateStrayKey] == lateStray)
 end
 
 out("")
@@ -423,6 +450,32 @@ do
   registeredTool.create()
   registeredTool.close()
   check("a failed page cleanup leaves no session capture behind",
+    package.loaded[strayKey] == stray)
+end
+
+out("")
+out("case 8: a failed stopped-state publish does not skip close() teardown")
+do
+  local bus = package.loaded["rfsuite.lib.bus"]
+  local realPublish = bus.publish
+  registeredTool.create()
+  bus.publish = function(topic, payload)
+    if topic == "app.state" and type(payload) == "table" and payload.running == false then
+      error("forced stopped-state publish failure", 0)
+    end
+    return realPublish(topic, payload)
+  end
+  local closeOk = pcall(registeredTool.close)
+  bus.publish = realPublish
+  check("close() reports the stopped-state publish failure", not closeOk)
+  check("a failed stopped-state publish still releases the session",
+    not moduleLoaded("app/menu_container.lua"))
+  local strayKey = "rfsuite.lib.table_clone"
+  package.loaded[strayKey] = nil
+  local stray = requireModule("lib/table_clone.lua")
+  registeredTool.create()
+  registeredTool.close()
+  check("a failed stopped-state publish leaves no session capture behind",
     package.loaded[strayKey] == stray)
 end
 

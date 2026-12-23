@@ -477,7 +477,10 @@ local function close(state)
   -- Off before telling the dashboard, so anything its handlers load belongs to
   -- the dashboard, not this closing session.
   captureAppOff()
-  bus.publish("app.state", {running = false})
+  -- Keep going even if the stopped-state publish raises: the release below
+  -- must still run, and the first error is re-raised after teardown.
+  local publishOk, publishErr = pcall(bus.publish, "app.state", {running = false})
+  if not publishOk and cleanupError == nil then cleanupError = publishErr end
   -- Subscriptions made while open (a page's, the guards', memstats') end with
   -- the open tool; a shared module's own subscription stays, as in the task.
   releaseAppSubscriptions()

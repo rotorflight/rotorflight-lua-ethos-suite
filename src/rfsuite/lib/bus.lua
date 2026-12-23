@@ -322,6 +322,18 @@ local function dispatch(snapshot, count, topic, payload)
   end
 end
 
+-- Runs one publish level under the same pcall as dispatch: the depth increment
+-- and max-depth update must be inside the protected call, or an instruction
+-- limit on one of those lines leaks a depth level with no outer publish to
+-- restore it.
+local function runPublishLevel(depth, snapshot, count, topic, payload)
+  publishDepth = depth + 1
+  if publishDepth > maxPublishDepth then
+    maxPublishDepth = publishDepth
+  end
+  return dispatch(snapshot, count, topic, payload)
+end
+
 local function publish(topic, payload)
   if retainedTopics[topic] then
     lastPublished[topic] = payload
@@ -377,26 +389,23 @@ local function publish(topic, payload)
     snapshot[i] = list[i]
   end
 
-  local depth = publishDepth
-  publishDepth = depth + 1
-  if publishDepth > maxPublishDepth then
-    maxPublishDepth = publishDepth
-  end
-
-  -- The loop runs under pcall and the depth is restored by assignment, not
-  -- decremented, because an error can be raised outside every handler's own
-  -- pcall: Ethos's "Max instructions count reached" fires on whichever
-  -- instruction crosses the limit, including this loop's own between handlers.
-  -- A plain decrement after the loop would then be skipped, and after
-  -- MAX_PUBLISH_DEPTH such aborts every publish -- msp.request included --
-  -- would fail until the script reloaded. Restoring the saved depth also
-  -- undoes anything a nested publish leaked.
+  -- The loop (including the depth increment and max-depth update) runs under
+  -- pcall and the depth is restored by assignment, not decremented, because an
+  -- error can be raised outside every handler's own pcall: Ethos's "Max
+  -- instructions count reached" fires on whichever instruction crosses the
+  -- limit, including this loop's own between handlers. A plain decrement after
+  -- the loop would then be skipped, and after MAX_PUBLISH_DEPTH such aborts
+  -- every publish -- msp.request included -- would fail until the script
+  -- reloaded. Restoring the saved depth also undoes anything a nested publish
+  -- leaked. Read the context before the protected call so the only unprotected
+  -- window has no side effect on publishDepth.
   local requireCapture = package.loaded["rfsuite.lib.require_capture"]
   local publishKey = contextKey()
   local publishBus = contexts[publishKey]
   local publishRequire
   if requireCapture then publishRequire = requireCapture.context() end
-  local ok, err = pcall(dispatch, snapshot, count, topic, payload)
+  local depth = publishDepth
+  local ok, err = pcall(runPublishLevel, depth, snapshot, count, topic, payload)
   publishDepth = depth
   contexts[publishKey] = publishBus
   if requireCapture then requireCapture.leave(publishRequire) end

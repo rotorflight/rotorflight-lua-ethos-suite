@@ -554,6 +554,65 @@ do
     setupOk and package.loaded[afterSetupKey] ~= nil and #setupKeys == 0,
     string.format("setupOk=%s keys=%d", tostring(setupOk), #setupKeys))
   realUnsubscribe(setupTopic, setupHandler)
+
+  -- A competing load in another capture must mark the reused module shared
+  -- before ownership is reassigned, so tool close cannot evict it.
+  local function competingProbe(path, selfCaching)
+    local key = NS .. "." .. path:gsub("%.lua$", ""):gsub("/", ".")
+    package.loaded[key] = nil
+    capture.forget(key)
+    local taskResult = {owner = "task", selfCached = selfCaching}
+    local toolResult = {owner = "tool", selfCached = selfCaching}
+    local loads = 0
+    local savedLoadfile = _G.loadfile
+    _G.loadfile = function(p, ...)
+      if p == path then
+        loads = loads + 1
+        if loads == 1 then
+          return function()
+            coroutine.yield()
+            if not selfCaching then return toolResult end
+          end
+        end
+        return function()
+          return taskResult
+        end
+      end
+      return savedLoadfile(p, ...)
+    end
+    local toolKeys, taskKeys = {}, {}
+    local toolCo = coroutine.create(function()
+      capture.set(toolKeys)
+      requireModule(path)
+      capture.set(nil)
+    end)
+    local ok, err = coroutine.resume(toolCo)
+    assert(ok, err)
+    local taskCo = coroutine.create(function()
+      capture.set(taskKeys)
+      requireModule(path)
+      capture.set(nil)
+    end)
+    local taskOk, taskErr = coroutine.resume(taskCo)
+    assert(taskOk, taskErr)
+    local resumeOk, resumeErr = coroutine.resume(toolCo)
+    assert(resumeOk, resumeErr)
+    _G.loadfile = savedLoadfile
+    local loadedMatches = package.loaded[key] == taskResult
+    local isShared = capture.isShared(key)
+    local keysOk = (selfCaching and #toolKeys == 1) or (not selfCaching and #toolKeys == 0)
+    local detail = string.format("loaded=%s shared=%s toolKeys=%d",
+      tostring(loadedMatches), tostring(isShared), #toolKeys)
+    package.loaded[key] = nil
+    capture.forget(key)
+    return loadedMatches and isShared and keysOk, detail
+  end
+  local sameOk, sameDetail = competingProbe("lib/capture_competing_same.lua", true)
+  check("a competing self-cached load marks the reused module shared",
+    sameOk, sameDetail)
+  local diffOk, diffDetail = competingProbe("lib/capture_competing_diff.lua", false)
+  check("a competing distinct load marks the reused module shared",
+    diffOk, diffDetail)
 end
 
 H.print(string.format("%s: %d checks, %d failure(s)", failures == 0 and "PASSED" or "FAILED", checks, failures))

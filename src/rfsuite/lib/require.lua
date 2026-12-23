@@ -242,12 +242,20 @@ local function requireModule(path, cacheKey)
     existing = (result == nil) and true or result
     package.loaded[cacheKey] = existing
   elseif result ~= nil and existing ~= result then
-    -- Another callback's copy, not this load's.
+    -- Another callback's copy, not this load's. If a different capture now
+    -- reuses it, treat it as shared the same way the cached path above does.
+    if loadedBy[cacheKey] ~= nil and activeCapture() ~= loadedOwner[cacheKey] then
+      shared[cacheKey] = true
+    end
     return existing
   end
   -- Most modules cache themselves under cacheKey before returning: that is
-  -- still this load's.
+  -- still this load's. A different capture reusing it makes it shared before
+  -- the owner below is reassigned.
   local active = activeCapture()
+  if loadedBy[cacheKey] ~= nil and active ~= loadedOwner[cacheKey] then
+    shared[cacheKey] = true
+  end
   if active then
     -- A page that unloaded a module and is loading it again should not put a
     -- second copy of the key in the same session's list.

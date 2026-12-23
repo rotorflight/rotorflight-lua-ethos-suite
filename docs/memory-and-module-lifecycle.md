@@ -798,8 +798,10 @@ it resumes. On `close()` the tool:
   `app.state {running=false}` or unsubscribing anything, so handlers reacting
   to the close cannot enter the closing capture and `unsubscribe()` cannot edit
   the capture list while it is being released;
-- publishes `app.state {running=false}` and unsubscribes the subscriptions made
-  during the session, except a shared module's own subscription (the same
+- publishes `app.state {running=false}` under `pcall` (a failed publish is saved
+  as the teardown error instead of skipping the release below) and unsubscribes
+  the subscriptions made during the session, except a shared module's own
+  subscription (the same
   `isShared()` rule as §10.4) and a kept module's subscription;
 - clears its local references (`nav`, `menuContainer`, the guards, `memstats`,
   `armedGating`, the menu tables) before collecting;
@@ -875,7 +877,9 @@ copies of a stateful module, which `lib/require.lua` explains must never happen:
   re-enters them while it runs. Those handler contexts are keyed by the running
   coroutine and protected around setup/handler/restore, so an Ethos pause inside
   a handler cannot hand that owner to another callback and an error cannot leave
-  it stuck. A task handler invoked by a tool page's publish
+  it stuck. `publish()` runs its depth increment, max-depth update and handler
+  loop under one `pcall`, restoring the depth and context afterwards. A task
+  handler invoked by a tool page's publish
   therefore loads into the task's captured list, marks a tool-loaded module
   shared instead of letting `close()` take it away, and registers its own
   subscriptions with the task. Widget handlers (dashboard and ActiveLook)
