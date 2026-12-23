@@ -837,6 +837,26 @@ callbacks it still holds for the tool being torn down, so the `app.close (end)`
 line can read higher than the true post-close floor; a collect after the tool
 has left the screen shows the released heap.
 
+Two rules follow from the session capture. Breaking either one leaves two live
+copies of a stateful module, which `lib/require.lua` explains must never happen:
+
+- **Clear every lazy local in `close()`.** A module that `app/tool.lua` loads on
+  first use into one of its own locals must be set to `nil` in `close()` with
+  the others. Otherwise `close()` drops it from `package.loaded` while the tool
+  keeps it, and the next session runs on that old copy while every other caller
+  loads a new one. All of `app/tool.lua`'s current lazy locals are cleared;
+  `settings_store` is loaded at the top of the module at boot, outside any
+  capture, so it is never the session's.
+- **The capture counts whatever runs inside a tool callback, whoever's code it
+  is.** A bus handler runs inside the callback that publishes: when a settings
+  page saves, the dashboard's `settings.update` handler runs inside the tool. If
+  a widget or task handler that the tool can trigger loads a module there and
+  keeps it, `close()` releases it from under that handler. Such handlers should
+  only record state and leave loading to their own next `wakeup()`. The
+  dashboard's `settings.update` handler follows this: `requestThemeReload()`
+  only sets flags, and `loadModelDashboard()` uses `model_preferences`, which
+  `lib/settings_store.lua` loads at boot.
+
 ---
 
 ## Quick reference
@@ -855,6 +875,7 @@ has left the screen shows the released heap.
 | RAM grows on menu/page rebuild despite everything above being clean | Likely Ethos's own `form` widget retention (§9) | Don't force `collectgarbage()` — it won't help; this needs a different kind of fix (or may be a platform limit) |
 | A tool open/close cycle seems to retain memory, and a forced collect cannot claw it back | Measured: no Lua object is retained; the ~30 kB is Ethos `form` retention, not a Lua reference | `bin/tool_ui/verify_tool_lifecycle_retention.lua` counts reachable objects — flat means it is the platform (§13) |
 | Closing the tool leaves its UI modules, page runtime or codecs in `package.loaded` | The open session loaded them and nothing released them | `app/tool.lua` captures and unloads the session in `close()` (§13.1); `field_layout` stays for its shared pool (§8a) |
+| A widget or task keeps a module that a later tool session loads again (two copies, split state) | The session capture counted it as the tool's: it was loaded in a bus handler the tool triggered, or into a lazy `app/tool.lua` local that `close()` does not clear | Load from the handler's own next `wakeup()`, and set every lazy tool local to `nil` in `close()` (§13.1) |
 | The heap peaks past Ethos's limit before the collector starts reclaiming | The pause is 200, so a cycle only begins at twice the live heap (§9.1) | `main.lua` sets it to 120 and prints what it applied — judge it by the peak `lua=` (§9.4) |
 | The collector is running flat out on a radio | `collectgarbage("setpause")` was called without a value, which sets the pause to **0** (§9.2) | Print the applied value; never read it back — the setter returns the previous one |
 | Lowering the pause did not reduce memory use | It moves the collector's onset earlier; it does not allocate less (§9.3) | Reduce the churn itself (#2364) — the two are complementary, not alternatives |
