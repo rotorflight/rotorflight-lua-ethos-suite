@@ -308,6 +308,35 @@ local function poolSize()
   return 0, 0
 end
 
+-- Modules the open session loads and close() must release again (app/tool.lua);
+-- field_layout is deliberately not in this list -- its pool stays loaded (§8a).
+local SESSION_KEYS = {
+  "rfsuite.app.menu_container",
+  "rfsuite.app.header",
+  "rfsuite.app.navigation",
+  "rfsuite.app.tile_grid",
+  "rfsuite.app.close_key",
+  "rfsuite.app.esc_protocol_guard",
+  "rfsuite.app.servo_bus_guard",
+  "rfsuite.app.armed_gating",
+  "rfsuite.app.menu_data",
+  "rfsuite.app.page_runtime",
+  "rfsuite.app.pages.esc_forward_vendor",
+  "rfsuite.lib.memstats",
+  "rfsuite.lib.msp_esc_sensor_config",
+  "rfsuite.lib.msp_serial_config",
+  "rfsuite.lib.msp_4wif_esc_fwd_prog",
+  "rfsuite.lib.msp_esc_parameters_hw5",
+}
+
+local function sessionKeysStillLoaded()
+  local n = 0
+  for i = 1, #SESSION_KEYS do
+    if package.loaded[SESSION_KEYS[i]] ~= nil then n = n + 1 end
+  end
+  return n
+end
+
 -- The sharp instrument: count the tables and strings actually REACHABLE from
 -- _G and package.loaded, following table values. A live reference to a table --
 -- a module-level cache that grows per screen rebuild, a page's handler that
@@ -455,6 +484,7 @@ local function newMetrics(n)
   local m = {
     heap = {}, widgets = {}, subscribers = {}, keys = {},
     pool = {}, poolLive = {}, tables = {}, strings = {},
+    stale = {}, fieldLayout = {},
   }
   for _, t in pairs(m) do
     for i = 1, n do t[i] = 0 end
@@ -495,6 +525,8 @@ local function runCycles(n)
     m.keys[i] = rfsuiteKeyCount()
     m.pool[i] = count
     m.poolLive[i] = live
+    m.stale[i] = sessionKeysStillLoaded()
+    m.fieldLayout[i] = package.loaded["rfsuite.app.field_layout"] ~= nil and 1 or 0
     m.heap[i] = heapKB()
   end
   return m
@@ -525,6 +557,12 @@ local function reportSnapshots(label, m, n)
 end
 
 local function analyse(m, n)
+  for i = 1, n do
+    check(string.format("cycle %d  releases the session modules (%d left)", i, m.stale[i]),
+      m.stale[i] == 0, m.stale[i] .. " still in package.loaded")
+    check(string.format("cycle %d  keeps field_layout loaded (%d)", i, m.fieldLayout[i]),
+      m.fieldLayout[i] == m.fieldLayout[1] and m.fieldLayout[1] == 1)
+  end
   for i = 2, n do
     check(string.format("cycle %d  no new reachable tables (%d)", i, m.tables[i]),
       m.tables[i] == m.tables[1],

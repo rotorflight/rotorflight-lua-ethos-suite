@@ -133,22 +133,34 @@ local REBOOT_TIMEOUT_SECONDS = 20
 -- the board off and on by hand is not seen, so it costs one more restart -- the
 -- safe side of not knowing. A board that has not given its MCU id keeps nothing.
 --
--- Module state on purpose: this module stays in package.loaded for the whole
--- script session, so the entry outlives the page. One boolean per page and
--- board; a save adds nothing.
-local owedRestarts = {}
+-- State on purpose, and in package.loaded rather than a module local: this
+-- module is released on app close (app/tool.lua), but an owed restart must
+-- outlive both the page and the tool session. One boolean per page and board;
+-- a save adds nothing. Created only when a restart is actually owed.
+local OWED_RESTARTS_KEY = "rfsuite.shared.owed_restarts"
+
+local function owedRestartsTable(create)
+  local t = package.loaded[OWED_RESTARTS_KEY]
+  if t == nil and create then
+    t = {}
+    package.loaded[OWED_RESTARTS_KEY] = t
+  end
+  return t
+end
 
 local function restartOwed(board, page)
-  local pages = board and owedRestarts[board]
+  local t = board and owedRestartsTable(false)
+  local pages = t and t[board]
   return (pages and pages[page] == true) or false
 end
 
 local function oweRestart(board, page)
   if not board or not page then return end
-  local pages = owedRestarts[board]
+  local t = owedRestartsTable(true)
+  local pages = t[board]
   if not pages then
     pages = {}
-    owedRestarts[board] = pages
+    t[board] = pages
   end
   pages[page] = true
 end
@@ -1359,7 +1371,11 @@ function PageRuntime:finishRebootWait(ok)
   local board = self.rebootBoard
   self.rebootBoard = nil
   if ok and board then
-    owedRestarts[board] = nil
+    local owed = owedRestartsTable(false)
+    if owed then
+      owed[board] = nil
+      if next(owed) == nil then package.loaded[OWED_RESTARTS_KEY] = nil end
+    end
   end
   if self.disposed then return end
   if ok then

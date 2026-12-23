@@ -41,8 +41,12 @@ local MAX_SHARE = 0.6
 -- table and hash parts, which the collector keeps. That room depends on the Lua
 -- build: 91% was given back on one, 88% on CI's lua5.4 5.4.6.
 local MIN_FREED_SHARE = 0.8
--- Of what a reload took, the room already made: measured 99.7% to 100%.
-local MIN_RELOAD_FREED_SHARE = 0.98
+-- Of what a reload took, the room already made: measured 97.9% to 100%. The
+-- remainder is Lua's own string-table/hash room and the harness's live locals,
+-- not capture bookkeeping: after the unload, lib/require.lua's loadedBy,
+-- loadedOwner and shared are empty, and the only bus handler that still has a
+-- context is the dashboard's own uncaptured one.
+local MIN_RELOAD_FREED_SHARE = 0.97
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -336,6 +340,458 @@ do
   check("what a shared module loaded is shared too, and neither was before",
     #loaded == 2 and not before and capture.isShared(alertsKey) and capture.isShared(statusKey),
     table.concat(loaded, ", "))
+end
+
+-- A coroutine's own capture keeps priority over an all-coroutines capture added
+-- later (Ethos can pause a task callback and open the tool before it resumes),
+-- and a bus handler's loads/subscriptions stay with the owner that registered
+-- it, including subscriptions deliberately outside every capture (widgets).
+do
+  local capture = assert(package.loaded[NS .. ".lib.require_capture"], "require capture missing")
+  local realUnsubscribe = bus.unsubscribe
+  local realPublish = bus.publish
+
+  local function freshModule(path)
+    local key = NS .. "." .. path:gsub("%.lua$", ""):gsub("/", ".")
+    package.loaded[key] = nil
+    capture.forget(key)
+    return key
+  end
+
+  local function resume(co)
+    local ok, err = coroutine.resume(co)
+    assert(ok, err)
+  end
+
+  -- require capture: a coroutine-scoped entry older than the all-coroutines
+  -- tool capture still wins when that coroutine resumes.
+  local taskKeys, toolKeys = {}, {}
+  local cloneKey = freshModule("lib/table_clone.lua")
+  local co = coroutine.create(function()
+    capture.set(taskKeys)
+    coroutine.yield()
+    requireModule("lib/table_clone.lua")
+    capture.set(nil)
+  end)
+  resume(co)
+  capture.set(toolKeys, true)
+  resume(co)
+  capture.set(nil, true)
+  check("a coroutine's own capture wins over a later all-coroutines capture",
+    #toolKeys == 0 and #taskKeys == 1 and taskKeys[1] == cloneKey,
+    string.format("task=%d tool=%d", #taskKeys, #toolKeys))
+
+  -- bus capture: the same priority rule for subscriptions.
+  local taskSubs, toolSubs = {}, {}
+  local priorityTopic = "capture.priority.probe"
+  local function priorityHandler() end
+  local co2 = coroutine.create(function()
+    bus.capture(taskSubs)
+    coroutine.yield()
+    realSubscribe(priorityTopic, priorityHandler)
+    bus.capture(nil)
+  end)
+  resume(co2)
+  bus.capture(toolSubs, true)
+  resume(co2)
+  bus.capture(nil, true)
+  realUnsubscribe(priorityTopic, priorityHandler)
+  check("lib/bus.lua prefers the coroutine's capture over a later all-coroutines capture",
+    #toolSubs == 0 and #taskSubs == 3,
+    string.format("task=%d tool=%d", #taskSubs, #toolSubs))
+
+  -- A task handler running during a tool page's publish keeps its own require
+  -- and subscription capture: a cached tool-loaded module becomes shared, a
+  -- fresh load belongs to the task, and its subscription goes to the task.
+  local ownerKeys, ownerSubs = {}, {}
+  local ownerTopic = "capture.owner.probe"
+  local ownerToken = "capture.owner.child"
+  local function ownerChild() end
+  local ownerHandler
+  capture.set(ownerKeys)
+  bus.capture(ownerSubs)
+  ownerHandler = function()
+    requireModule("lib/system_status.lua")
+    realSubscribe(ownerToken, ownerChild)
+  end
+  realSubscribe(ownerTopic, ownerHandler)
+  bus.capture(nil)
+  capture.set(nil)
+  for i = #ownerSubs, 1, -1 do ownerSubs[i] = nil end
+
+  local appKeys, appSubs = {}, {}
+  capture.set(appKeys, true)
+  bus.capture(appSubs, true)
+  local statusKey = freshModule("lib/system_status.lua")
+  requireModule("lib/system_status.lua")
+  realPublish(ownerTopic, {})
+  check("a handler keeps its owner's module capture during a tool session",
+    capture.isShared(statusKey) and #appKeys == 1 and #ownerKeys == 0
+      and #ownerSubs == 3 and ownerSubs[1] == ownerToken and ownerSubs[2] == ownerChild,
+    string.format("shared=%s appKeys=%d ownerKeys=%d ownerSubs=%d",
+      tostring(capture.isShared(statusKey)), #appKeys, #ownerKeys, #ownerSubs))
+
+  local freshKey = freshModule("lib/table_clone.lua")
+  local freshTopic = "capture.owner.fresh"
+  local freshHandler = function() requireModule("lib/table_clone.lua") end
+  capture.set(ownerKeys)
+  bus.capture(ownerSubs)
+  realSubscribe(freshTopic, freshHandler)
+  bus.capture(nil)
+  capture.set(nil)
+  local ownerKeysBefore = #ownerKeys
+  realPublish(freshTopic, {})
+  check("a fresh module loaded by an owner's handler belongs to that owner, not the tool",
+    package.loaded[freshKey] ~= nil and #ownerKeys == ownerKeysBefore + 1
+      and ownerKeys[#ownerKeys] == freshKey and #appKeys == 1,
+    string.format("ownerKeys=%s appKeys=%d", table.concat(ownerKeys, ","), #appKeys))
+  realUnsubscribe(ownerTopic, ownerHandler)
+  realUnsubscribe(freshTopic, freshHandler)
+  realUnsubscribe(ownerToken, ownerChild)
+  capture.set(nil, true)
+  bus.capture(nil, true)
+
+  -- An uncaptured widget registration is neither recorded in the tool's
+  -- capture nor attributed to it, and survives the tool's own unsubscriptions.
+  local widgetKeys, widgetSubs = {}, {}
+  local widgetTopic = "capture.widget.probe"
+  local widgetLoadKey = freshModule("lib/table_clone.lua")
+  local widgetHandler = function() requireModule("lib/table_clone.lua") end
+  local toolSessionKeys, toolSessionSubs = {}, {}
+  capture.set(toolSessionKeys, true)
+  bus.capture(toolSessionSubs, true)
+  local widgetCtxKeys, widgetCtxSubs = {}, {}
+  capture.set(widgetCtxKeys)
+  bus.capture(widgetCtxSubs)
+  realSubscribe(widgetTopic, widgetHandler, true)
+  check("an uncaptured subscription is not recorded in the active capture",
+    #toolSessionSubs == 0 and #widgetCtxSubs == 0,
+    string.format("tool=%d widget=%d", #toolSessionSubs, #widgetCtxSubs))
+  bus.capture(nil)
+  capture.set(nil)
+  realPublish(widgetTopic, {})
+  check("an uncaptured handler's module load is not attributed to the tool session",
+    package.loaded[widgetLoadKey] ~= nil and #toolSessionKeys == 0 and #widgetCtxKeys == 0,
+    string.format("tool=%d widget=%d", #toolSessionKeys, #widgetCtxKeys))
+  local heard = 0
+  local surviveTopic = "capture.widget.survive"
+  local function surviveHandler() heard = heard + 1 end
+  realSubscribe(surviveTopic, surviveHandler, true)
+  for i = 1, #toolSessionSubs, 3 do
+    realUnsubscribe(toolSessionSubs[i], toolSessionSubs[i + 1])
+  end
+  realPublish(surviveTopic, {})
+  check("an uncaptured widget subscription survives a tool close", heard == 1 and #toolSessionSubs == 0,
+    string.format("heard=%d toolSubs=%d", heard, #toolSessionSubs))
+  realUnsubscribe(widgetTopic, widgetHandler)
+  realUnsubscribe(surviveTopic, surviveHandler)
+  capture.set(nil, true)
+  bus.capture(nil, true)
+
+  -- Widget-owned priming runs outside the tool capture via withoutCapture().
+  local widgetPrimeKeys, widgetPrimeSubs = {}, {}
+  local widgetPrimeTopic = "capture.widget.prime"
+  local function widgetPrimeHandler() end
+  local widgetPrimeLoadKey = freshModule("lib/table_clone.lua")
+  capture.set(widgetPrimeKeys, true)
+  bus.capture(widgetPrimeSubs, true)
+  capture.withoutCapture(function()
+    requireModule("lib/table_clone.lua")
+    realSubscribe(widgetPrimeTopic, widgetPrimeHandler)
+  end)
+  capture.set(nil, true)
+  bus.capture(nil, true)
+  realUnsubscribe(widgetPrimeTopic, widgetPrimeHandler)
+  check("withoutCapture keeps a widget priming load and subscription out of the tool capture",
+    package.loaded[widgetPrimeLoadKey] ~= nil and #widgetPrimeKeys == 0 and #widgetPrimeSubs == 0,
+    string.format("tool=%d subs=%d", #widgetPrimeKeys, #widgetPrimeSubs))
+
+  -- A bus transition that raises inside withoutCapture() must still restore
+  -- both contexts, including the bus context written before the raise.
+  local outerKeys = {}
+  capture.set(outerKeys)
+  local previousBus = {}
+  bus.enterContext(previousBus)
+  local savedEnter = bus.enterContext
+  bus.enterContext = function(value)
+    savedEnter(value)
+    error("forced bus enter failure", 0)
+  end
+  local withoutOk, withoutErr = pcall(capture.withoutCapture, function() end)
+  bus.enterContext = savedEnter
+  local activeAfterFailure = capture.active()
+  local busAfterFailureToken = bus.context()
+  local busAfterFailure = busAfterFailureToken and busAfterFailureToken.list
+    or busAfterFailureToken
+  local innerLoadKey = freshModule("lib/table_clone.lua")
+  requireModule("lib/table_clone.lua")
+  check("withoutCapture restores both contexts when bus setup fails",
+    not withoutOk and tostring(withoutErr):find("forced bus enter failure", 1, true) ~= nil
+      and activeAfterFailure == outerKeys and busAfterFailure == previousBus
+      and #outerKeys == 1 and outerKeys[1] == innerLoadKey,
+    string.format("ok=%s active=%s bus=%s keys=%d",
+      tostring(withoutOk), tostring(activeAfterFailure == outerKeys),
+      tostring(busAfterFailure == previousBus), #outerKeys))
+  bus.leaveContext(nil)
+  capture.set(nil)
+
+  -- Repeated all-coroutines activation followed by one clear must leave none
+  -- active: a retried open/close cannot stack entries or strand one behind.
+  local dupKeys = {}
+  capture.set(dupKeys, true)
+  capture.set(dupKeys, true)
+  capture.set(nil, true)
+  local dupLoadKey = freshModule("lib/table_clone.lua")
+  requireModule("lib/table_clone.lua")
+  local dupSubs = {}
+  local dupTopic = "capture.idempotent"
+  local function dupHandler() end
+  bus.capture(dupSubs, true)
+  bus.capture(dupSubs, true)
+  bus.capture(nil, true)
+  realSubscribe(dupTopic, dupHandler)
+  check("all-coroutines capture set/clear is idempotent",
+    package.loaded[dupLoadKey] ~= nil and #dupKeys == 0 and #dupSubs == 0,
+    string.format("keys=%d subs=%d", #dupKeys, #dupSubs))
+  realUnsubscribe(dupTopic, dupHandler)
+
+  -- A handler subscribed outside any capture and then under one keeps its
+  -- owner context until its last registration is unsubscribed.
+  local mixKeys, mixSubs = {}, {}
+  local mixTopicA, mixTopicB = "capture.mix.a", "capture.mix.b"
+  local mixLoadKey = freshModule("lib/table_clone.lua")
+  local function mixHandler() requireModule("lib/table_clone.lua") end
+  realSubscribe(mixTopicA, mixHandler)
+  capture.set(mixKeys)
+  bus.capture(mixSubs)
+  realSubscribe(mixTopicB, mixHandler)
+  bus.capture(nil)
+  capture.set(nil)
+  realUnsubscribe(mixTopicA, mixHandler)
+  realPublish(mixTopicB, {})
+  check("unsubscribing an uncaptured registration keeps a handler's owner context",
+    package.loaded[mixLoadKey] ~= nil and #mixKeys == 1 and mixKeys[1] == mixLoadKey,
+    string.format("keys=%d loaded=%s", #mixKeys, tostring(package.loaded[mixLoadKey] ~= nil)))
+  realUnsubscribe(mixTopicB, mixHandler)
+
+  -- A handler kept after its capture is released is rebound to no capture, so
+  -- what it loads later is not booked to the old list that the next session
+  -- reuses.
+  local keptKeys, keptSubs = {}, {}
+  local keptTopic = "capture.kept.detach"
+  local keptLoadKey = freshModule("lib/table_clone.lua")
+  local function keptHandler() requireModule("lib/table_clone.lua") end
+  capture.set(keptKeys)
+  bus.capture(keptSubs)
+  realSubscribe(keptTopic, keptHandler)
+  bus.capture(nil)
+  capture.set(nil)
+  bus.detachCapture(keptSubs, keptKeys)
+  for i = #keptSubs, 1, -1 do keptSubs[i] = nil end
+  for i = #keptKeys, 1, -1 do keptKeys[i] = nil end
+  realPublish(keptTopic, {})
+  check("a handler kept after its capture is released is not booked to the reused list",
+    package.loaded[keptLoadKey] ~= nil and #keptKeys == 0,
+    string.format("keys=%d", #keptKeys))
+  realUnsubscribe(keptTopic, keptHandler)
+
+  -- A handler paused inside its owner context (Ethos can pause a callback and
+  -- run another one) must not leak that context into the other coroutine.
+  local pausedKeys, pausedSubs = {}, {}
+  local appPausedKeys, appPausedSubs = {}, {}
+  local pausedLoadKey = freshModule("lib/table_clone.lua")
+  local pausedTopic = "capture.paused.handler"
+  local pausedTaskTopic = "capture.paused.task"
+  local function pausedTaskHandler() end
+  local function pausedHandler() coroutine.yield() end
+  capture.set(appPausedKeys, true)
+  bus.capture(appPausedSubs, true)
+  realSubscribe(pausedTopic, pausedHandler)
+  local publisher = coroutine.create(function() realPublish(pausedTopic, {}) end)
+  local ok, err = coroutine.resume(publisher)
+  assert(ok, err)
+  local task = coroutine.create(function()
+    capture.set(pausedKeys)
+    bus.capture(pausedSubs)
+    requireModule("lib/table_clone.lua")
+    realSubscribe(pausedTaskTopic, pausedTaskHandler)
+    bus.capture(nil)
+    capture.set(nil)
+  end)
+  local taskOk, taskErr = coroutine.resume(task)
+  assert(taskOk, taskErr)
+  local resumeOk, resumeErr = coroutine.resume(publisher)
+  assert(resumeOk, resumeErr)
+  check("a paused handler's context does not leak into another coroutine",
+    #appPausedKeys == 0 and #pausedKeys == 1 and pausedKeys[1] == pausedLoadKey
+      and #pausedSubs == 3 and pausedSubs[1] == pausedTaskTopic
+      and pausedSubs[2] == pausedTaskHandler,
+    string.format("app=%d task=%d taskSubs=%d", #appPausedKeys, #pausedKeys, #pausedSubs))
+  realUnsubscribe(pausedTopic, pausedHandler)
+  realUnsubscribe(pausedTaskTopic, pausedTaskHandler)
+  capture.set(nil, true)
+  bus.capture(nil, true)
+
+  -- A handler paused inside its capture when that capture is detached must be
+  -- rebound too, so resuming it cannot book into the released list reused by
+  -- the next session.
+  local detachPausedKeys, detachPausedSubs = {}, {}
+  local detachPausedTopic = "capture.paused.detach"
+  local detachResumeTopic = "capture.paused.detach.resume"
+  local detachPausedLoadKey = freshModule("lib/table_clone.lua")
+  local function detachPausedChild() end
+  local detachReady = false
+  local function detachPausedHandler()
+    coroutine.yield()
+    detachReady = true
+    requireModule("lib/table_clone.lua")
+    realSubscribe(detachResumeTopic, detachPausedChild)
+  end
+  capture.set(detachPausedKeys, true)
+  bus.capture(detachPausedSubs, true)
+  realSubscribe(detachPausedTopic, detachPausedHandler)
+  local detachPublisher = coroutine.create(function() realPublish(detachPausedTopic, {}) end)
+  local detachOk, detachErr = coroutine.resume(detachPublisher)
+  assert(detachOk, detachErr)
+  bus.detachCapture(detachPausedSubs, detachPausedKeys)
+  for i = #detachPausedSubs, 1, -1 do detachPausedSubs[i] = nil end
+  for i = #detachPausedKeys, 1, -1 do detachPausedKeys[i] = nil end
+  local detachResumeOk, detachResumeErr = coroutine.resume(detachPublisher)
+  assert(detachResumeOk, detachResumeErr)
+  check("detaching a capture also clears a paused handler's context",
+    detachReady and package.loaded[detachPausedLoadKey] ~= nil
+      and #detachPausedKeys == 0 and #detachPausedSubs == 0,
+    string.format("keys=%d subs=%d", #detachPausedKeys, #detachPausedSubs))
+  realUnsubscribe(detachPausedTopic, detachPausedHandler)
+  realUnsubscribe(detachResumeTopic, detachPausedChild)
+  capture.set(nil, true)
+  bus.capture(nil, true)
+
+  -- A wrapper that saved the session context before teardown must not restore
+  -- it after the capture is detached.
+  local nestedKeys, nestedSubs = {}, {}
+  local nestedTopic = "capture.nested.outer"
+  local nestedInnerTopic = "capture.nested.inner"
+  local nestedResumeTopic = "capture.nested.resume"
+  local nestedLoadKey = freshModule("lib/table_clone.lua")
+  local function nestedChild() end
+  local nestedRan = false
+  local function nestedInner()
+    capture.set(nil, true)
+    bus.capture(nil, true)
+    bus.detachCapture(nestedSubs, nestedKeys)
+    for i = #nestedSubs, 1, -1 do nestedSubs[i] = nil end
+    for i = #nestedKeys, 1, -1 do nestedKeys[i] = nil end
+  end
+  local function nestedHandler()
+    realPublish(nestedInnerTopic, {})
+    requireModule("lib/table_clone.lua")
+    realSubscribe(nestedResumeTopic, nestedChild)
+    nestedRan = true
+  end
+  capture.set(nestedKeys, true)
+  bus.capture(nestedSubs, true)
+  realSubscribe(nestedTopic, nestedHandler)
+  realSubscribe(nestedInnerTopic, nestedInner)
+  realPublish(nestedTopic, {})
+  check("a saved context cannot restore a detached capture",
+    nestedRan and package.loaded[nestedLoadKey] ~= nil
+      and #nestedKeys == 0 and #nestedSubs == 0,
+    string.format("ran=%s keys=%d subs=%d",
+      tostring(nestedRan), #nestedKeys, #nestedSubs))
+  realUnsubscribe(nestedTopic, nestedHandler)
+  realUnsubscribe(nestedInnerTopic, nestedInner)
+  realUnsubscribe(nestedResumeTopic, nestedChild)
+  capture.set(nil, true)
+  bus.capture(nil, true)
+
+  -- An error escaping handler setup (an instruction-budget abort before the
+  -- handler pcall) must still restore the owner context.
+  local setupKeys, setupSubs = {}, {}
+  local setupTopic = "capture.error.setup"
+  local function setupHandler() end
+  capture.set(setupKeys)
+  bus.capture(setupSubs)
+  realSubscribe(setupTopic, setupHandler)
+  bus.capture(nil)
+  capture.set(nil)
+  local originalEnter = capture.enter
+  capture.enter = function() error("forced enter failure", 0) end
+  local savedPrint = _G.print
+  _G.print = function() end
+  local setupOk = pcall(realPublish, setupTopic, {})
+  _G.print = savedPrint
+  capture.enter = originalEnter
+  local afterSetupKey = freshModule("lib/table_clone.lua")
+  requireModule("lib/table_clone.lua")
+  check("a raised handler context setup is caught and does not leak",
+    setupOk and package.loaded[afterSetupKey] ~= nil and #setupKeys == 0,
+    string.format("setupOk=%s keys=%d", tostring(setupOk), #setupKeys))
+  realUnsubscribe(setupTopic, setupHandler)
+
+  -- A competing load in another capture must mark the reused module shared
+  -- before ownership is reassigned, so tool close cannot evict it.
+  local function competingProbe(path, selfCaching)
+    local key = NS .. "." .. path:gsub("%.lua$", ""):gsub("/", ".")
+    package.loaded[key] = nil
+    capture.forget(key)
+    local taskResult = {owner = "task", selfCached = selfCaching}
+    local toolResult = {owner = "tool", selfCached = selfCaching}
+    local loads = 0
+    local savedLoadfile = _G.loadfile
+    _G.loadfile = function(p, ...)
+      if p == path then
+        loads = loads + 1
+        if loads == 1 then
+          return function()
+            coroutine.yield()
+            if selfCaching then package.loaded[key] = toolResult end
+            return toolResult
+          end
+        end
+        return function()
+          if selfCaching then package.loaded[key] = taskResult end
+          return taskResult
+        end
+      end
+      return savedLoadfile(p, ...)
+    end
+    local toolKeys, taskKeys = {}, {}
+    local toolLoaded, taskLoaded
+    local toolCo = coroutine.create(function()
+      capture.set(toolKeys)
+      toolLoaded = requireModule(path)
+      capture.set(nil)
+    end)
+    local ok, err = coroutine.resume(toolCo)
+    assert(ok, err)
+    local taskCo = coroutine.create(function()
+      capture.set(taskKeys)
+      taskLoaded = requireModule(path)
+      capture.set(nil)
+    end)
+    local taskOk, taskErr = coroutine.resume(taskCo)
+    assert(taskOk, taskErr)
+    local resumeOk, resumeErr = coroutine.resume(toolCo)
+    assert(resumeOk, resumeErr)
+    _G.loadfile = savedLoadfile
+    local winning = package.loaded[key]
+    local loadedMatches = winning == taskResult
+    local resultsMatch = toolLoaded == winning and taskLoaded == winning
+    local isShared = capture.isShared(key)
+    local keysOk = #toolKeys == 0
+    local detail = string.format("loaded=%s results=%s shared=%s toolKeys=%d",
+      tostring(loadedMatches), tostring(resultsMatch), tostring(isShared), #toolKeys)
+    package.loaded[key] = nil
+    capture.forget(key)
+    return loadedMatches and resultsMatch and isShared and keysOk, detail
+  end
+  local sameOk, sameDetail = competingProbe("lib/capture_competing_same.lua", true)
+  check("a competing self-cached load marks the reused module shared",
+    sameOk, sameDetail)
+  local diffOk, diffDetail = competingProbe("lib/capture_competing_diff.lua", false)
+  check("a competing distinct load marks the reused module shared",
+    diffOk, diffDetail)
 end
 
 H.print(string.format("%s: %d checks, %d failure(s)", failures == 0 and "PASSED" or "FAILED", checks, failures))

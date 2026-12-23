@@ -126,7 +126,9 @@ local clock = os.clock-- Set true while app/tool.lua's full-screen tool owns the
 -- actually on the display is pure wasted CPU, every tick, for as long as
 -- the tool stays open.
 local appRunning = false
-bus.subscribe("app.state", function(state) appRunning = state and state.running == true end)
+-- Uncaptured: the widget's own lifetime owns these handlers, not an open tool
+-- session's capture (see lib/bus.lua's subscribe() and app/tool.lua's close()).
+bus.subscribe("app.state", function(state) appRunning = state and state.running == true end, true)
 local GESTURE_MIN_DY = 20
 local GESTURE_MAX_DX = 40
 local GESTURE_CONSUME_TIMEOUT = 0.75
@@ -2308,7 +2310,7 @@ local function wakeup(widget)
       update(widget, snapshot)
       requestPaint(widget)
     end
-    bus.subscribe("session.update", widget.handler)
+    bus.subscribe("session.update", widget.handler, true)
   end
 
   if not widget.taskHandler then
@@ -2331,7 +2333,7 @@ local function wakeup(widget)
         requestPaint(widget)
       end
     end
-    bus.subscribe("task.status", widget.taskHandler)
+    bus.subscribe("task.status", widget.taskHandler, true)
   end
 
   if not widget.settingsHandler then
@@ -2352,7 +2354,7 @@ local function wakeup(widget)
       loadModelDashboard(widget)
       requestThemeReload(widget, true)
     end
-    bus.subscribe("settings.update", widget.settingsHandler)
+    bus.subscribe("settings.update", widget.settingsHandler, true)
   end
 
   -- Skip the rest -- expensive per-tick prep/paint-adjacent work -- while

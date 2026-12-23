@@ -84,36 +84,277 @@ local maxPublishDepth = 0
 -- actually runs at it.
 local snapshots = {}
 
--- The background task's subscriptions, so that it can let go of them again
--- (tasks/background.lua's unloadTask): topic, handler, owner, ... where owner
--- is the module whose body made it (lib/require.lua says which), or false for
--- one the task made itself. Recorded only for the coroutine that turned the
--- capture on, as in lib/require.lua.
-local captureList, captureOwner
+-- An owner's subscriptions, so that it can let go of them again
+-- (tasks/background.lua's unloadTask, app/tool.lua's close): topic, handler,
+-- owner, ... where owner is the module whose body made it (lib/require.lua says
+-- which), or false for one the caller made itself. Coroutine-scoped by default;
+-- the allCoroutines form is the system tool's open session, as in lib/require.lua.
+local captures = {}
 local running = coroutine and coroutine.running
-local function capture(list)
-  captureList = list
-  captureOwner = list and running and running() or nil
+
+-- Contexts record a capture list's token rather than the list itself:
+-- detaching a session invalidates its token, so a wrapper that saved the token
+-- before teardown cannot restore the retired list afterwards. A token lives
+-- across a session's normal capture on/off cycles (a handler keeps its owner
+-- between callbacks) and is replaced when the list is activated after detach.
+local captureTokens = setmetatable({}, { __mode = "k" })
+local function tokenFor(list)
+  local token = captureTokens[list]
+  if token and token.valid then return token end
+  token = { list = list, valid = true }
+  captureTokens[list] = token
+  return token
+end
+local function invalidateToken(list)
+  local token = captureTokens[list]
+  if token then
+    token.valid = false
+    captureTokens[list] = nil
+  end
+end
+local function validContext(context)
+  if context == nil or context == false then return context end
+  if context.valid then return context end
+  return false
 end
 
-local function subscribe(topic, handler)
+-- A handler's registrations belong to the subsystem that registered it, not to
+-- whichever capture happens to be active when it runs: a task handler invoked
+-- by a tool page's publish must not be attributed to the tool session. Each
+-- handler keeps the require and bus capture lists that were active when it
+-- subscribed, or false when it was deliberately registered outside every
+-- capture (dashboard/ActiveLook widget handlers). No entry keeps the
+-- pre-existing active-capture behaviour.
+local handlerRequire = {}
+local handlerBus = {}
+local handlerRefs = {}
+-- Set while a handler runs (see callHandler): that handler's owner context,
+-- keyed by the running coroutine so a paused callback cannot leak its owner
+-- into another callback. Weak keys let a finished coroutine's entry go with it.
+local contexts = setmetatable({}, { __mode = "k" })
+local noCoroutineKey = {}
+
+local function contextKey()
+  if running then
+    local current = running()
+    if current ~= nil then return current end
+  end
+  return noCoroutineKey
+end
+
+local function activeCapture()
+  local context = contexts[contextKey()]
+  if context ~= nil then
+    if context and context.valid then return context.list end
+    return nil
+  end
+  if not running then
+    local n = #captures
+    return n > 0 and captures[n].list or nil
+  end
+  local current = running()
+  -- The coroutine's own capture wins over an all-coroutines one added later:
+  -- Ethos can pause a task callback and open the tool before it resumes, and
+  -- the resumed task's subscriptions must still belong to the task.
+  for i = #captures, 1, -1 do
+    local entry = captures[i]
+    if not entry.all and entry.owner == current then
+      return entry.list
+    end
+  end
+  for i = #captures, 1, -1 do
+    local entry = captures[i]
+    if entry.all then
+      return entry.list
+    end
+  end
+  return nil
+end
+local function capture(list, allCoroutines)
+  if list then
+    -- Adding the all-coroutines capture is idempotent: it is the tool's one
+    -- session, and a retried open after an interrupted activation or close
+    -- must not stack a second entry for the same list.
+    if allCoroutines then
+      for i = #captures, 1, -1 do
+        if captures[i].all and captures[i].list == list then return end
+      end
+    end
+    tokenFor(list)
+    captures[#captures + 1] = {
+      list = list,
+      owner = (not allCoroutines) and running and running() or nil,
+      all = allCoroutines == true,
+    }
+    return
+  end
+  local current = running and running() or nil
+  if allCoroutines then
+    -- Remove every all-coroutines entry: only the tool uses this form, and a
+    -- retried close after an interrupted deactivation must leave none behind.
+    for i = #captures, 1, -1 do
+      if captures[i].all then table.remove(captures, i) end
+    end
+    return
+  end
+  for i = #captures, 1, -1 do
+    local entry = captures[i]
+    if not entry.all and (not running or entry.owner == current) then
+      table.remove(captures, i)
+      return
+    end
+  end
+end
+
+-- Saved/restored by requireCapture.withoutCapture() so work run inside it is
+-- outside this module's captures too. false suspends every capture for the
+-- current coroutine, the same value an uncaptured handler carries.
+local function enterContext(owner)
+  local key = contextKey()
+  local previous = contexts[key]
+  contexts[key] = owner and tokenFor(owner) or false
+  return previous
+end
+
+local function leaveContext(previous)
+  contexts[contextKey()] = validContext(previous)
+end
+
+-- Read-only accessor for the running coroutine's saved context, so callers
+-- that transition it (requireCapture.withoutCapture) can restore what was
+-- there even if the transition raises after writing.
+local function currentContext()
+  return contexts[contextKey()]
+end
+
+-- Clear a capture's bindings from handlers that are still subscribed (a
+-- subscription kept because its module is shared or kept), and from any
+-- coroutine context still holding the released list (a handler paused inside
+-- callHandler()). The capture lists are cleared in place and reused by the
+-- next session, so a kept handler must not keep booking its later loads and
+-- subscriptions to them.
+local function detachCapture(list, requireList)
+  if list ~= nil then
+    invalidateToken(list)
+    for handler, owner in pairs(handlerBus) do
+      if owner == list then handlerBus[handler] = false end
+    end
+    for key, owner in pairs(contexts) do
+      if owner == list or (owner and owner.list == list) then contexts[key] = false end
+    end
+  end
+  if requireList ~= nil then
+    for handler, owner in pairs(handlerRequire) do
+      if owner == requireList then handlerRequire[handler] = false end
+    end
+    local requireCapture = package.loaded["rfsuite.lib.require_capture"]
+    if requireCapture and requireCapture.detach then
+      requireCapture.detach(requireList)
+    end
+  end
+end
+
+-- Runs the handler with its owner contexts installed. Separate from
+-- callHandler so the whole setup/handler/restore sequence is protected:
+-- Ethos's instruction limit can fire on any instruction, including the setup
+-- or restore lines, not only inside the handler.
+local function runHandler(handler, payload, requireCapture, requireOwner, busOwner, key, previousBus)
+  if busOwner ~= nil then
+    contexts[key] = busOwner and tokenFor(busOwner) or false
+  end
+  local requirePrevious
+  if requireOwner ~= nil and requireCapture then
+    requirePrevious = requireCapture.enter(requireOwner)
+  end
+  local ok, err = pcall(handler, payload)
+  if requireOwner ~= nil and requireCapture then
+    requireCapture.leave(requirePrevious)
+  end
+  contexts[key] = validContext(previousBus)
+  return ok, err
+end
+
+-- Recursively call a handler under its own capture context. Returns pcall's
+-- results; the caller reports any error. Nested publishes restore each context
+-- on the way out. No closure or table is built per call.
+local function callHandler(handler, payload)
+  local requireOwner = handlerRequire[handler]
+  local busOwner = handlerBus[handler]
+  if requireOwner == nil and busOwner == nil then
+    return pcall(handler, payload)
+  end
+  local requireCapture = package.loaded["rfsuite.lib.require_capture"]
+  local key = contextKey()
+  local previousBus = contexts[key]
+  local previousRequire
+  if requireOwner ~= nil and requireCapture then
+    previousRequire = requireCapture.context()
+  end
+  local completed, handlerOk, handlerErr =
+    pcall(runHandler, handler, payload, requireCapture, requireOwner, busOwner, key, previousBus)
+  if completed then
+    return handlerOk, handlerErr
+  end
+  -- An error escaped runHandler before it could restore. Put both contexts
+  -- back so later callbacks do not inherit this handler's owner.
+  contexts[key] = validContext(previousBus)
+  if requireOwner ~= nil and requireCapture then
+    requireCapture.leave(previousRequire)
+  end
+  return false, handlerOk
+end
+
+-- uncaptured: registration belongs to the caller's own lifecycle (a widget,
+-- not the tool session), even when the tool's all-coroutines capture is active.
+local function subscribe(topic, handler, uncaptured)
   local list = subscribers[topic]
   if not list then
     list = {}
     subscribers[topic] = list
   end
   list[#list + 1] = handler
-  if captureList and (not running or running() == captureOwner) then
-    local requireCapture = package.loaded["rfsuite.lib.require_capture"]
+  local requireCapture = package.loaded["rfsuite.lib.require_capture"]
+  local captureList = not uncaptured and activeCapture() or nil
+  local requireList = not uncaptured and requireCapture and requireCapture.active() or nil
+  if captureList then
     local n = #captureList
     captureList[n + 1] = topic
     captureList[n + 2] = handler
     captureList[n + 3] = requireCapture and requireCapture.loading() or false
   end
+  -- Count every registration, not only a captured one: a handler subscribed
+  -- first outside any capture and later under one has two entries, and
+  -- unsubscribing the first must not drop its owner context while the second
+  -- remains.
+  local refs = handlerRefs[handler]
+  if refs then
+    handlerRefs[handler] = refs + 1
+  else
+    handlerRefs[handler] = 1
+  end
+  if (uncaptured or captureList or requireList)
+      and handlerBus[handler] == nil and handlerRequire[handler] == nil then
+    if uncaptured then
+      handlerBus[handler] = false
+      handlerRequire[handler] = false
+    else
+      handlerBus[handler] = captureList
+      handlerRequire[handler] = requireList
+    end
+  end
 
   local last = retainedTopics[topic] and lastPublished[topic] or nil
   if last ~= nil then
-    local ok, err = pcall(handler, last)
+    local replayKey = contextKey()
+    local replayBus = contexts[replayKey]
+    local replayRequire
+    if requireCapture then replayRequire = requireCapture.context() end
+    local called, ok, err = pcall(callHandler, handler, last)
+    contexts[replayKey] = validContext(replayBus)
+    if requireCapture then requireCapture.leave(replayRequire) end
+    if not called then
+      ok, err = false, ok
+    end
     if not ok then
       print("[bus] handler error replaying last '" .. topic .. "' to new subscriber: " .. tostring(err))
     end
@@ -124,12 +365,41 @@ end
 
 local function unsubscribe(topic, handler)
   local list = subscribers[topic]
-  if not list then
-    return
+  if list then
+    local removed = 0
+    for i = #list, 1, -1 do
+      if list[i] == handler then
+        table.remove(list, i)
+        removed = removed + 1
+      end
+    end
+    if removed > 0 then
+      local refs = handlerRefs[handler]
+      if refs then
+        refs = refs - removed
+        if refs <= 0 then
+          handlerRefs[handler] = nil
+          handlerRequire[handler] = nil
+          handlerBus[handler] = nil
+        else
+          handlerRefs[handler] = refs
+        end
+      end
+    end
   end
-  for i = #list, 1, -1 do
-    if list[i] == handler then
-      table.remove(list, i)
+  -- Drop the capture records last: if teardown is interrupted before the live
+  -- handler is removed, the capture list still carries this subscription for
+  -- close()/unload to finish on the next pass. Removing the records only after
+  -- the live removal keeps that recovery path available, and retrying after a
+  -- live removal still clears a record that was left behind.
+  for c = 1, #captures do
+    local captured = captures[c].list
+    for i = #captured - 2, 1, -3 do
+      if captured[i] == topic and captured[i + 1] == handler then
+        table.remove(captured, i + 2)
+        table.remove(captured, i + 1)
+        table.remove(captured, i)
+      end
     end
   end
 end
@@ -141,12 +411,24 @@ local function dispatch(snapshot, count, topic, payload)
     local handler = snapshot[i]
     snapshot[i] = nil
     if handler then
-      local ok, err = pcall(handler, payload)
+      local ok, err = callHandler(handler, payload)
       if not ok then
         print("[bus] handler error on '" .. topic .. "': " .. tostring(err))
       end
     end
   end
+end
+
+-- Runs one publish level under the same pcall as dispatch: the depth increment
+-- and max-depth update must be inside the protected call, or an instruction
+-- limit on one of those lines leaks a depth level with no outer publish to
+-- restore it.
+local function runPublishLevel(depth, snapshot, count, topic, payload)
+  publishDepth = depth + 1
+  if publishDepth > maxPublishDepth then
+    maxPublishDepth = publishDepth
+  end
+  return dispatch(snapshot, count, topic, payload)
 end
 
 local function publish(topic, payload)
@@ -204,22 +486,26 @@ local function publish(topic, payload)
     snapshot[i] = list[i]
   end
 
+  -- The loop (including the depth increment and max-depth update) runs under
+  -- pcall and the depth is restored by assignment, not decremented, because an
+  -- error can be raised outside every handler's own pcall: Ethos's "Max
+  -- instructions count reached" fires on whichever instruction crosses the
+  -- limit, including this loop's own between handlers. A plain decrement after
+  -- the loop would then be skipped, and after MAX_PUBLISH_DEPTH such aborts
+  -- every publish -- msp.request included -- would fail until the script
+  -- reloaded. Restoring the saved depth also undoes anything a nested publish
+  -- leaked. Read the context before the protected call so the only unprotected
+  -- window has no side effect on publishDepth.
+  local requireCapture = package.loaded["rfsuite.lib.require_capture"]
+  local publishKey = contextKey()
+  local publishBus = contexts[publishKey]
+  local publishRequire
+  if requireCapture then publishRequire = requireCapture.context() end
   local depth = publishDepth
-  publishDepth = depth + 1
-  if publishDepth > maxPublishDepth then
-    maxPublishDepth = publishDepth
-  end
-
-  -- The loop runs under pcall and the depth is restored by assignment, not
-  -- decremented, because an error can be raised outside every handler's own
-  -- pcall: Ethos's "Max instructions count reached" fires on whichever
-  -- instruction crosses the limit, including this loop's own between handlers.
-  -- A plain decrement after the loop would then be skipped, and after
-  -- MAX_PUBLISH_DEPTH such aborts every publish -- msp.request included --
-  -- would fail until the script reloaded. Restoring the saved depth also
-  -- undoes anything a nested publish leaked.
-  local ok, err = pcall(dispatch, snapshot, count, topic, payload)
+  local ok, err = pcall(runPublishLevel, depth, snapshot, count, topic, payload)
   publishDepth = depth
+  contexts[publishKey] = validContext(publishBus)
+  if requireCapture then requireCapture.leave(publishRequire) end
   if not ok then
     for i = 1, count do snapshot[i] = nil end
     error(err, 0)
@@ -241,6 +527,10 @@ local bus = {
   publish = publish,
   maxPublishDepth = observedMaxPublishDepth,
   capture = capture,
+  context = currentContext,
+  enterContext = enterContext,
+  leaveContext = leaveContext,
+  detachCapture = detachCapture,
 }
 
 package.loaded["rfsuite.bus"] = bus
