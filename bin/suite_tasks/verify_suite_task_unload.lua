@@ -41,7 +41,11 @@ local MAX_SHARE = 0.6
 -- table and hash parts, which the collector keeps. That room depends on the Lua
 -- build: 91% was given back on one, 88% on CI's lua5.4 5.4.6.
 local MIN_FREED_SHARE = 0.8
--- Of what a reload took, the room already made: measured 97.9% to 100%.
+-- Of what a reload took, the room already made: measured 97.9% to 100%. The
+-- remainder is Lua's own string-table/hash room and the harness's live locals,
+-- not capture bookkeeping: after the unload, lib/require.lua's loadedBy,
+-- loadedOwner and shared are empty, and the only bus handler that still has a
+-- context is the dashboard's own uncaptured one.
 local MIN_RELOAD_FREED_SHARE = 0.97
 
 local function scriptDir()
@@ -485,14 +489,62 @@ do
   bus.capture(nil, true)
 
   -- Widget-owned priming runs outside the tool capture via withoutCapture().
-  local widgetPrimeKeys = {}
+  local widgetPrimeKeys, widgetPrimeSubs = {}, {}
+  local widgetPrimeTopic = "capture.widget.prime"
+  local function widgetPrimeHandler() end
   local widgetPrimeLoadKey = freshModule("lib/table_clone.lua")
   capture.set(widgetPrimeKeys, true)
-  capture.withoutCapture(function() requireModule("lib/table_clone.lua") end)
+  bus.capture(widgetPrimeSubs, true)
+  capture.withoutCapture(function()
+    requireModule("lib/table_clone.lua")
+    realSubscribe(widgetPrimeTopic, widgetPrimeHandler)
+  end)
   capture.set(nil, true)
-  check("withoutCapture keeps a widget priming load out of the tool capture",
-    package.loaded[widgetPrimeLoadKey] ~= nil and #widgetPrimeKeys == 0,
-    string.format("tool=%d", #widgetPrimeKeys))
+  bus.capture(nil, true)
+  realUnsubscribe(widgetPrimeTopic, widgetPrimeHandler)
+  check("withoutCapture keeps a widget priming load and subscription out of the tool capture",
+    package.loaded[widgetPrimeLoadKey] ~= nil and #widgetPrimeKeys == 0 and #widgetPrimeSubs == 0,
+    string.format("tool=%d subs=%d", #widgetPrimeKeys, #widgetPrimeSubs))
+
+  -- A handler subscribed outside any capture and then under one keeps its
+  -- owner context until its last registration is unsubscribed.
+  local mixKeys, mixSubs = {}, {}
+  local mixTopicA, mixTopicB = "capture.mix.a", "capture.mix.b"
+  local mixLoadKey = freshModule("lib/table_clone.lua")
+  local function mixHandler() requireModule("lib/table_clone.lua") end
+  realSubscribe(mixTopicA, mixHandler)
+  capture.set(mixKeys)
+  bus.capture(mixSubs)
+  realSubscribe(mixTopicB, mixHandler)
+  bus.capture(nil)
+  capture.set(nil)
+  realUnsubscribe(mixTopicA, mixHandler)
+  realPublish(mixTopicB, {})
+  check("unsubscribing an uncaptured registration keeps a handler's owner context",
+    package.loaded[mixLoadKey] ~= nil and #mixKeys == 1 and mixKeys[1] == mixLoadKey,
+    string.format("keys=%d loaded=%s", #mixKeys, tostring(package.loaded[mixLoadKey] ~= nil)))
+  realUnsubscribe(mixTopicB, mixHandler)
+
+  -- A handler kept after its capture is released is rebound to no capture, so
+  -- what it loads later is not booked to the old list that the next session
+  -- reuses.
+  local keptKeys, keptSubs = {}, {}
+  local keptTopic = "capture.kept.detach"
+  local keptLoadKey = freshModule("lib/table_clone.lua")
+  local function keptHandler() requireModule("lib/table_clone.lua") end
+  capture.set(keptKeys)
+  bus.capture(keptSubs)
+  realSubscribe(keptTopic, keptHandler)
+  bus.capture(nil)
+  capture.set(nil)
+  bus.detachCapture(keptSubs, keptKeys)
+  for i = #keptSubs, 1, -1 do keptSubs[i] = nil end
+  for i = #keptKeys, 1, -1 do keptKeys[i] = nil end
+  realPublish(keptTopic, {})
+  check("a handler kept after its capture is released is not booked to the reused list",
+    package.loaded[keptLoadKey] ~= nil and #keptKeys == 0,
+    string.format("keys=%d", #keptKeys))
+  realUnsubscribe(keptTopic, keptHandler)
 
   -- A handler paused inside its owner context (Ethos can pause a callback and
   -- run another one) must not leak that context into the other coroutine.

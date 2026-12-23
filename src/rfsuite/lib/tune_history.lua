@@ -94,11 +94,11 @@ local tuneHistory = {MAX_FLIGHTS = MAX_FLIGHTS, AXIS_COUNT = AXIS_COUNT, TUNE_KE
 
 -- Apply-record handling is only used by the Tune Advisor page. Keep its
 -- implementation out of the boot-resident flight-history module; the page
--- loads it on demand through these API-compatible wrappers.
-local changesModule
+-- loads it on demand through these API-compatible wrappers. Do not cache the
+-- result here: lib/require.lua releases it when the tool closes, and an
+-- upvalue would keep the old copy alive while the page loads a new one.
 local function getChangesModule()
-  if not changesModule then changesModule = requireModule("lib/tune_history_changes.lua") end
-  return changesModule
+  return requireModule("lib/tune_history_changes.lua")
 end
 
 local function safeMkdir(path)

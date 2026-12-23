@@ -161,6 +161,9 @@ local function captureAppOff()
   appCaptureOn = false
   if requireCapture then requireCapture.set(nil, true) end
   if bus.capture then bus.capture(nil, true) end
+  -- A handler kept because its module is shared or kept must not keep
+  -- pointing at the session's lists: they are reused by the next open.
+  if bus.detachCapture then bus.detachCapture(appSubscriptions, appKeys) end
 end
 
 local function releaseAppSubscriptions()
@@ -186,13 +189,13 @@ local function releaseAppModules()
     end
   end
   -- lib modules this session loaded, unless the task or dashboard asked for
-  -- one too (lib/require.lua marks it shared, and everything it loaded).
+  -- one too (lib/require.lua marks it shared, and everything it loaded). A
+  -- shared key keeps its bookkeeping: forgetting it would clear `shared` and
+  -- let a later task unload take it away from its other owner.
   for i = 1, #appKeys do
     local key = appKeys[i]
-    if not KEEP_APP_MODULES[key] then
-      if package.loaded[key] ~= nil and not (requireCapture and requireCapture.isShared(key)) then
-        package.loaded[key] = nil
-      end
+    if not KEEP_APP_MODULES[key] and not (requireCapture and requireCapture.isShared(key)) then
+      if package.loaded[key] ~= nil then package.loaded[key] = nil end
       if requireCapture then requireCapture.forget(key) end
     end
   end

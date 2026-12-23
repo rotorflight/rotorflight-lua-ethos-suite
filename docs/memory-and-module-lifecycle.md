@@ -802,13 +802,18 @@ it resumes. On `close()` the tool:
   as the teardown error instead of skipping the release below) and unsubscribes
   the subscriptions made during the session, except a shared module's own
   subscription (the same
-  `isShared()` rule as §10.4) and a kept module's subscription;
+  `isShared()` rule as §10.4) and a kept module's subscription; a handler whose
+  subscription is kept has its require/bus capture context detached
+  (`bus.detachCapture`), because the session's lists are reused in place by the
+  next open (`unloadTask()` does the same at the end of its unload);
 - clears its local references (`nav`, `menuContainer`, the guards, `memstats`,
   `armedGating`, the menu tables) before collecting;
 - removes every `rfsuite.app.*` module except `rfsuite.app.tool`,
   `rfsuite.app.field_layout` and `rfsuite.lib.esc_current_limit`, and every
   captured `lib.*` module the task or dashboard did not ask for
-  (`lib/require.lua` marks those shared); `esc_current_limit` is kept because
+  (`lib/require.lua` marks those shared); a shared key keeps its bookkeeping
+  (`shared`, `loadedOwner`, `loadedBy`) so a later task unload cannot drop it;
+  `esc_current_limit` is kept because
   `pendingLimit` waits for the session's next `session.update` to carry the MCU
   ID, and unloading it with its subscription would lose that figure (#2355);
 - collects, and leaves `field_layout`'s pool in place.
@@ -870,7 +875,10 @@ copies of a stateful module, which `lib/require.lua` explains must never happen:
   keeps it, and the next session runs on that old copy while every other caller
   loads a new one. All of `app/tool.lua`'s current lazy locals are cleared;
   `settings_store` is loaded at the top of the module at boot, outside any
-  capture, so it is never the session's.
+  capture, so it is never the session's. The same applies to a long-lived module
+  that lazily loads a page-only module: `lib/tune_history.lua` does not cache
+  `lib/tune_history_changes.lua` in an upvalue, so when `close()` releases the
+  latter nothing still points at the old copy.
 - **A handler's work belongs to the subsystem that registered it.** A bus
   handler runs inside whichever callback published, but `lib/bus.lua` records
   the require and bus capture lists active when the handler subscribed and
@@ -886,7 +894,8 @@ copies of a stateful module, which `lib/require.lua` explains must never happen:
   subscribe with the explicit `uncaptured = true` argument: they are outside
   every capture, so `close()` neither records nor unsubscribes them, and their
   loads are not attributed to the open tool. Creating the ActiveLook widget
-  runs under `requireCapture.withoutCapture()` for the same reason. A widget's
+  runs under `requireCapture.withoutCapture()` for the same reason; it suspends
+  both the require and the bus capture context. A widget's
   `settings.update` handler still only records state and reloads from its next
   `wakeup()`.
 

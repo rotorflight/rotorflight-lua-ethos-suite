@@ -269,9 +269,13 @@ local function readSource(path)
   return (source:gsub("\r\n", "\n"))
 end
 
--- A fresh copy of the module, so each run starts with nothing owed.
+-- A fresh copy of the module, so each run starts with nothing owed. The owed
+-- restarts table lives in package.loaded on purpose, to outlive the module, so
+-- it has to be cleared here too or a spliced run inherits the previous one's
+-- entries.
 local function loadRuntime(source, name)
   package.loaded["rfsuite.app.page_runtime"] = nil
+  package.loaded["rfsuite.shared.owed_restarts"] = nil
   local class = assert(load(source, "@" .. name))()
   return class
 end

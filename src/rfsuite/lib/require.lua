@@ -172,13 +172,18 @@ local function leaveContext(previous)
   contexts[contextKey()] = previous
 end
 
--- Runs fn with every capture suspended, for a subsystem that is not the tool
--- and must not have what it loads attributed to the open tool session.
+-- Runs fn with every capture suspended -- this module's and, when it is
+-- loaded, lib/bus.lua's -- for a subsystem that is not the tool and must not
+-- have what it loads or subscribes attributed to the open tool session.
 local function withoutCapture(fn, ...)
   local key = contextKey()
   local previous = contexts[key]
   contexts[key] = false
+  local bus = package.loaded["rfsuite.bus"]
+  local busPrevious
+  if bus and bus.enterContext then busPrevious = bus.enterContext(false) end
   local ok, result = pcall(fn, ...)
+  if bus and bus.leaveContext then bus.leaveContext(busPrevious) end
   contexts[key] = previous
   if not ok then error(result, 0) end
   return result

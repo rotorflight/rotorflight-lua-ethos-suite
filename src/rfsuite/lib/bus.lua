@@ -165,6 +165,37 @@ local function capture(list, allCoroutines)
   end
 end
 
+-- Saved/restored by requireCapture.withoutCapture() so work run inside it is
+-- outside this module's captures too. false suspends every capture for the
+-- current coroutine, the same value an uncaptured handler carries.
+local function enterContext(owner)
+  local key = contextKey()
+  local previous = contexts[key]
+  contexts[key] = owner
+  return previous
+end
+
+local function leaveContext(previous)
+  contexts[contextKey()] = previous
+end
+
+-- Clear a capture's bindings from handlers that are still subscribed (a
+-- subscription kept because its module is shared or kept). The capture lists
+-- are cleared in place and reused by the next session, so a kept handler must
+-- not keep booking its later loads and subscriptions to them.
+local function detachCapture(list, requireList)
+  if list ~= nil then
+    for handler, owner in pairs(handlerBus) do
+      if owner == list then handlerBus[handler] = false end
+    end
+  end
+  if requireList ~= nil then
+    for handler, owner in pairs(handlerRequire) do
+      if owner == requireList then handlerRequire[handler] = false end
+    end
+  end
+end
+
 -- Runs the handler with its owner contexts installed. Separate from
 -- callHandler so the whole setup/handler/restore sequence is protected:
 -- Ethos's instruction limit can fire on any instruction, including the setup
@@ -231,19 +262,24 @@ local function subscribe(topic, handler, uncaptured)
     captureList[n + 2] = handler
     captureList[n + 3] = requireCapture and requireCapture.loading() or false
   end
-  if uncaptured or captureList or requireList then
-    local refs = handlerRefs[handler]
-    if refs then
-      handlerRefs[handler] = refs + 1
+  -- Count every registration, not only a captured one: a handler subscribed
+  -- first outside any capture and later under one has two entries, and
+  -- unsubscribing the first must not drop its owner context while the second
+  -- remains.
+  local refs = handlerRefs[handler]
+  if refs then
+    handlerRefs[handler] = refs + 1
+  else
+    handlerRefs[handler] = 1
+  end
+  if (uncaptured or captureList or requireList)
+      and handlerBus[handler] == nil and handlerRequire[handler] == nil then
+    if uncaptured then
+      handlerBus[handler] = false
+      handlerRequire[handler] = false
     else
-      handlerRefs[handler] = 1
-      if uncaptured then
-        handlerBus[handler] = false
-        handlerRequire[handler] = false
-      else
-        handlerBus[handler] = captureList
-        handlerRequire[handler] = requireList
-      end
+      handlerBus[handler] = captureList
+      handlerRequire[handler] = requireList
     end
   end
 
@@ -430,6 +466,9 @@ local bus = {
   publish = publish,
   maxPublishDepth = observedMaxPublishDepth,
   capture = capture,
+  enterContext = enterContext,
+  leaveContext = leaveContext,
+  detachCapture = detachCapture,
 }
 
 package.loaded["rfsuite.bus"] = bus

@@ -480,6 +480,23 @@ do
 end
 
 out("")
+out("case 9: a shared module keeps its bookkeeping after close()")
+do
+  local requireCapture = assert(package.loaded["rfsuite.lib.require_capture"], "require capture missing")
+  registeredTool.create()
+  local key = "rfsuite.lib.memstats"
+  local shared = assert(package.loaded[key], "memstats not loaded by create()")
+  local otherKeys = {}
+  requireCapture.set(otherKeys)
+  requireModule("lib/memstats.lua")
+  requireCapture.set(nil)
+  check("the probe marked the module shared", requireCapture.isShared(key))
+  registeredTool.close()
+  check("a shared module survives close()", package.loaded[key] == shared)
+  check("a shared module keeps its shared bookkeeping after close()", requireCapture.isShared(key))
+end
+
+out("")
 out(string.rep("-", 60))
 out(string.format("checks: %d   failures: %d", checks, failures))
 out("lcd.loadMask calls: " .. maskCalls)
