@@ -264,7 +264,9 @@ local function readSource(path)
   local f = assert(io.open(path, "r"))
   local source = f:read("*a")
   f:close()
-  return source
+  -- The splices below are written with LF only; a CRLF checkout must not
+  -- stop them from applying.
+  return (source:gsub("\r\n", "\n"))
 end
 
 -- A fresh copy of the module, so each run starts with nothing owed.
@@ -827,8 +829,8 @@ if selfTest then
   local queueSplices = {
     {
       label = "msg.sent set when mspSendRequest arms the buffer",
-      from = '      debugLog.msp("TX", msg.command, payload, "try=" .. tostring(self.retryCount + 1))',
-      to = '      debugLog.msp("TX", msg.command, payload, "try=" .. tostring(self.retryCount + 1))\n'
+      from = '    if common.mspSendRequest(msg.command, payload, msg.isWrite) then',
+      to = '    if common.mspSendRequest(msg.command, payload, msg.isWrite) then\n'
         .. '      msg.sent = true',
     },
   }

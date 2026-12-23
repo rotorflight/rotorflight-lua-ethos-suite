@@ -182,6 +182,9 @@ local function resetTrace()
   reboots = 0
   reads = 0
   dialogs = {}
+  -- Each scenario is a fresh session: an owed restart left behind by the
+  -- timeout control must not make the next scenario's save restart.
+  package.loaded["rfsuite.shared.owed_restarts"] = nil
 end
 
 local function currentDialog()

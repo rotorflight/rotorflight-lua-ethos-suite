@@ -34,6 +34,7 @@
 -- module level and settingsStore.developerModeEnabled() both run from here at
 -- boot, and the whole point of a deferred load is that it does not.
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local requireCapture = package.loaded["rfsuite.lib.require_capture"]
 local bus = requireModule("lib/bus.lua")
 local settingsStore = requireModule("lib/settings_store.lua")
 -- Loaded at its one call site in init(), not here: it is only needed when the tool
@@ -87,11 +88,6 @@ local developerModeEnabled = false
 -- settings are read, which is what app/menu_container.lua assumes too.
 local userLevelRank = 3
 
-local APP_SESSION_PACKAGE_KEYS = {
-  "rfsuite.app.pages.esc_forward_4way",
-  "rfsuite.app.pages.esc_forward_vendor",
-}
-
 -- Root and submenu tile definitions live in app/menu_data.lua and are loaded
 -- on the first create(), not at boot: building them calls lcd.loadMask() for
 -- every tile icon and allocates every entry table, ~38 kB of Lua heap a session
@@ -129,6 +125,72 @@ local function ensureNav()
     nav = ensureNavigation().new()
   end
   return nav
+end
+
+-- What this open session loaded, so that close() can release it the same way
+-- the background task's unload does (lib/require.lua, lib/bus.lua): its own
+-- modules in package.loaded, and any lib module or bus subscription nobody
+-- else uses. Running this from boot would also capture the task's and the
+-- dashboard's own loads, so the capture is only on while the tool is open.
+local appKeys = {}
+local appSubscriptions = {}
+local appCaptureOn = false
+
+local APP_MODULE_PREFIX = "rfsuite.app."
+-- The tool itself belongs to the boot registration, and field_layout's pool is
+-- shared across page visits on purpose (docs/memory-and-module-lifecycle.md
+-- section 8a: releasing it per visit creates a fresh closure set each time).
+local KEEP_APP_MODULES = {
+  ["rfsuite.app.tool"] = true,
+  ["rfsuite.app.field_layout"] = true,
+}
+
+local function captureAppOn()
+  if appCaptureOn then return end
+  appCaptureOn = true
+  if requireCapture then requireCapture.set(appKeys, true) end
+  if bus.capture then bus.capture(appSubscriptions, true) end
+end
+
+local function captureAppOff()
+  if not appCaptureOn then return end
+  appCaptureOn = false
+  if requireCapture then requireCapture.set(nil, true) end
+  if bus.capture then bus.capture(nil, true) end
+end
+
+local function releaseAppSubscriptions()
+  for i = 1, #appSubscriptions, 3 do
+    local owner = appSubscriptions[i + 2]
+    if owner == false or not requireCapture or not requireCapture.isShared(owner) then
+      bus.unsubscribe(appSubscriptions[i], appSubscriptions[i + 1])
+    end
+  end
+  for i = #appSubscriptions, 1, -1 do appSubscriptions[i] = nil end
+end
+
+local function releaseAppModules()
+  -- Every app module, including the pages loaded through loadfile() (which
+  -- cache themselves in package.loaded without going through requireModule).
+  for key in pairs(package.loaded) do
+    if type(key) == "string" and key:sub(1, #APP_MODULE_PREFIX) == APP_MODULE_PREFIX
+        and not KEEP_APP_MODULES[key] then
+      package.loaded[key] = nil
+      if requireCapture then requireCapture.forget(key) end
+    end
+  end
+  -- lib modules this session loaded, unless the task or dashboard asked for
+  -- one too (lib/require.lua marks it shared, and everything it loaded).
+  for i = 1, #appKeys do
+    local key = appKeys[i]
+    if not KEEP_APP_MODULES[key] then
+      if package.loaded[key] ~= nil and not (requireCapture and requireCapture.isShared(key)) then
+        package.loaded[key] = nil
+      end
+      if requireCapture then requireCapture.forget(key) end
+    end
+  end
+  for i = #appKeys, 1, -1 do appKeys[i] = nil end
 end
 
 local currentEventHandler = nil
@@ -310,6 +372,7 @@ local function setCleanupHandler(handler)
 end
 
 local function create()
+  captureAppOn()
   ensureMenus()
   appOpenedAt = os.clock()
   taskAlertPending = false
@@ -380,6 +443,10 @@ end
 -- collectgarbage("collect") -- matching rotorflight-lua-ethos-suite's own
 -- app.close() (which also forces a full collect right before exiting) --
 -- rather than whatever incremental garbage happened to still be pending.
+-- The same full collect also reclaims the app's own modules and the lib
+-- modules this session loaded (releaseAppModules above): the next create()
+-- loads them again, instead of the whole UI subtree staying on the radio's
+-- floor until the script is reloaded.
 -- Do not call form.clear() here: on real Ethos the tool close callback can
 -- run after form mutation has already been forbidden, and Ethos owns final
 -- form teardown during app exit.
@@ -389,8 +456,9 @@ local function close(state)
   -- stack and no memory log to print -- calling them unconditionally here
   -- would either raise on nil or, worse, load the very modules this change
   -- exists to keep off the boot floor.
-  if memstats then
-    memstats.print("app.close (start)")
+  local memstatsPrint = memstats and memstats.print
+  if memstatsPrint then
+    memstatsPrint("app.close (start)")
   end
   if currentCleanupHandler then
     currentCleanupHandler()
@@ -402,19 +470,29 @@ local function close(state)
   setEventHandler(nil)
   setWakeupHandler(nil)
   setPaintHandler(nil)
+  -- Off before telling the dashboard, so anything its handlers load belongs to
+  -- the dashboard, not this closing session.
+  captureAppOff()
   bus.publish("app.state", {running = false})
-  -- The menu tables and their tile icon masks belong to this open tool; the
-  -- next create() reloads them from app/menu_data.lua.
+  -- Subscriptions made while open (a page's, the guards', memstats') end with
+  -- the open tool; a shared module's own subscription stays, as in the task.
+  releaseAppSubscriptions()
+  -- Drop the tool's own references first: package.loaded alone would leave the
+  -- modules reachable from these locals.
+  navigation = nil
+  menuContainer = nil
+  escProtocolGuard = nil
+  servoBusGuard = nil
+  memstats = nil
+  armedGating = nil
+  nav = nil
   ROOT_ENTRIES = nil
   MENUS = nil
   menuData = nil
-  package.loaded["rfsuite.app.menu_data"] = nil
-  for _, key in ipairs(APP_SESSION_PACKAGE_KEYS) do
-    package.loaded[key] = nil
-  end
+  releaseAppModules()
   collectgarbage("collect")
-  if memstats then
-    memstats.print("app.close (end)")
+  if memstatsPrint then
+    memstatsPrint("app.close (end)")
   end
 end
 

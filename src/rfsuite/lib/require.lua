@@ -62,28 +62,56 @@ end
 
 local NAMESPACE = "rfsuite"
 
--- What the background task loads, so that it can let go of it again
--- (tasks/background.lua's unloadTask). Recorded only for the coroutine that
--- turned the capture on: Ethos can pause a callback and run another (see
--- requireModule below), and what that one loads is not the task's.
-local captureList, captureOwner
+-- What an owner (the background task, or the system tool's open session) loads
+-- so that it can let go of it again (tasks/background.lua's unloadTask,
+-- app/tool.lua's close). An entry is coroutine-scoped by default -- Ethos can
+-- pause a callback and run another script's callback (see requireModule below),
+-- and what that one loads is not this owner's. The system tool turns its
+-- capture on for the whole open session, so it uses the allCoroutines form:
+-- its own callbacks are entered by Ethos one at a time while the tool is open.
+local captures = {}
 local running = coroutine and coroutine.running
-local function setCapture(list)
-  captureList = list
-  captureOwner = list and running and running() or nil
+local function setCapture(list, allCoroutines)
+  if list then
+    captures[#captures + 1] = {
+      list = list,
+      owner = (not allCoroutines) and running and running() or nil,
+      all = allCoroutines == true,
+    }
+    return
+  end
+  local current = running and running() or nil
+  for i = #captures, 1, -1 do
+    local entry = captures[i]
+    if allCoroutines then
+      if entry.all then table.remove(captures, i); return end
+    elseif not entry.all and (not running or entry.owner == current) then
+      table.remove(captures, i)
+      return
+    end
+  end
 end
-local function capturing()
-  return captureList ~= nil and (not running or running() == captureOwner)
+
+local function activeCapture()
+  local current = running and running() or nil
+  for i = #captures, 1, -1 do
+    local entry = captures[i]
+    if entry.all or not running or entry.owner == current then
+      return entry.list
+    end
+  end
+  return nil
 end
 
 -- The key of the module whose body is running: the module that loads
 -- another, and the one a subscription belongs to (lib/bus.lua).
 local loadingKey = nil
 
--- For each module the task loaded, the module that loaded it (false: the task
--- itself). One the tool or the dashboard asks for as well is shared, and so is
--- everything it loaded: the task's unload leaves those alone.
+-- For each module an owner loaded, the module that loaded it (false: the owner
+-- itself) and the capture list that owns it. One another subsystem asks for as
+-- well is shared, and so is everything it loaded: the unload leaves those alone.
 local loadedBy = {}
+local loadedOwner = {}
 local shared = {}
 
 local function isShared(key)
@@ -99,7 +127,11 @@ local capture = {
   loading = function() return loadingKey end,
   isShared = isShared,
   -- Called by the unload for each module it took out of package.loaded.
-  forget = function(key) loadedBy[key] = nil end,
+  forget = function(key)
+    loadedBy[key] = nil
+    loadedOwner[key] = nil
+    shared[key] = nil
+  end,
 }
 
 -- "lib/bus.lua" -> "rfsuite.lib.bus", matching the key every module
@@ -116,7 +148,9 @@ local function requireModule(path, cacheKey)
   cacheKey = cacheKey or deriveKey(path)
   local cached = package.loaded[cacheKey]
   if cached ~= nil then
-    if loadedBy[cacheKey] ~= nil and not capturing() then shared[cacheKey] = true end
+    if loadedBy[cacheKey] ~= nil and activeCapture() ~= loadedOwner[cacheKey] then
+      shared[cacheKey] = true
+    end
     return cached
   end
 
@@ -146,8 +180,14 @@ local function requireModule(path, cacheKey)
   end
   -- Most modules cache themselves under cacheKey before returning: that is
   -- still this load's.
-  if capturing() then
-    captureList[#captureList + 1] = cacheKey
+  local active = activeCapture()
+  if active then
+    -- A page that unloaded a module and is loading it again should not put a
+    -- second copy of the key in the same session's list.
+    if loadedOwner[cacheKey] ~= active then
+      active[#active + 1] = cacheKey
+      loadedOwner[cacheKey] = active
+    end
     loadedBy[cacheKey] = outerKey or false
   end
   return existing

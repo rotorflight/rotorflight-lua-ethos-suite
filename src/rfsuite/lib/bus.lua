@@ -84,16 +84,42 @@ local maxPublishDepth = 0
 -- actually runs at it.
 local snapshots = {}
 
--- The background task's subscriptions, so that it can let go of them again
--- (tasks/background.lua's unloadTask): topic, handler, owner, ... where owner
--- is the module whose body made it (lib/require.lua says which), or false for
--- one the task made itself. Recorded only for the coroutine that turned the
--- capture on, as in lib/require.lua.
-local captureList, captureOwner
+-- An owner's subscriptions, so that it can let go of them again
+-- (tasks/background.lua's unloadTask, app/tool.lua's close): topic, handler,
+-- owner, ... where owner is the module whose body made it (lib/require.lua says
+-- which), or false for one the caller made itself. Coroutine-scoped by default;
+-- the allCoroutines form is the system tool's open session, as in lib/require.lua.
+local captures = {}
 local running = coroutine and coroutine.running
-local function capture(list)
-  captureList = list
-  captureOwner = list and running and running() or nil
+local function activeCapture()
+  local current = running and running() or nil
+  for i = #captures, 1, -1 do
+    local entry = captures[i]
+    if entry.all or not running or entry.owner == current then
+      return entry.list
+    end
+  end
+  return nil
+end
+local function capture(list, allCoroutines)
+  if list then
+    captures[#captures + 1] = {
+      list = list,
+      owner = (not allCoroutines) and running and running() or nil,
+      all = allCoroutines == true,
+    }
+    return
+  end
+  local current = running and running() or nil
+  for i = #captures, 1, -1 do
+    local entry = captures[i]
+    if allCoroutines then
+      if entry.all then table.remove(captures, i); return end
+    elseif not entry.all and (not running or entry.owner == current) then
+      table.remove(captures, i)
+      return
+    end
+  end
 end
 
 local function subscribe(topic, handler)
@@ -103,7 +129,8 @@ local function subscribe(topic, handler)
     subscribers[topic] = list
   end
   list[#list + 1] = handler
-  if captureList and (not running or running() == captureOwner) then
+  local captureList = activeCapture()
+  if captureList then
     local requireCapture = package.loaded["rfsuite.lib.require_capture"]
     local n = #captureList
     captureList[n + 1] = topic
@@ -123,6 +150,19 @@ local function subscribe(topic, handler)
 end
 
 local function unsubscribe(topic, handler)
+  -- Drop the capture records too: a closed page's handler must not stay
+  -- reachable through the app session's captured-subscription list until
+  -- app.close(). They are triples {topic, handler, owner}.
+  for c = 1, #captures do
+    local captured = captures[c].list
+    for i = #captured - 2, 1, -3 do
+      if captured[i] == topic and captured[i + 1] == handler then
+        table.remove(captured, i + 2)
+        table.remove(captured, i + 1)
+        table.remove(captured, i)
+      end
+    end
+  end
   local list = subscribers[topic]
   if not list then
     return

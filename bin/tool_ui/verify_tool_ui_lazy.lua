@@ -17,11 +17,15 @@
 --   1. After loading tool.lua (init has not run yet) NONE of the tool's UI
 --      subtree modules are in package.loaded.
 --   2. After create() they are ALL there.
---   3. close() loads nothing that was not there before.
---   4. A second create() loads nothing again (requireModule caches).
+--   3. close() loads nothing that was not there before, and releases the UI
+--      subtree again (app/tool.lua's close unloads the modules the open session
+--      loaded, so the radio does not keep them after the tool is closed).
+--   4. A second create() loads each of them once again (and no more than once).
 --
 -- Against the pre-change file case 1 must go RED -- there the requireModule
--- calls sit in column 1 and the modules are present immediately.
+-- calls sit in column 1 and the modules are present immediately. Against the
+-- pre-unload close() case 3's released checks go RED, and case 4's reload
+-- checks go RED.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -274,7 +278,7 @@ for _, name in ipairs(UNDER_TEST) do
 end
 
 out("")
-out("case 3: close() loads nothing further and emits memstats")
+out("case 3: close() loads nothing further, releases the UI subtree and emits memstats")
 local before = {}
 for _, name in ipairs(UNDER_TEST) do before[name] = countUnder(name) end
 
@@ -298,6 +302,7 @@ end
 for _, name in ipairs(UNDER_TEST) do
   check(string.format("%-34s unchanged", name), countUnder(name) == before[name],
     string.format("newly loaded: %d", countUnder(name) - before[name]))
+  check(string.format("%-34s released", name), not moduleLoaded(name))
 end
 check("close() released menu_data", not moduleLoaded("app/menu_data.lua"))
 check("close() logged app.close (start)", memstatsPrints[1] == "app.close (start)",
@@ -306,29 +311,25 @@ check("close() logged app.close (end)", memstatsPrints[2] == "app.close (end)",
   string.format("got %s", tostring(memstatsPrints[2])))
 
 out("")
-out("case 4: a second create() reloads menu_data and reuses the cached UI modules")
+out("case 4: a second create() loads the released UI modules once again")
 for _, name in ipairs(UNDER_TEST) do before[name] = countUnder(name) end
 registeredTool.create()
 check("second open refreshes settings exactly once", settingsLoads == 2)
 for _, name in ipairs(UNDER_TEST) do
-  if name == "app/menu_data.lua" then
-    check(string.format("%-34s reloaded once", name), countUnder(name) == before[name] + 1,
-      string.format("loaded %d times", countUnder(name) - before[name]))
-    check(string.format("%-34s loaded", name), moduleLoaded(name))
-  else
-    check(string.format("%-34s no second load", name), countUnder(name) == before[name],
-      string.format("loaded again: %d", countUnder(name) - before[name]))
-  end
+  check(string.format("%-34s reloaded once", name), countUnder(name) == before[name] + 1,
+    string.format("loaded %d times", countUnder(name) - before[name]))
+  check(string.format("%-34s loaded", name), moduleLoaded(name))
 end
 
 local diagnosticLines = 0
 _G.print = function() diagnosticLines = diagnosticLines + 1 end
 local bus = package.loaded["rfsuite.lib.bus"]
+local memstatsMod2 = package.loaded["rfsuite.lib.memstats"]
 bus.publish("settings.update", {developer = {memory_logs = true}})
-memstatsMod.print("enabled")
+memstatsMod2.print("enabled")
 check("saved memory logging enable takes effect", diagnosticLines == 1)
 bus.publish("settings.update", {developer = {memory_logs = false}})
-memstatsMod.print("disabled")
+memstatsMod2.print("disabled")
 check("saved memory logging disable takes effect", diagnosticLines == 1)
 check("diagnostic updates need no file read", settingsLoads == 2)
 settingsStore.load = originalLoad
