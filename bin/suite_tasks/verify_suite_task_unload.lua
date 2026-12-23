@@ -338,5 +338,152 @@ do
     table.concat(loaded, ", "))
 end
 
+-- A coroutine's own capture keeps priority over an all-coroutines capture added
+-- later (Ethos can pause a task callback and open the tool before it resumes),
+-- and a bus handler's loads/subscriptions stay with the owner that registered
+-- it, including subscriptions deliberately outside every capture (widgets).
+do
+  local capture = assert(package.loaded[NS .. ".lib.require_capture"], "require capture missing")
+  local realUnsubscribe = bus.unsubscribe
+  local realPublish = bus.publish
+
+  local function freshModule(path)
+    local key = NS .. "." .. path:gsub("%.lua$", ""):gsub("/", ".")
+    package.loaded[key] = nil
+    capture.forget(key)
+    return key
+  end
+
+  local function resume(co)
+    local ok, err = coroutine.resume(co)
+    assert(ok, err)
+  end
+
+  -- require capture: a coroutine-scoped entry older than the all-coroutines
+  -- tool capture still wins when that coroutine resumes.
+  local taskKeys, toolKeys = {}, {}
+  local cloneKey = freshModule("lib/table_clone.lua")
+  local co = coroutine.create(function()
+    capture.set(taskKeys)
+    coroutine.yield()
+    requireModule("lib/table_clone.lua")
+    capture.set(nil)
+  end)
+  resume(co)
+  capture.set(toolKeys, true)
+  resume(co)
+  capture.set(nil, true)
+  check("a coroutine's own capture wins over a later all-coroutines capture",
+    #toolKeys == 0 and #taskKeys == 1 and taskKeys[1] == cloneKey,
+    string.format("task=%d tool=%d", #taskKeys, #toolKeys))
+
+  -- bus capture: the same priority rule for subscriptions.
+  local taskSubs, toolSubs = {}, {}
+  local priorityTopic = "capture.priority.probe"
+  local function priorityHandler() end
+  local co2 = coroutine.create(function()
+    bus.capture(taskSubs)
+    coroutine.yield()
+    realSubscribe(priorityTopic, priorityHandler)
+    bus.capture(nil)
+  end)
+  resume(co2)
+  bus.capture(toolSubs, true)
+  resume(co2)
+  bus.capture(nil, true)
+  realUnsubscribe(priorityTopic, priorityHandler)
+  check("lib/bus.lua prefers the coroutine's capture over a later all-coroutines capture",
+    #toolSubs == 0 and #taskSubs == 3,
+    string.format("task=%d tool=%d", #taskSubs, #toolSubs))
+
+  -- A task handler running during a tool page's publish keeps its own require
+  -- and subscription capture: a cached tool-loaded module becomes shared, a
+  -- fresh load belongs to the task, and its subscription goes to the task.
+  local ownerKeys, ownerSubs = {}, {}
+  local ownerTopic = "capture.owner.probe"
+  local ownerToken = "capture.owner.child"
+  local function ownerChild() end
+  local ownerHandler
+  capture.set(ownerKeys)
+  bus.capture(ownerSubs)
+  ownerHandler = function()
+    requireModule("lib/system_status.lua")
+    realSubscribe(ownerToken, ownerChild)
+  end
+  realSubscribe(ownerTopic, ownerHandler)
+  bus.capture(nil)
+  capture.set(nil)
+  for i = #ownerSubs, 1, -1 do ownerSubs[i] = nil end
+
+  local appKeys, appSubs = {}, {}
+  capture.set(appKeys, true)
+  bus.capture(appSubs, true)
+  local statusKey = freshModule("lib/system_status.lua")
+  requireModule("lib/system_status.lua")
+  realPublish(ownerTopic, {})
+  check("a handler keeps its owner's module capture during a tool session",
+    capture.isShared(statusKey) and #appKeys == 1 and #ownerKeys == 0
+      and #ownerSubs == 3 and ownerSubs[1] == ownerToken and ownerSubs[2] == ownerChild,
+    string.format("shared=%s appKeys=%d ownerKeys=%d ownerSubs=%d",
+      tostring(capture.isShared(statusKey)), #appKeys, #ownerKeys, #ownerSubs))
+
+  local freshKey = freshModule("lib/table_clone.lua")
+  local freshTopic = "capture.owner.fresh"
+  local freshHandler = function() requireModule("lib/table_clone.lua") end
+  capture.set(ownerKeys)
+  bus.capture(ownerSubs)
+  realSubscribe(freshTopic, freshHandler)
+  bus.capture(nil)
+  capture.set(nil)
+  local ownerKeysBefore = #ownerKeys
+  realPublish(freshTopic, {})
+  check("a fresh module loaded by an owner's handler belongs to that owner, not the tool",
+    package.loaded[freshKey] ~= nil and #ownerKeys == ownerKeysBefore + 1
+      and ownerKeys[#ownerKeys] == freshKey and #appKeys == 1,
+    string.format("ownerKeys=%s appKeys=%d", table.concat(ownerKeys, ","), #appKeys))
+  realUnsubscribe(ownerTopic, ownerHandler)
+  realUnsubscribe(freshTopic, freshHandler)
+  realUnsubscribe(ownerToken, ownerChild)
+  capture.set(nil, true)
+  bus.capture(nil, true)
+
+  -- An uncaptured widget registration is neither recorded in the tool's
+  -- capture nor attributed to it, and survives the tool's own unsubscriptions.
+  local widgetKeys, widgetSubs = {}, {}
+  local widgetTopic = "capture.widget.probe"
+  local widgetLoadKey = freshModule("lib/table_clone.lua")
+  local widgetHandler = function() requireModule("lib/table_clone.lua") end
+  local toolSessionKeys, toolSessionSubs = {}, {}
+  capture.set(toolSessionKeys, true)
+  bus.capture(toolSessionSubs, true)
+  local widgetCtxKeys, widgetCtxSubs = {}, {}
+  capture.set(widgetCtxKeys)
+  bus.capture(widgetCtxSubs)
+  realSubscribe(widgetTopic, widgetHandler, true)
+  check("an uncaptured subscription is not recorded in the active capture",
+    #toolSessionSubs == 0 and #widgetCtxSubs == 0,
+    string.format("tool=%d widget=%d", #toolSessionSubs, #widgetCtxSubs))
+  bus.capture(nil)
+  capture.set(nil)
+  realPublish(widgetTopic, {})
+  check("an uncaptured handler's module load is not attributed to the tool session",
+    package.loaded[widgetLoadKey] ~= nil and #toolSessionKeys == 0 and #widgetCtxKeys == 0,
+    string.format("tool=%d widget=%d", #toolSessionKeys, #widgetCtxKeys))
+  local heard = 0
+  local surviveTopic = "capture.widget.survive"
+  local function surviveHandler() heard = heard + 1 end
+  realSubscribe(surviveTopic, surviveHandler, true)
+  for i = 1, #toolSessionSubs, 3 do
+    realUnsubscribe(toolSessionSubs[i], toolSessionSubs[i + 1])
+  end
+  realPublish(surviveTopic, {})
+  check("an uncaptured widget subscription survives a tool close", heard == 1 and #toolSessionSubs == 0,
+    string.format("heard=%d toolSubs=%d", heard, #toolSessionSubs))
+  realUnsubscribe(widgetTopic, widgetHandler)
+  realUnsubscribe(surviveTopic, surviveHandler)
+  capture.set(nil, true)
+  bus.capture(nil, true)
+end
+
 H.print(string.format("%s: %d checks, %d failure(s)", failures == 0 and "PASSED" or "FAILED", checks, failures))
 os.exit(failures == 0 and 0 or 1)

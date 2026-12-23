@@ -1,6 +1,7 @@
 -- Rotorflight ActiveLook widget.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local requireCapture = package.loaded["rfsuite.lib.require_capture"]
 local bus = requireModule("lib/bus.lua")
 local settingsStore = requireModule("lib/settings_store.lua")
 local activeConfig = requireModule("lib/activelook_config.lua")
@@ -597,7 +598,7 @@ local function update(widget, snapshot)
   end
 end
 
-local function create()
+local function buildWidget()
   local settingsSnapshot = settingsStore.load()
   local widget = {
     settings = settingsStore.activelook(settingsSnapshot),
@@ -613,7 +614,7 @@ local function create()
   widget.lowFuelRepeats = activeConfig.alertRepeats(widget.settings, settingsSnapshot.events, "low_fuel")
   widget.escTempRepeats = activeConfig.alertRepeats(widget.settings, settingsSnapshot.events, "esc_temp")
   widget.alertState = ensureAlerts().new(widget.settings)
-  widget.sessionHandler = bus.subscribe("session.update", function(snapshot) update(widget, snapshot) end)
+  widget.sessionHandler = bus.subscribe("session.update", function(snapshot) update(widget, snapshot) end, true)
   widget.settingsHandler = bus.subscribe("settings.update", function(snapshot)
     widget.settings = settingsStore.activelook(snapshot)
     widget.temperatureUnit = temperatureUnit(snapshot)
@@ -622,7 +623,7 @@ local function create()
     widget.escTempRepeats = activeConfig.alertRepeats(widget.settings, snapshot.events, "esc_temp")
     ensureAlerts().configure(widget.alertState, widget.settings)
     resetRuntime(widget)
-  end)
+  end, true)
   widget.controlHandler = bus.subscribe("activelook.control", function(action)
     if type(action) ~= "table" then return end
     if not action.reset then
@@ -630,8 +631,17 @@ local function create()
       ensureAlerts().setPreview(widget.alertState, widget.previewMode, os_clock())
     end
     if action.reset then resetRuntime(widget) end
-  end)
+  end, true)
   return widget
+end
+
+-- The widget exists independently of the tool: its codecs and subscriptions
+-- must never be attributed to an open tool session's capture.
+local function create()
+  if requireCapture and requireCapture.withoutCapture then
+    return requireCapture.withoutCapture(buildWidget)
+  end
+  return buildWidget()
 end
 
 local function wakeup(widget)

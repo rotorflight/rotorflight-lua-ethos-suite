@@ -272,6 +272,9 @@ settingsStore.load = function()
 end
 registeredTool.create()
 check("first open loads settings only once", settingsLoads == 1)
+local requireModule = package.loaded["rfsuite.lib.require"]
+local escLimitKey = "rfsuite.lib.esc_current_limit"
+local escLimit = requireModule("lib/esc_current_limit.lua")
 for _, name in ipairs(UNDER_TEST) do
   check(string.format("%-34s loaded", name), moduleLoaded(name),
     "still not loaded after create()")
@@ -305,10 +308,32 @@ for _, name in ipairs(UNDER_TEST) do
   check(string.format("%-34s released", name), not moduleLoaded(name))
 end
 check("close() released menu_data", not moduleLoaded("app/menu_data.lua"))
+check("close() keeps lib/esc_current_limit.lua loaded", package.loaded[escLimitKey] == escLimit)
 check("close() logged app.close (start)", memstatsPrints[1] == "app.close (start)",
   string.format("got %s", tostring(memstatsPrints[1])))
 check("close() logged app.close (end)", memstatsPrints[2] == "app.close (end)",
   string.format("got %s", tostring(memstatsPrints[2])))
+
+-- lib/esc_current_limit.lua is kept loaded because a pending limit waits for
+-- the session's next MCU ID: its session.update subscription must survive too.
+out("")
+out("case 3b: the kept esc_current_limit still receives session updates")
+do
+  local sharedBus = package.loaded["rfsuite.lib.bus"]
+  local delivered = 0
+  local limitHandler = function(payload)
+    if type(payload) == "table" and payload.mcuId == "ESC1" and payload.amps == 42 then
+      delivered = delivered + 1
+    end
+  end
+  sharedBus.subscribe("model.esc_current_limit.update", limitHandler)
+  sharedBus.publish("session.update", {connected = true})
+  local remembered = escLimit.remember(42)
+  sharedBus.publish("session.update", {connected = true, mcuId = "ESC1"})
+  sharedBus.unsubscribe("model.esc_current_limit.update", limitHandler)
+  check("the pending limit is still handed over after close", remembered == true and delivered == 1,
+    string.format("remembered=%s delivered=%d", tostring(remembered), delivered))
+end
 
 out("")
 out("case 4: a second create() loads the released UI modules once again")
@@ -333,6 +358,20 @@ memstatsMod2.print("disabled")
 check("saved memory logging disable takes effect", diagnosticLines == 1)
 check("diagnostic updates need no file read", settingsLoads == 2)
 settingsStore.load = originalLoad
+
+out("")
+out("case 5: a failed create() turns the session capture off again")
+registeredTool.close()
+settingsStore.load = function() error("forced create failure") end
+local createOk = pcall(registeredTool.create)
+settingsStore.load = originalLoad
+check("create() reports the failure", not createOk)
+local strayKey = "rfsuite.lib.table_clone"
+package.loaded[strayKey] = nil
+local stray = requireModule("lib/table_clone.lua")
+registeredTool.create()
+registeredTool.close()
+check("a failed create() leaves no session capture behind", package.loaded[strayKey] == stray)
 
 out("")
 out(string.rep("-", 60))

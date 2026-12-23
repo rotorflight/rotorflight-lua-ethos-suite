@@ -785,18 +785,29 @@ after two forced collects) and about 5 KB of header masks loaded. Pages added
 `app/tool.lua` now runs the capture from `lib/require.lua` and `lib/bus.lua`
 while the tool is open. `lib/require.lua` and `lib/bus.lua` accept more than one
 capture: the background task's stays coroutine-scoped, and the tool adds an
-all-coroutines entry for its whole open session (its own callbacks run one at a
-time, and the task's capture sits on top during its own callbacks). On
-`close()` the tool:
+all-coroutines entry for its whole open session. A coroutine-scoped capture for
+the current coroutine takes priority over any all-coroutines entry, so a task
+callback that Ethos paused while the tool opened keeps its own ownership when
+it resumes. On `close()` the tool:
 
-- unsubscribes the subscriptions made during the session, except a shared
-  module's own subscription (the same `isShared()` rule as §10.4);
+- turns the all-coroutines capture off first, before publishing
+  `app.state {running=false}` or unsubscribing anything, so handlers reacting
+  to the close cannot enter the closing capture and `unsubscribe()` cannot edit
+  the capture list while it is being released;
+- runs the page cleanup handler, clears navigation and the event/wakeup/paint
+  handlers;
+- publishes `app.state {running=false}` and unsubscribes the subscriptions made
+  during the session, except a shared module's own subscription (the same
+  `isShared()` rule as §10.4) and a kept module's subscription;
 - clears its local references (`nav`, `menuContainer`, the guards, `memstats`,
   `armedGating`, the menu tables) before collecting;
-- removes every `rfsuite.app.*` module except `rfsuite.app.tool` and
-  `rfsuite.app.field_layout`, and every captured `lib.*` module the task or
-  dashboard did not ask for (`lib/require.lua` marks those shared);
-- drops the capture, collects, and leaves `field_layout`'s pool in place.
+- removes every `rfsuite.app.*` module except `rfsuite.app.tool`,
+  `rfsuite.app.field_layout` and `rfsuite.lib.esc_current_limit`, and every
+  captured `lib.*` module the task or dashboard did not ask for
+  (`lib/require.lua` marks those shared); `esc_current_limit` is kept because
+  `pendingLimit` waits for the session's next `session.update` to carry the MCU
+  ID, and unloading it with its subscription would lose that figure (#2355);
+- collects, and leaves `field_layout`'s pool in place.
 
 `field_layout` is deliberately kept: its accessor pool is bounded by field
 shape, and evicting it per close is exactly the §8a regression (fresh closure
@@ -828,9 +839,17 @@ tour the heap was 1226.1 KB with only `rfsuite.app.tool` and the kept
 about 85 KB is the documented `field_layout` pool (195 entries = 101.7 KB in
 §8a), and the rest is Ethos-retained form/page closures outside Lua's
 reachability, the same platform trait as §8/§9/§13. No app module, page runtime
-or codec remains loaded after the close; the open-pass growth is consistent
-with that per-visit form retention (not isolated per widget here), not with
-captured Lua state.
+or codec remains loaded after the close (the deliberately kept
+`lib/esc_current_limit.lua` also remains once an ESC vendor page has loaded
+it); the open-pass growth is consistent with that per-visit form retention (not
+isolated per widget here), not with captured Lua state.
+
+On the same simulator with `system.getInstructionsUsage()` printed at the end of
+`create()` after a close (so every open is cold): 49% for the root menu, 81% for
+a dashboard-toolbar jump to Tune Advisor, and 66% for one to Setup > Power >
+Battery. The cold jump path stays under the callback budget; `openTarget` keeps
+it from building the root as well, and a failed `create()` turns the capture off
+and cleans up before re-raising.
 
 The in-`close()` collect cannot free the modules until Ethos releases the form
 callbacks it still holds for the tool being torn down, so the `app.close (end)`
@@ -847,15 +866,19 @@ copies of a stateful module, which `lib/require.lua` explains must never happen:
   loads a new one. All of `app/tool.lua`'s current lazy locals are cleared;
   `settings_store` is loaded at the top of the module at boot, outside any
   capture, so it is never the session's.
-- **The capture counts whatever runs inside a tool callback, whoever's code it
-  is.** A bus handler runs inside the callback that publishes: when a settings
-  page saves, the dashboard's `settings.update` handler runs inside the tool. If
-  a widget or task handler that the tool can trigger loads a module there and
-  keeps it, `close()` releases it from under that handler. Such handlers should
-  only record state and leave loading to their own next `wakeup()`. The
-  dashboard's `settings.update` handler follows this: `requestThemeReload()`
-  only sets flags, and `loadModelDashboard()` uses `model_preferences`, which
-  `lib/settings_store.lua` loads at boot.
+- **A handler's work belongs to the subsystem that registered it.** A bus
+  handler runs inside whichever callback published, but `lib/bus.lua` records
+  the require and bus capture lists active when the handler subscribed and
+  re-enters them while it runs. A task handler invoked by a tool page's publish
+  therefore loads into the task's captured list, marks a tool-loaded module
+  shared instead of letting `close()` take it away, and registers its own
+  subscriptions with the task. Widget handlers (dashboard and ActiveLook)
+  subscribe with the explicit `uncaptured = true` argument: they are outside
+  every capture, so `close()` neither records nor unsubscribes them, and their
+  loads are not attributed to the open tool. Creating the ActiveLook widget
+  runs under `requireCapture.withoutCapture()` for the same reason. A widget's
+  `settings.update` handler still only records state and reloads from its next
+  `wakeup()`.
 
 ---
 
@@ -875,7 +898,7 @@ copies of a stateful module, which `lib/require.lua` explains must never happen:
 | RAM grows on menu/page rebuild despite everything above being clean | Likely Ethos's own `form` widget retention (§9) | Don't force `collectgarbage()` — it won't help; this needs a different kind of fix (or may be a platform limit) |
 | A tool open/close cycle seems to retain memory, and a forced collect cannot claw it back | Measured: no Lua object is retained; the ~30 kB is Ethos `form` retention, not a Lua reference | `bin/tool_ui/verify_tool_lifecycle_retention.lua` counts reachable objects — flat means it is the platform (§13) |
 | Closing the tool leaves its UI modules, page runtime or codecs in `package.loaded` | The open session loaded them and nothing released them | `app/tool.lua` captures and unloads the session in `close()` (§13.1); `field_layout` stays for its shared pool (§8a) |
-| A widget or task keeps a module that a later tool session loads again (two copies, split state) | The session capture counted it as the tool's: it was loaded in a bus handler the tool triggered, or into a lazy `app/tool.lua` local that `close()` does not clear | Load from the handler's own next `wakeup()`, and set every lazy tool local to `nil` in `close()` (§13.1) |
+| A widget or task keeps a module that a later tool session loads again (two copies, split state) | The session capture counted it as the tool's: a widget subscription was recorded during the open tool, or a lazy `app/tool.lua` local was not cleared in `close()` | Register widget handlers with `bus.subscribe(..., true)` (uncaptured), and set every lazy tool local to `nil` in `close()` (§13.1) |
 | The heap peaks past Ethos's limit before the collector starts reclaiming | The pause is 200, so a cycle only begins at twice the live heap (§9.1) | `main.lua` sets it to 120 and prints what it applied — judge it by the peak `lua=` (§9.4) |
 | The collector is running flat out on a radio | `collectgarbage("setpause")` was called without a value, which sets the pause to **0** (§9.2) | Print the applied value; never read it back — the setter returns the previous one |
 | Lowering the pause did not reduce memory use | It moves the collector's onset earlier; it does not allocate less (§9.3) | Reduce the churn itself (#2364) — the two are complementary, not alternatives |

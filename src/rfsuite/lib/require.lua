@@ -92,11 +92,34 @@ local function setCapture(list, allCoroutines)
   end
 end
 
+-- A bus handler runs inside whichever coroutine published, but its loads belong
+-- to the subsystem that registered it (lib/bus.lua): the handler's own capture
+-- list, or false when it is deliberately outside every capture. Nested calls
+-- save/restore the previous value.
+local context = nil
+
 local function activeCapture()
-  local current = running and running() or nil
+  if context ~= nil then
+    if context then return context end
+    return nil
+  end
+  if not running then
+    local n = #captures
+    return n > 0 and captures[n].list or nil
+  end
+  local current = running()
+  -- The coroutine's own capture wins over an all-coroutines one added later:
+  -- Ethos can pause a task callback and open the tool before it resumes, and
+  -- the resumed task's loads must still belong to the task.
   for i = #captures, 1, -1 do
     local entry = captures[i]
-    if entry.all or not running or entry.owner == current then
+    if not entry.all and entry.owner == current then
+      return entry.list
+    end
+  end
+  for i = #captures, 1, -1 do
+    local entry = captures[i]
+    if entry.all then
       return entry.list
     end
   end
@@ -122,10 +145,35 @@ local function isShared(key)
   return false
 end
 
+local function enterContext(list)
+  local previous = context
+  context = list or false
+  return previous
+end
+
+local function leaveContext(previous)
+  context = previous
+end
+
+-- Runs fn with every capture suspended, for a subsystem that is not the tool
+-- and must not have what it loads attributed to the open tool session.
+local function withoutCapture(fn, ...)
+  local previous = context
+  context = false
+  local ok, result = pcall(fn, ...)
+  context = previous
+  if not ok then error(result, 0) end
+  return result
+end
+
 local capture = {
   set = setCapture,
+  active = activeCapture,
   loading = function() return loadingKey end,
   isShared = isShared,
+  enter = enterContext,
+  leave = leaveContext,
+  withoutCapture = withoutCapture,
   -- Called by the unload for each module it took out of package.loaded.
   forget = function(key)
     loadedBy[key] = nil

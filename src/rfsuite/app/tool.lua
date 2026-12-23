@@ -140,9 +140,13 @@ local APP_MODULE_PREFIX = "rfsuite.app."
 -- The tool itself belongs to the boot registration, and field_layout's pool is
 -- shared across page visits on purpose (docs/memory-and-module-lifecycle.md
 -- section 8a: releasing it per visit creates a fresh closure set each time).
+-- lib/esc_current_limit.lua is kept because its pendingLimit holds a page's read
+-- until the session's next session.update carries the MCU ID; unloading it and
+-- its subscription on close would lose that figure (#2355).
 local KEEP_APP_MODULES = {
   ["rfsuite.app.tool"] = true,
   ["rfsuite.app.field_layout"] = true,
+  ["rfsuite.lib.esc_current_limit"] = true,
 }
 
 local function captureAppOn()
@@ -162,7 +166,9 @@ end
 local function releaseAppSubscriptions()
   for i = 1, #appSubscriptions, 3 do
     local owner = appSubscriptions[i + 2]
-    if owner == false or not requireCapture or not requireCapture.isShared(owner) then
+    if owner == false
+        or (not KEEP_APP_MODULES[owner]
+          and (not requireCapture or not requireCapture.isShared(owner))) then
       bus.unsubscribe(appSubscriptions[i], appSubscriptions[i + 1])
     end
   end
@@ -371,8 +377,7 @@ local function setCleanupHandler(handler)
   currentCleanupHandler = handler
 end
 
-local function create()
-  captureAppOn()
+local function createSession()
   ensureMenus()
   appOpenedAt = os.clock()
   taskAlertPending = false
@@ -407,10 +412,6 @@ local function create()
   else
     ensureMenuContainer().openRoot(ensureNav(), ROOT_ENTRIES, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, MENUS, taskGuard, function() return sessionArmed end)
   end
-  -- Lets background-screen widgets (widgets/dashboard.lua) skip their own
-  -- wakeup work while this full-screen tool owns the display -- matches
-  -- master's rfsuite.tasks.appRunning gate (dashboard.lua's wakeup()).
-  bus.publish("app.state", {running = true})
   return {}
 end
 
@@ -494,6 +495,25 @@ local function close(state)
   if memstatsPrint then
     memstatsPrint("app.close (end)")
   end
+end
+
+local function create()
+  captureAppOn()
+  local ok, result = pcall(createSession)
+  if not ok then
+    -- A create() that raises (Ethos's instruction budget on a cold open) does
+    -- not reliably get a close() callback. Turn the capture off before anything
+    -- else so the dead session cannot claim later task/dashboard work, then
+    -- clean up whatever the partial session built.
+    captureAppOff()
+    pcall(close)
+    error(result, 0)
+  end
+  -- Lets background-screen widgets (widgets/dashboard.lua) skip their own
+  -- wakeup work while this full-screen tool owns the display -- matches
+  -- master's rfsuite.tasks.appRunning gate (dashboard.lua's wakeup()).
+  bus.publish("app.state", {running = true})
+  return result
 end
 
 local tool = {

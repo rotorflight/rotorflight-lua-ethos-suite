@@ -91,11 +91,42 @@ local snapshots = {}
 -- the allCoroutines form is the system tool's open session, as in lib/require.lua.
 local captures = {}
 local running = coroutine and coroutine.running
+
+-- A handler's registrations belong to the subsystem that registered it, not to
+-- whichever capture happens to be active when it runs: a task handler invoked
+-- by a tool page's publish must not be attributed to the tool session. Each
+-- handler keeps the require and bus capture lists that were active when it
+-- subscribed, or false when it was deliberately registered outside every
+-- capture (dashboard/ActiveLook widget handlers). No entry keeps the
+-- pre-existing active-capture behaviour.
+local handlerRequire = {}
+local handlerBus = {}
+local handlerRefs = {}
+-- Set while a handler runs (see callHandler): that handler's owner context.
+local context = nil
+
 local function activeCapture()
-  local current = running and running() or nil
+  if context ~= nil then
+    if context then return context end
+    return nil
+  end
+  if not running then
+    local n = #captures
+    return n > 0 and captures[n].list or nil
+  end
+  local current = running()
+  -- The coroutine's own capture wins over an all-coroutines one added later:
+  -- Ethos can pause a task callback and open the tool before it resumes, and
+  -- the resumed task's subscriptions must still belong to the task.
   for i = #captures, 1, -1 do
     local entry = captures[i]
-    if entry.all or not running or entry.owner == current then
+    if not entry.all and entry.owner == current then
+      return entry.list
+    end
+  end
+  for i = #captures, 1, -1 do
+    local entry = captures[i]
+    if entry.all then
       return entry.list
     end
   end
@@ -122,25 +153,67 @@ local function capture(list, allCoroutines)
   end
 end
 
-local function subscribe(topic, handler)
+-- Recursively call a handler under its own capture context. Returns pcall's
+-- results; the caller reports any error. Nested publishes restore each context
+-- on the way out. No closure or table is built per call.
+local function callHandler(handler, payload)
+  local requireOwner = handlerRequire[handler]
+  local busOwner = handlerBus[handler]
+  if requireOwner == nil and busOwner == nil then
+    return pcall(handler, payload)
+  end
+  local requireCapture = package.loaded["rfsuite.lib.require_capture"]
+  local previous = context
+  if busOwner ~= nil then context = busOwner end
+  local requirePrevious
+  if requireOwner ~= nil and requireCapture then
+    requirePrevious = requireCapture.enter(requireOwner)
+  end
+  local ok, err = pcall(handler, payload)
+  if requireOwner ~= nil and requireCapture then
+    requireCapture.leave(requirePrevious)
+  end
+  context = previous
+  return ok, err
+end
+
+-- uncaptured: registration belongs to the caller's own lifecycle (a widget,
+-- not the tool session), even when the tool's all-coroutines capture is active.
+local function subscribe(topic, handler, uncaptured)
   local list = subscribers[topic]
   if not list then
     list = {}
     subscribers[topic] = list
   end
   list[#list + 1] = handler
-  local captureList = activeCapture()
+  local requireCapture = package.loaded["rfsuite.lib.require_capture"]
+  local captureList = not uncaptured and activeCapture() or nil
+  local requireList = not uncaptured and requireCapture and requireCapture.active() or nil
   if captureList then
-    local requireCapture = package.loaded["rfsuite.lib.require_capture"]
     local n = #captureList
     captureList[n + 1] = topic
     captureList[n + 2] = handler
     captureList[n + 3] = requireCapture and requireCapture.loading() or false
   end
+  if uncaptured or captureList or requireList then
+    local refs = handlerRefs[handler]
+    if refs then
+      handlerRefs[handler] = refs + 1
+    else
+      handlerRefs[handler] = 1
+      if uncaptured then
+        handlerBus[handler] = false
+        handlerRequire[handler] = false
+      else
+        handlerBus[handler] = captureList
+        handlerRequire[handler] = requireList
+      end
+    end
+  end
 
   local last = retainedTopics[topic] and lastPublished[topic] or nil
   if last ~= nil then
-    local ok, err = pcall(handler, last)
+    local ok, err = callHandler(handler, last)
     if not ok then
       print("[bus] handler error replaying last '" .. topic .. "' to new subscriber: " .. tostring(err))
     end
@@ -167,9 +240,24 @@ local function unsubscribe(topic, handler)
   if not list then
     return
   end
+  local removed = 0
   for i = #list, 1, -1 do
     if list[i] == handler then
       table.remove(list, i)
+      removed = removed + 1
+    end
+  end
+  if removed > 0 then
+    local refs = handlerRefs[handler]
+    if refs then
+      refs = refs - removed
+      if refs <= 0 then
+        handlerRefs[handler] = nil
+        handlerRequire[handler] = nil
+        handlerBus[handler] = nil
+      else
+        handlerRefs[handler] = refs
+      end
     end
   end
 end
@@ -181,7 +269,7 @@ local function dispatch(snapshot, count, topic, payload)
     local handler = snapshot[i]
     snapshot[i] = nil
     if handler then
-      local ok, err = pcall(handler, payload)
+      local ok, err = callHandler(handler, payload)
       if not ok then
         print("[bus] handler error on '" .. topic .. "': " .. tostring(err))
       end
