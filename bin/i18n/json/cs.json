@@ -1350,6 +1350,13 @@
           "reverse_text": false,
           "max_length": 13
         },
+        "collective_curve": {
+          "english": "Coll. Curve",
+          "translation": "Křivka kolekt.",
+          "needs_translation": false,
+          "max_length": 11,
+          "reverse_text": false
+        },
         "rate_table": {
           "english": "Rate Table",
           "translation": "Tabulka sazeb",

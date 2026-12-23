@@ -7169,6 +7169,13 @@
           "reverse_text": false,
           "translation": "Col"
         },
+        "collective_curve": {
+          "english": "Coll. Curve",
+          "max_length": 11,
+          "needs_translation": false,
+          "reverse_text": false,
+          "translation": "Curva coll."
+        },
         "cyclic_behaviour": {
           "english": "Cyclic Behav.",
           "max_length": 13,

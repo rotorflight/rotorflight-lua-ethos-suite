@@ -39,6 +39,7 @@ sentence shows at every level, *Beginner* included; the level is set on the
 | Rescue | [flight_tuning/advanced/rescue.md](flight_tuning/advanced/rescue.md) | Greyed out until the flight controller answers. Read-only while the model is armed. Hidden below the *Advanced* user level. | written |
 | Advanced | [flight_tuning/advanced/rates_advanced/advanced.md](flight_tuning/advanced/rates_advanced/advanced.md) | Greyed out until the flight controller answers. Read-only while the model is armed. Hidden below the *Advanced* user level. | written |
 | Cyclic Behav. | [flight_tuning/advanced/rates_advanced/cyclic_behaviour.md](flight_tuning/advanced/rates_advanced/cyclic_behaviour.md) | Greyed out until the flight controller answers. Read-only while the model is armed. Hidden below the *Advanced* user level. | written |
+| Coll. Curve | [flight_tuning/advanced/rates_advanced/collective_curve.md](flight_tuning/advanced/rates_advanced/collective_curve.md) | Greyed out until the flight controller answers. Read-only while the model is armed. Hidden below the *Advanced* user level. | written |
 | Rate Table | [flight_tuning/advanced/rates_advanced/table.md](flight_tuning/advanced/rates_advanced/table.md) | Greyed out until the flight controller answers. Read-only while the model is armed. Hidden below the *Advanced* user level. | written |
 
 ## Configuration → Setup
