@@ -134,7 +134,6 @@ end
 -- dashboard's own loads, so the capture is only on while the tool is open.
 local appKeys = {}
 local appSubscriptions = {}
-local appCaptureOn = false
 
 local APP_MODULE_PREFIX = "rfsuite.app."
 -- The tool itself belongs to the boot registration, and field_layout's pool is
@@ -150,19 +149,22 @@ local KEEP_APP_MODULES = {
 }
 
 local function captureAppOn()
-  if appCaptureOn then return end
-  appCaptureOn = true
+  -- Both helpers are idempotent for the session's lists, so a retry after an
+  -- interrupted activation or close cannot stack a second capture.
   if requireCapture then requireCapture.set(appKeys, true) end
   if bus.capture then bus.capture(appSubscriptions, true) end
 end
 
 local function captureAppOff()
-  if not appCaptureOn then return end
-  appCaptureOn = false
+  -- Always perform every step, even if activation was interrupted before it
+  -- finished: an instruction-limit abort part way through captureAppOn() or
+  -- an earlier captureAppOff() must not leave a capture or handler binding
+  -- behind for the next close to skip.
   if requireCapture then requireCapture.set(nil, true) end
   if bus.capture then bus.capture(nil, true) end
   -- A handler kept because its module is shared or kept must not keep
-  -- pointing at the session's lists: they are reused by the next open.
+  -- pointing at the session's lists: they are reused by the next open. The
+  -- same detach clears the context of a handler paused inside it.
   if bus.detachCapture then bus.detachCapture(appSubscriptions, appKeys) end
 end
 
@@ -462,7 +464,8 @@ local function close(state)
   -- exists to keep off the boot floor.
   local memstatsPrint = memstats and memstats.print
   if memstatsPrint then
-    memstatsPrint("app.close (start)")
+    -- Diagnostic output must not abort teardown if it raises.
+    pcall(memstatsPrint, "app.close (start)")
   end
   local cleanupError = nil
   if currentCleanupHandler then
@@ -500,37 +503,49 @@ local function close(state)
   MENUS = nil
   menuData = nil
   releaseAppModules()
+  if not publishOk then
+    -- One retry after teardown: a publish aborted before dispatch would
+    -- otherwise leave the dashboard and session task with appRunning true.
+    -- Keep the first publish error if this also fails.
+    if pcall(bus.publish, "app.state", {running = false}) and cleanupError == publishErr then
+      cleanupError = nil
+    end
+  end
   collectgarbage("collect")
   if memstatsPrint then
-    memstatsPrint("app.close (end)")
+    pcall(memstatsPrint, "app.close (end)")
   end
   if cleanupError ~= nil then error(cleanupError, 0) end
 end
 
-local function create()
+-- Protected as one step: an instruction-limit abort during captureAppOn()
+-- (or between it and createSession()) must enter the recovery branch rather
+-- than leave the capture active with no close() callback.
+local function runCreate()
   captureAppOn()
   local ok, result = pcall(createSession)
-  if not ok then
-    -- A create() that raises (Ethos's instruction budget on a cold open) does
-    -- not reliably get a close() callback. Turn the capture off before anything
-    -- else so the dead session cannot claim later task/dashboard work, then
-    -- clean up whatever the partial session built.
-    captureAppOff()
-    pcall(close)
-    error(result, 0)
-  end
+  if not ok then return false, result end
   -- Lets background-screen widgets (widgets/dashboard.lua) skip their own
   -- wakeup work while this full-screen tool owns the display -- matches
   -- master's rfsuite.tasks.appRunning gate (dashboard.lua's wakeup()).
   -- A failed publish (e.g. instruction budget) must take the same cleanup path
   -- as a failed createSession, including publishing running=false in close().
   local publishOk, publishErr = pcall(bus.publish, "app.state", {running = true})
-  if not publishOk then
-    captureAppOff()
-    pcall(close)
-    error(publishErr, 0)
-  end
-  return result
+  if not publishOk then return false, publishErr end
+  return true, result
+end
+
+local function create()
+  local runOk, created, result = pcall(runCreate)
+  if runOk and created then return result end
+  local failure = runOk and result or created
+  -- A create() that raises (Ethos's instruction budget on a cold open) does
+  -- not reliably get a close() callback. Turn the capture off before anything
+  -- else so the dead session cannot claim later task/dashboard work, then
+  -- clean up whatever the partial session built.
+  pcall(captureAppOff)
+  pcall(close)
+  error(failure, 0)
 end
 
 local tool = {

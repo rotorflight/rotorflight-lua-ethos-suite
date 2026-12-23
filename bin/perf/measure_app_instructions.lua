@@ -124,8 +124,9 @@ local task = assert(H.registered.tasks[1], "background task did not register")
 local tool = assert(H.registered.tools[1], "system tool did not register")
 
 -- ROOT_ENTRIES and MENUS are tool.lua locals; createSession() (called by
--- create()) holds both as upvalues. They are filled by create() (app/menu_data.lua
--- loads lazily), so they are read after the tool.create measurement below.
+-- create(), directly or through its runCreate() helper) holds both as
+-- upvalues. They are filled by create() (app/menu_data.lua loads lazily), so
+-- they are read after the tool.create measurement below.
 local function upvalue(fn, name)
   for i = 1, math.huge do
     local n, v = debug.getupvalue(fn, i)
@@ -177,7 +178,12 @@ if not connected then H.print("ERROR: session never connected") end
 local root = slot("tool.create")
 root.open = H.measure(tool.create)
 root.opened = true
-local createSession = upvalue(tool.create, "createSession") or tool.create
+local createSession = upvalue(tool.create, "createSession")
+if not createSession then
+  local runCreate = upvalue(tool.create, "runCreate")
+  if runCreate then createSession = upvalue(runCreate, "createSession") end
+end
+createSession = createSession or tool.create
 local ROOT_ENTRIES = assert(upvalue(createSession, "ROOT_ENTRIES"), "ROOT_ENTRIES not found")
 local MENUS = assert(upvalue(createSession, "MENUS"), "MENUS not found")
 for _ = 1, 10 do tick(root) end

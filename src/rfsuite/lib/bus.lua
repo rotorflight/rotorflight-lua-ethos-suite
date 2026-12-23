@@ -146,6 +146,14 @@ local function activeCapture()
 end
 local function capture(list, allCoroutines)
   if list then
+    -- Adding the all-coroutines capture is idempotent: it is the tool's one
+    -- session, and a retried open after an interrupted activation or close
+    -- must not stack a second entry for the same list.
+    if allCoroutines then
+      for i = #captures, 1, -1 do
+        if captures[i].all and captures[i].list == list then return end
+      end
+    end
     captures[#captures + 1] = {
       list = list,
       owner = (not allCoroutines) and running and running() or nil,
@@ -154,11 +162,17 @@ local function capture(list, allCoroutines)
     return
   end
   local current = running and running() or nil
+  if allCoroutines then
+    -- Remove every all-coroutines entry: only the tool uses this form, and a
+    -- retried close after an interrupted deactivation must leave none behind.
+    for i = #captures, 1, -1 do
+      if captures[i].all then table.remove(captures, i) end
+    end
+    return
+  end
   for i = #captures, 1, -1 do
     local entry = captures[i]
-    if allCoroutines then
-      if entry.all then table.remove(captures, i); return end
-    elseif not entry.all and (not running or entry.owner == current) then
+    if not entry.all and (not running or entry.owner == current) then
       table.remove(captures, i)
       return
     end
@@ -179,19 +193,35 @@ local function leaveContext(previous)
   contexts[contextKey()] = previous
 end
 
+-- Read-only accessor for the running coroutine's saved context, so callers
+-- that transition it (requireCapture.withoutCapture) can restore what was
+-- there even if the transition raises after writing.
+local function currentContext()
+  return contexts[contextKey()]
+end
+
 -- Clear a capture's bindings from handlers that are still subscribed (a
--- subscription kept because its module is shared or kept). The capture lists
--- are cleared in place and reused by the next session, so a kept handler must
--- not keep booking its later loads and subscriptions to them.
+-- subscription kept because its module is shared or kept), and from any
+-- coroutine context still holding the released list (a handler paused inside
+-- callHandler()). The capture lists are cleared in place and reused by the
+-- next session, so a kept handler must not keep booking its later loads and
+-- subscriptions to them.
 local function detachCapture(list, requireList)
   if list ~= nil then
     for handler, owner in pairs(handlerBus) do
       if owner == list then handlerBus[handler] = false end
     end
+    for key, owner in pairs(contexts) do
+      if owner == list then contexts[key] = false end
+    end
   end
   if requireList ~= nil then
     for handler, owner in pairs(handlerRequire) do
       if owner == requireList then handlerRequire[handler] = false end
+    end
+    local requireCapture = package.loaded["rfsuite.lib.require_capture"]
+    if requireCapture and requireCapture.detach then
+      requireCapture.detach(requireList)
     end
   end
 end
@@ -466,6 +496,7 @@ local bus = {
   publish = publish,
   maxPublishDepth = observedMaxPublishDepth,
   capture = capture,
+  context = currentContext,
   enterContext = enterContext,
   leaveContext = leaveContext,
   detachCapture = detachCapture,

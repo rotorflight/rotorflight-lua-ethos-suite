@@ -73,6 +73,14 @@ local captures = {}
 local running = coroutine and coroutine.running
 local function setCapture(list, allCoroutines)
   if list then
+    -- Adding the all-coroutines capture is idempotent: it is the tool's one
+    -- session, and a retried open after an interrupted activation or close
+    -- must not stack a second entry for the same list.
+    if allCoroutines then
+      for i = #captures, 1, -1 do
+        if captures[i].all and captures[i].list == list then return end
+      end
+    end
     captures[#captures + 1] = {
       list = list,
       owner = (not allCoroutines) and running and running() or nil,
@@ -81,11 +89,17 @@ local function setCapture(list, allCoroutines)
     return
   end
   local current = running and running() or nil
+  if allCoroutines then
+    -- Remove every all-coroutines entry: only the tool uses this form, and a
+    -- retried close after an interrupted deactivation must leave none behind.
+    for i = #captures, 1, -1 do
+      if captures[i].all then table.remove(captures, i) end
+    end
+    return
+  end
   for i = #captures, 1, -1 do
     local entry = captures[i]
-    if allCoroutines then
-      if entry.all then table.remove(captures, i); return end
-    elseif not entry.all and (not running or entry.owner == current) then
+    if not entry.all and (not running or entry.owner == current) then
       table.remove(captures, i)
       return
     end
@@ -151,6 +165,7 @@ local loadingKey = nil
 -- well is shared, and so is everything it loaded: the unload leaves those alone.
 local loadedBy = {}
 local loadedOwner = {}
+local loadedValue = {}
 local shared = {}
 
 local function isShared(key)
@@ -172,19 +187,41 @@ local function leaveContext(previous)
   contexts[contextKey()] = previous
 end
 
+-- Clear a capture list from any coroutine that still holds it in its context
+-- (for example a handler paused inside callHandler() when its owner closes),
+-- so resuming it cannot book later loads into the released, reused list.
+local function detachCapture(list)
+  if list == nil then return end
+  for key, owner in pairs(contexts) do
+    if owner == list then contexts[key] = false end
+  end
+end
+
 -- Runs fn with every capture suspended -- this module's and, when it is
 -- loaded, lib/bus.lua's -- for a subsystem that is not the tool and must not
 -- have what it loads or subscribes attributed to the open tool session.
+-- Module-level so the protected call builds no closure per use.
+local function runWithoutCapture(key, bus, fn, ...)
+  contexts[key] = false
+  if bus and bus.enterContext then bus.enterContext(false) end
+  return fn(...)
+end
+
 local function withoutCapture(fn, ...)
   local key = contextKey()
   local previous = contexts[key]
-  contexts[key] = false
   local bus = package.loaded["rfsuite.bus"]
+  -- Read the bus context before the transition: enterContext() assigns the
+  -- new value before it could fail, so its return value cannot be relied on
+  -- to restore what was there.
   local busPrevious
-  if bus and bus.enterContext then busPrevious = bus.enterContext(false) end
-  local ok, result = pcall(fn, ...)
-  if bus and bus.leaveContext then bus.leaveContext(busPrevious) end
+  if bus and bus.context then busPrevious = bus.context() end
+  local ok, result = pcall(runWithoutCapture, key, bus, fn, ...)
   contexts[key] = previous
+  if bus and bus.context and bus.leaveContext then
+    local restored, restoreErr = pcall(bus.leaveContext, busPrevious)
+    if not restored and ok then error(restoreErr, 0) end
+  end
   if not ok then error(result, 0) end
   return result
 end
@@ -198,10 +235,12 @@ local capture = {
   enter = enterContext,
   leave = leaveContext,
   withoutCapture = withoutCapture,
+  detach = detachCapture,
   -- Called by the unload for each module it took out of package.loaded.
   forget = function(key)
     loadedBy[key] = nil
     loadedOwner[key] = nil
+    loadedValue[key] = nil
     shared[key] = nil
   end,
 }
@@ -229,9 +268,17 @@ local function requireModule(path, cacheKey)
   local chunk = assert(loadfile(path))
   local outerKey = loadingKey
   loadingKey = cacheKey
+  -- Remember when another callback finishes loading this key while this chunk
+  -- is paused: a self-caching chunk overwrites package.loaded with its own
+  -- copy on the way out, and the copy cached first is the one callers hold.
+  loadedValue[cacheKey] = nil
   local ok, result = pcall(chunk)
   loadingKey = outerKey
   if not ok then error(result, 0) end
+  local competing = loadedValue[cacheKey]
+  if competing ~= nil and result ~= nil and competing ~= result then
+    package.loaded[cacheKey] = competing
+  end
   -- Ethos can pause a long module body and run another script callback
   -- before it returns; if that callback required the same path, it built
   -- and cached its own copy first. Keep that one: callers already hold it,
@@ -252,6 +299,7 @@ local function requireModule(path, cacheKey)
     if loadedBy[cacheKey] ~= nil and activeCapture() ~= loadedOwner[cacheKey] then
       shared[cacheKey] = true
     end
+    loadedValue[cacheKey] = existing
     return existing
   end
   -- Most modules cache themselves under cacheKey before returning: that is
@@ -270,6 +318,7 @@ local function requireModule(path, cacheKey)
     end
     loadedBy[cacheKey] = outerKey or false
   end
+  loadedValue[cacheKey] = existing
   return existing
 end
 

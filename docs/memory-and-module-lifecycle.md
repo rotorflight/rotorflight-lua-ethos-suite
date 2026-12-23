@@ -895,9 +895,13 @@ copies of a stateful module, which `lib/require.lua` explains must never happen:
   every capture, so `close()` neither records nor unsubscribes them, and their
   loads are not attributed to the open tool. Creating the ActiveLook widget
   runs under `requireCapture.withoutCapture()` for the same reason; it suspends
-  both the require and the bus capture context. A widget's
-  `settings.update` handler still only records state and reloads from its next
-  `wakeup()`.
+  both the require and the bus capture context. A widget's `settings.update`
+  handler does synchronous work before returning rather than only recording
+  state for the next `wakeup()`: the dashboard handler copies the snapshot,
+  calls `loadModelDashboard()` (for a connected widget that loads the model
+  preferences file and may save defaults or migrations) and requests a theme
+  reload; the ActiveLook handler recomputes its settings and alert limits,
+  reconfigures alerts and resets its runtime/display.
 
 ---
 

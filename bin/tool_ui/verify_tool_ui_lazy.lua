@@ -477,6 +477,29 @@ do
   registeredTool.close()
   check("a failed stopped-state publish leaves no session capture behind",
     package.loaded[strayKey] == stray)
+
+  -- A stopped-state publish that fails once is retried after teardown, and
+  -- close() succeeds once the retry delivers running=false.
+  registeredTool.create()
+  local attempts = 0
+  bus.publish = function(topic, payload)
+    if topic == "app.state" and type(payload) == "table" and payload.running == false then
+      attempts = attempts + 1
+      if attempts == 1 then error("forced first stopped-state publish failure", 0) end
+    end
+    return realPublish(topic, payload)
+  end
+  local retryCloseOk = pcall(registeredTool.close)
+  bus.publish = realPublish
+  local replayRunning = nil
+  local function replay(state) replayRunning = state and state.running end
+  bus.subscribe("app.state", replay, true)
+  bus.unsubscribe("app.state", replay)
+  check("a stopped-state publish failure is retried once after teardown",
+    retryCloseOk and attempts == 2 and replayRunning == false
+      and not moduleLoaded("app/menu_container.lua"),
+    string.format("ok=%s attempts=%d running=%s",
+      tostring(retryCloseOk), attempts, tostring(replayRunning)))
 end
 
 out("")

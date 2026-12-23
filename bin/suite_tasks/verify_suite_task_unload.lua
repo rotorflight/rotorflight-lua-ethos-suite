@@ -506,6 +506,53 @@ do
     package.loaded[widgetPrimeLoadKey] ~= nil and #widgetPrimeKeys == 0 and #widgetPrimeSubs == 0,
     string.format("tool=%d subs=%d", #widgetPrimeKeys, #widgetPrimeSubs))
 
+  -- A bus transition that raises inside withoutCapture() must still restore
+  -- both contexts, including the bus context written before the raise.
+  local outerKeys = {}
+  capture.set(outerKeys)
+  local previousBus = {}
+  bus.enterContext(previousBus)
+  local savedEnter = bus.enterContext
+  bus.enterContext = function(value)
+    savedEnter(value)
+    error("forced bus enter failure", 0)
+  end
+  local withoutOk, withoutErr = pcall(capture.withoutCapture, function() end)
+  bus.enterContext = savedEnter
+  local activeAfterFailure = capture.active()
+  local busAfterFailure = bus.context()
+  local innerLoadKey = freshModule("lib/table_clone.lua")
+  requireModule("lib/table_clone.lua")
+  check("withoutCapture restores both contexts when bus setup fails",
+    not withoutOk and tostring(withoutErr):find("forced bus enter failure", 1, true) ~= nil
+      and activeAfterFailure == outerKeys and busAfterFailure == previousBus
+      and #outerKeys == 1 and outerKeys[1] == innerLoadKey,
+    string.format("ok=%s active=%s bus=%s keys=%d",
+      tostring(withoutOk), tostring(activeAfterFailure == outerKeys),
+      tostring(busAfterFailure == previousBus), #outerKeys))
+  bus.leaveContext(nil)
+  capture.set(nil)
+
+  -- Repeated all-coroutines activation followed by one clear must leave none
+  -- active: a retried open/close cannot stack entries or strand one behind.
+  local dupKeys = {}
+  capture.set(dupKeys, true)
+  capture.set(dupKeys, true)
+  capture.set(nil, true)
+  local dupLoadKey = freshModule("lib/table_clone.lua")
+  requireModule("lib/table_clone.lua")
+  local dupSubs = {}
+  local dupTopic = "capture.idempotent"
+  local function dupHandler() end
+  bus.capture(dupSubs, true)
+  bus.capture(dupSubs, true)
+  bus.capture(nil, true)
+  realSubscribe(dupTopic, dupHandler)
+  check("all-coroutines capture set/clear is idempotent",
+    package.loaded[dupLoadKey] ~= nil and #dupKeys == 0 and #dupSubs == 0,
+    string.format("keys=%d subs=%d", #dupKeys, #dupSubs))
+  realUnsubscribe(dupTopic, dupHandler)
+
   -- A handler subscribed outside any capture and then under one keeps its
   -- owner context until its last registration is unsubscribed.
   local mixKeys, mixSubs = {}, {}
@@ -583,6 +630,41 @@ do
   capture.set(nil, true)
   bus.capture(nil, true)
 
+  -- A handler paused inside its capture when that capture is detached must be
+  -- rebound too, so resuming it cannot book into the released list reused by
+  -- the next session.
+  local detachPausedKeys, detachPausedSubs = {}, {}
+  local detachPausedTopic = "capture.paused.detach"
+  local detachResumeTopic = "capture.paused.detach.resume"
+  local detachPausedLoadKey = freshModule("lib/table_clone.lua")
+  local function detachPausedChild() end
+  local detachReady = false
+  local function detachPausedHandler()
+    coroutine.yield()
+    detachReady = true
+    requireModule("lib/table_clone.lua")
+    realSubscribe(detachResumeTopic, detachPausedChild)
+  end
+  capture.set(detachPausedKeys, true)
+  bus.capture(detachPausedSubs, true)
+  realSubscribe(detachPausedTopic, detachPausedHandler)
+  local detachPublisher = coroutine.create(function() realPublish(detachPausedTopic, {}) end)
+  local detachOk, detachErr = coroutine.resume(detachPublisher)
+  assert(detachOk, detachErr)
+  bus.detachCapture(detachPausedSubs, detachPausedKeys)
+  for i = #detachPausedSubs, 1, -1 do detachPausedSubs[i] = nil end
+  for i = #detachPausedKeys, 1, -1 do detachPausedKeys[i] = nil end
+  local detachResumeOk, detachResumeErr = coroutine.resume(detachPublisher)
+  assert(detachResumeOk, detachResumeErr)
+  check("detaching a capture also clears a paused handler's context",
+    detachReady and package.loaded[detachPausedLoadKey] ~= nil
+      and #detachPausedKeys == 0 and #detachPausedSubs == 0,
+    string.format("keys=%d subs=%d", #detachPausedKeys, #detachPausedSubs))
+  realUnsubscribe(detachPausedTopic, detachPausedHandler)
+  realUnsubscribe(detachResumeTopic, detachPausedChild)
+  capture.set(nil, true)
+  bus.capture(nil, true)
+
   -- An error escaping handler setup (an instruction-budget abort before the
   -- handler pcall) must still restore the owner context.
   local setupKeys, setupSubs = {}, {}
@@ -623,26 +705,29 @@ do
         if loads == 1 then
           return function()
             coroutine.yield()
-            if not selfCaching then return toolResult end
+            if selfCaching then package.loaded[key] = toolResult end
+            return toolResult
           end
         end
         return function()
+          if selfCaching then package.loaded[key] = taskResult end
           return taskResult
         end
       end
       return savedLoadfile(p, ...)
     end
     local toolKeys, taskKeys = {}, {}
+    local toolLoaded, taskLoaded
     local toolCo = coroutine.create(function()
       capture.set(toolKeys)
-      requireModule(path)
+      toolLoaded = requireModule(path)
       capture.set(nil)
     end)
     local ok, err = coroutine.resume(toolCo)
     assert(ok, err)
     local taskCo = coroutine.create(function()
       capture.set(taskKeys)
-      requireModule(path)
+      taskLoaded = requireModule(path)
       capture.set(nil)
     end)
     local taskOk, taskErr = coroutine.resume(taskCo)
@@ -650,14 +735,16 @@ do
     local resumeOk, resumeErr = coroutine.resume(toolCo)
     assert(resumeOk, resumeErr)
     _G.loadfile = savedLoadfile
-    local loadedMatches = package.loaded[key] == taskResult
+    local winning = package.loaded[key]
+    local loadedMatches = winning == taskResult
+    local resultsMatch = toolLoaded == winning and taskLoaded == winning
     local isShared = capture.isShared(key)
-    local keysOk = (selfCaching and #toolKeys == 1) or (not selfCaching and #toolKeys == 0)
-    local detail = string.format("loaded=%s shared=%s toolKeys=%d",
-      tostring(loadedMatches), tostring(isShared), #toolKeys)
+    local keysOk = #toolKeys == 0
+    local detail = string.format("loaded=%s results=%s shared=%s toolKeys=%d",
+      tostring(loadedMatches), tostring(resultsMatch), tostring(isShared), #toolKeys)
     package.loaded[key] = nil
     capture.forget(key)
-    return loadedMatches and isShared and keysOk, detail
+    return loadedMatches and resultsMatch and isShared and keysOk, detail
   end
   local sameOk, sameDetail = competingProbe("lib/capture_competing_same.lua", true)
   check("a competing self-cached load marks the reused module shared",
