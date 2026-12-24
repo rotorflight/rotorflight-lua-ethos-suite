@@ -4,6 +4,9 @@ if package.loaded["rfsuite.app.progress_dialog"] then
   return package.loaded["rfsuite.app.progress_dialog"]
 end
 
+local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local ethosVersion = requireModule("lib/ethos_version.lua")
+
 local progress_dialog = {}
 
 progress_dialog.SPEED = {
@@ -40,6 +43,7 @@ end
 function progress_dialog.open(opts)
   opts = opts or {}
   if not (form and form.openProgressDialog) then return nil end
+  if not ethosVersion.progressDialogSafe() then return nil end
 
   local wrapper = {
     handle = nil,

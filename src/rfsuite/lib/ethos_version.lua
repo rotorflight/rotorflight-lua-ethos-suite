@@ -28,4 +28,20 @@ function ethos_version.atLeast(target)
   return true
 end
 
+-- True when form.openProgressDialog() is safe to call. Ethos 26.2.0 and
+-- 26.2.1 retain every dialog's Lua callbacks (and what they reference) after
+-- it closes, fixed in 26.2.2; on older firmware the suites skip the cosmetic
+-- progress dialog instead. A getVersion() without version fields (test
+-- stubs) is treated as fixed so harnesses keep exercising the dialog path.
+function ethos_version.progressDialogSafe()
+  local version = system.getVersion() or {}
+  local major = tonumber(version.major or version.majorVersion)
+  if not major then return true end
+  local minor = tonumber(version.minor or version.minorVersion) or 0
+  local revision = tonumber(version.revision or version.patch or version.revisionNumber) or 0
+  if major ~= 26 then return major > 26 end
+  if minor ~= 2 then return minor > 2 end
+  return revision >= 2
+end
+
 return ethos_version

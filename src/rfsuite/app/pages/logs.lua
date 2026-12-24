@@ -6,6 +6,7 @@ local header = requireModule("app/header.lua")
 local ini = requireModule("lib/ini.lua")
 local tileGrid = requireModule("app/tile_grid.lua")
 local logColumns = requireModule("lib/log_columns.lua")
+local ethosVersion = requireModule("lib/ethos_version.lua")
 
 -- Codec only this page uses; freed when the page closes.
 local UNLOAD_PACKAGE_KEYS = {"rfsuite.lib.log_columns"}
@@ -560,15 +561,17 @@ local function open(opts)
     })
     updateZoomButtons(minusButton, plusButton)
 
-    progress = form.openProgressDialog({
-      title = "@i18n(app.modules.logs.name)@",
-      message = "@i18n(app.modules.logs.loading)@",
-      close = function() end,
-      wakeup = function() end,
-    })
-    if progress then
-      progress:value(0)
-      progress:closeAllowed(false)
+    if ethosVersion.progressDialogSafe() then
+      progress = form.openProgressDialog({
+        title = "@i18n(app.modules.logs.name)@",
+        message = "@i18n(app.modules.logs.loading)@",
+        close = function() end,
+        wakeup = function() end,
+      })
+      if progress then
+        progress:value(0)
+        progress:closeAllowed(false)
+      end
     end
 
     wakeupHandler = function()

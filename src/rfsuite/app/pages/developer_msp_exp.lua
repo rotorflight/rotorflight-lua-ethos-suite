@@ -8,6 +8,7 @@ local settingsStore = requireModule("lib/settings_store.lua")
 local settingsSave = requireModule("app/settings_save.lua")
 local mspExp = requireModule("lib/msp_experimental.lua")
 local eeprom = requireModule("lib/msp_eeprom.lua")
+local ethosVersion = requireModule("lib/ethos_version.lua")
 
 -- Codec only this page uses; freed when the page closes.
 local UNLOAD_PACKAGE_KEYS = {"rfsuite.lib.msp_experimental"}
@@ -94,6 +95,7 @@ local function open(opts)
 
   local function showDialog(title)
     closeDialog()
+    if not ethosVersion.progressDialogSafe() then return end
     dialog = form.openProgressDialog({
       title = title,
       message = title,

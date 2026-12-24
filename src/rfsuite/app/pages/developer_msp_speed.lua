@@ -7,6 +7,7 @@ local header = requireModule("app/header.lua")
 local batteryConfig = requireModule("lib/msp_battery_config.lua")
 local governorConfig = requireModule("lib/msp_governor_config.lua")
 local mixerConfig = requireModule("lib/msp_mixer_config.lua")
+local ethosVersion = requireModule("lib/ethos_version.lua")
 
 -- Codecs only this page uses; freed when the page closes.
 local UNLOAD_PACKAGE_KEYS = {
@@ -150,18 +151,20 @@ local function open(opts)
     requestIndex = 0
     inFlight = false
     active = true
-    dialog = form.openProgressDialog({
-      title = TESTING_TITLE,
-      message = TESTING_BODY,
-      close = function()
-        active = false
-        dialog = nil
-      end,
-      wakeup = function() end,
-    })
-    if dialog then
-      dialog:value(0)
-      dialog:closeAllowed(true)
+    if ethosVersion.progressDialogSafe() then
+      dialog = form.openProgressDialog({
+        title = TESTING_TITLE,
+        message = TESTING_BODY,
+        close = function()
+          active = false
+          dialog = nil
+        end,
+        wakeup = function() end,
+      })
+      if dialog then
+        dialog:value(0)
+        dialog:closeAllowed(true)
+      end
     end
     updateFields()
   end
