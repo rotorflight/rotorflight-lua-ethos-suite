@@ -15826,6 +15826,666 @@
         "reverse_text": false,
         "translation": "GAS-AUS"
       }
+    },
+    "inflight": {
+      "fn_acc_trim_pitch": {
+        "english": "Accelerometer Pitch Trim",
+        "max_length": 24,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Beschleunigungs-Sensor Nick-Trimmung"
+      },
+      "fn_acc_trim_roll": {
+        "english": "Accelerometer Roll Trim",
+        "max_length": 23,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Beschleunigungs-Sensor Roll-Trimmung"
+      },
+      "fn_acro_trainer_gain": {
+        "english": "Acro Trainer Gain",
+        "max_length": 17,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Acro-Trainer Gain"
+      },
+      "fn_angle_level_gain": {
+        "english": "Angle Level Gain",
+        "max_length": 16,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Winkel-Modus Leveling-Gain"
+      },
+      "fn_battery_profile": {
+        "english": "Battery Profile",
+        "max_length": 15,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Akku-Profil"
+      },
+      "fn_col_setpoint_boost_gain": {
+        "english": "Collective Setpoint Boost Gain",
+        "max_length": 30,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Knüppeldynamik: Gain für Kollektiv-Pitch-Sollwert"
+      },
+      "fn_cross_coupling_cutoff": {
+        "english": "Cross Coupling Cutoff",
+        "max_length": 21,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Kreuzkopplung Grenzfrequenz"
+      },
+      "fn_cross_coupling_gain": {
+        "english": "Cross Coupling Gain",
+        "max_length": 19,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Kreuzkopplung Gain"
+      },
+      "fn_cross_coupling_ratio": {
+        "english": "Cross Coupling Ratio",
+        "max_length": 20,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Kreuzkopplung Verhältnis Roll/Nick"
+      },
+      "fn_cyclic_master_gain": {
+        "english": "Cyclic Master Gain",
+        "max_length": 18,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Zyklisch Master-Gain"
+      },
+      "fn_gov_auto_throttle": {
+        "english": "Governor Auto Throttle",
+        "max_length": 22,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Drehzahlregler Gasstellung Autorotation"
+      },
+      "fn_gov_headspeed": {
+        "english": "Governor Headspeed",
+        "max_length": 18,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Drehzahlregler Rotordrehzahl"
+      },
+      "fn_gov_idle_throttle": {
+        "english": "Governor Idle Throttle",
+        "max_length": 22,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Drehzahlregler Gasstellung Leerlauf"
+      },
+      "fn_gov_max_throttle": {
+        "english": "Governor Max Throttle",
+        "max_length": 21,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Drehzahlregler Gasstellung Max"
+      },
+      "fn_gov_min_throttle": {
+        "english": "Governor Min Throttle",
+        "max_length": 21,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Drehzahlregler Gasstellung Min"
+      },
+      "fn_gov_yaw_ff": {
+        "english": "Governor Yaw F-gain",
+        "max_length": 19,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Drehzahlregler F-Gain Heck"
+      },
+      "fn_governor_collective_ff": {
+        "english": "Governor Collective Precomp",
+        "max_length": 27,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Drehzahlregler Kollektiv-Pitch Vorsteuerung"
+      },
+      "fn_governor_cyclic_ff": {
+        "english": "Governor Cyclic Precomp",
+        "max_length": 23,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Drehzahlregler Zyklische Vorsteuerung"
+      },
+      "fn_governor_d": {
+        "english": "Governor D-gain",
+        "max_length": 15,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Drehzahlregler D-Gain"
+      },
+      "fn_governor_f": {
+        "english": "Governor F-gain",
+        "max_length": 15,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Drehzahlregler F-Gain"
+      },
+      "fn_governor_gain": {
+        "english": "Governor PID-gain",
+        "max_length": 17,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Drehzahlregler PID-Gain"
+      },
+      "fn_governor_i": {
+        "english": "Governor I-gain",
+        "max_length": 15,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Drehzahlregler I-Gain"
+      },
+      "fn_governor_p": {
+        "english": "Governor P-gain",
+        "max_length": 15,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Drehzahlregler P-Gain"
+      },
+      "fn_governor_tta": {
+        "english": "Governor TTA-gain",
+        "max_length": 17,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Drehzahlregler TTA-Gain"
+      },
+      "fn_horizon_level_gain": {
+        "english": "Horizon Level Gain",
+        "max_length": 18,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Horizontal-Modus Leveling-Gain"
+      },
+      "fn_led_profile": {
+        "english": "LED Profile",
+        "max_length": 11,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "LED-Profil"
+      },
+      "fn_osd_profile": {
+        "english": "OSD Profile",
+        "max_length": 11,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "OSD-Profil"
+      },
+      "fn_pid_profile": {
+        "english": "PID Profile",
+        "max_length": 11,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "PID-Profil"
+      },
+      "fn_pitch_b": {
+        "english": "Pitch B-gain",
+        "max_length": 12,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Nick B-Gain"
+      },
+      "fn_pitch_collective_ff": {
+        "english": "Pitch Collective Precomp",
+        "max_length": 24,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Nick Kollektiv Vorsteuerung"
+      },
+      "fn_pitch_d": {
+        "english": "Pitch D-gain",
+        "max_length": 12,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Nick D-Gain"
+      },
+      "fn_pitch_dterm_cutoff": {
+        "english": "Pitch D-term Cutoff",
+        "max_length": 19,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Nick D-Anteil Grenzfrequenz"
+      },
+      "fn_pitch_f": {
+        "english": "Pitch F-gain",
+        "max_length": 12,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Nick F-Gain"
+      },
+      "fn_pitch_gyro_cutoff": {
+        "english": "Pitch Gyro Cutoff",
+        "max_length": 17,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Nick Gyro Grenzfrequenz"
+      },
+      "fn_pitch_i": {
+        "english": "Pitch I-gain",
+        "max_length": 12,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Nick I-Gain"
+      },
+      "fn_pitch_o": {
+        "english": "Pitch O-gain",
+        "max_length": 12,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Nick O-Gain"
+      },
+      "fn_pitch_p": {
+        "english": "Pitch P-gain",
+        "max_length": 12,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Nick P-Gain"
+      },
+      "fn_pitch_rate": {
+        "english": "Pitch Rate",
+        "max_length": 10,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Nick Drehrate"
+      },
+      "fn_pitch_rc_expo": {
+        "english": "Pitch RC Expo",
+        "max_length": 13,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Nick RC Expo"
+      },
+      "fn_pitch_rc_rate": {
+        "english": "Pitch RC Rate",
+        "max_length": 13,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Nick RC Drehrate"
+      },
+      "fn_pitch_setpoint_boost_gain": {
+        "english": "Pitch Setpoint Boost Gain",
+        "max_length": 25,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Knüppeldynamik: Gain für Nick-Sollwert"
+      },
+      "fn_rate_profile": {
+        "english": "Rate Profile",
+        "max_length": 12,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Rate-Profil"
+      },
+      "fn_rescue_alt_d": {
+        "english": "Rescue Altitude D-gain",
+        "max_length": 22,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Rettungshöhe D-Gain"
+      },
+      "fn_rescue_alt_i": {
+        "english": "Rescue Altitude I-gain",
+        "max_length": 22,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Rettungshöhe I-Gain"
+      },
+      "fn_rescue_alt_p": {
+        "english": "Rescue Altitude P-gain",
+        "max_length": 22,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Rettungshöhe P-Gain"
+      },
+      "fn_rescue_climb_collective": {
+        "english": "Rescue Climb Collective",
+        "max_length": 23,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Rettung Steigflug Kollektiv-Pitch"
+      },
+      "fn_rescue_hover_altitude": {
+        "english": "Rescue Hover Altitude",
+        "max_length": 21,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Rettung Schwebehöhe"
+      },
+      "fn_rescue_hover_collective": {
+        "english": "Rescue Hover Collective",
+        "max_length": 23,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Rettung Schwebeflug Kollektiv-Pitch"
+      },
+      "fn_roll_b": {
+        "english": "Roll B-gain",
+        "max_length": 11,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Roll B-Gain"
+      },
+      "fn_roll_d": {
+        "english": "Roll D-gain",
+        "max_length": 11,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Roll D-Gain"
+      },
+      "fn_roll_dterm_cutoff": {
+        "english": "Roll D-term Cutoff",
+        "max_length": 18,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Roll D-Anteil Grenzfrequenz"
+      },
+      "fn_roll_f": {
+        "english": "Roll F-gain",
+        "max_length": 11,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Roll F-Gain"
+      },
+      "fn_roll_gyro_cutoff": {
+        "english": "Roll Gyro Cutoff",
+        "max_length": 16,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Roll Gyro Grenzfrequenz"
+      },
+      "fn_roll_i": {
+        "english": "Roll I-gain",
+        "max_length": 11,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Roll I-Gain"
+      },
+      "fn_roll_o": {
+        "english": "Roll O-gain",
+        "max_length": 11,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Roll O-Gain"
+      },
+      "fn_roll_p": {
+        "english": "Roll P-gain",
+        "max_length": 11,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Roll P-Gain"
+      },
+      "fn_roll_rate": {
+        "english": "Roll Rate",
+        "max_length": 9,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Roll Drehrate"
+      },
+      "fn_roll_rc_expo": {
+        "english": "Roll RC Expo",
+        "max_length": 12,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Roll RC Expo"
+      },
+      "fn_roll_rc_rate": {
+        "english": "Roll RC Rate",
+        "max_length": 12,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Roll RC Drehrate"
+      },
+      "fn_roll_setpoint_boost_gain": {
+        "english": "Roll Setpoint Boost Gain",
+        "max_length": 24,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Knüppeldynamik: Gain für Roll-Sollwert"
+      },
+      "fn_unknown": {
+        "english": "Function",
+        "max_length": 8,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Funktion"
+      },
+      "fn_yaw_b": {
+        "english": "Yaw B-gain",
+        "max_length": 10,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Heck B-Gain"
+      },
+      "fn_yaw_ccw_stop_gain": {
+        "english": "Yaw CCW Stop Gain",
+        "max_length": 17,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Heck Links Stop-Gain"
+      },
+      "fn_yaw_collective_ff": {
+        "english": "Yaw Collective Precomp",
+        "max_length": 22,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Heck Kollektiv-Pitch Vorsteuerung"
+      },
+      "fn_yaw_cw_stop_gain": {
+        "english": "Yaw CW Stop Gain",
+        "max_length": 16,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Heck Rechts Stop-Gain"
+      },
+      "fn_yaw_cyclic_ff": {
+        "english": "Yaw Cyclic Precomp",
+        "max_length": 18,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Heck Zyklische Vorsteuerung"
+      },
+      "fn_yaw_d": {
+        "english": "Yaw D-gain",
+        "max_length": 10,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Heck D-Gain"
+      },
+      "fn_yaw_dterm_cutoff": {
+        "english": "Yaw D-term Cutoff",
+        "max_length": 17,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Heck D-Anteil Grenzfrequenz"
+      },
+      "fn_yaw_dyn_ceiling_gain": {
+        "english": "Yaw Dynamic Ceiling Gain",
+        "max_length": 24,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Knüppeldynamik: Gain Dynamischer Endpunkt für Heck"
+      },
+      "fn_yaw_dyn_deadband_filter": {
+        "english": "Yaw Dynamic Deadband Filter",
+        "max_length": 27,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Knüppeldynamik: Filter Dynamische Totzone für Heck"
+      },
+      "fn_yaw_dyn_deadband_gain": {
+        "english": "Yaw Dynamic Deadband Gain",
+        "max_length": 25,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Knüppeldynamik: Gain Dynamische Totzone für Heck"
+      },
+      "fn_yaw_f": {
+        "english": "Yaw F-gain",
+        "max_length": 10,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Heck F-Gain"
+      },
+      "fn_yaw_gyro_cutoff": {
+        "english": "Yaw Gyro Cutoff",
+        "max_length": 15,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Heck Gyro Grenzfrequenz"
+      },
+      "fn_yaw_i": {
+        "english": "Yaw I-gain",
+        "max_length": 10,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Heck I-Gain"
+      },
+      "fn_yaw_inertia_precomp_cutoff": {
+        "english": "Yaw Inertia Precomp Cutoff",
+        "max_length": 26,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Grenzfrequenz Hauptrotorträgheit-Vorsteuerung für Heck"
+      },
+      "fn_yaw_inertia_precomp_gain": {
+        "english": "Yaw Inertia Precomp Gain",
+        "max_length": 24,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Gain Hauptrotorträgheit-Vorsteuerung für Heck"
+      },
+      "fn_yaw_master_gain": {
+        "english": "Yaw Master Gain",
+        "max_length": 15,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Heck Master-Gain"
+      },
+      "fn_yaw_p": {
+        "english": "Yaw P-gain",
+        "max_length": 10,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Heck P-Gain"
+      },
+      "fn_yaw_precomp_cutoff": {
+        "english": "Yaw Precomp Cutoff",
+        "max_length": 18,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Grenzfrequenz Vorsteuerung Heck"
+      },
+      "fn_yaw_rate": {
+        "english": "Yaw Rate",
+        "max_length": 8,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Heck Drehrate"
+      },
+      "fn_yaw_rc_expo": {
+        "english": "Yaw RC Expo",
+        "max_length": 11,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Heck RC Expo"
+      },
+      "fn_yaw_rc_rate": {
+        "english": "Yaw RC Rate",
+        "max_length": 11,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Heck RC Drehrate"
+      },
+      "fn_yaw_setpoint_boost_gain": {
+        "english": "Yaw Setpoint Boost Gain",
+        "max_length": 23,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Knüppeldynamik: Gain für Heck-Sollwert"
+      },
+      "group_acc": {
+        "english": "Acc Trim",
+        "max_length": 8,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Acc-Trimmung"
+      },
+      "group_cross": {
+        "english": "Cross Coupling",
+        "max_length": 14,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Kreuzkopplung"
+      },
+      "group_cyclic": {
+        "english": "Cyclic",
+        "max_length": 6,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Zyklisch"
+      },
+      "group_filter": {
+        "english": "Filter",
+        "max_length": 6,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Filter"
+      },
+      "group_governor": {
+        "english": "Governor",
+        "max_length": 8,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Drehzahlregler"
+      },
+      "group_other": {
+        "english": "Other",
+        "max_length": 5,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Sonstige"
+      },
+      "group_pitch": {
+        "english": "Pitch",
+        "max_length": 5,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Nick"
+      },
+      "group_rates": {
+        "english": "Rates",
+        "max_length": 5,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Raten"
+      },
+      "group_rescue": {
+        "english": "Rescue & Level",
+        "max_length": 14,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Rettung & Horizont"
+      },
+      "group_roll": {
+        "english": "Roll",
+        "max_length": 4,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Roll"
+      },
+      "group_yaw": {
+        "english": "Yaw",
+        "max_length": 3,
+        "needs_translation": false,
+        "reverse_text": false,
+        "translation": "Heck"
+      }
     }
   }
 }
