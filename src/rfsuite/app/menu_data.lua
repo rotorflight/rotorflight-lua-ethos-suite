@@ -371,7 +371,8 @@ local MENUS = {
     },
   },
   -- Matches the original's own `rates_advanced` manifest entry --
-  -- every entry now exists (Advanced, Cyclic Behaviour, Rate Table).
+  -- every entry now exists (Advanced, Cyclic Behaviour, Rate Table),
+  -- plus Collective Curve, which the original does not have.
   -- app/pages/rates_type.lua is the *only* place rates_type can be
   -- changed, matching the original's own page separation -- see its
   -- header comment and app/pages/rates.lua's own for why.
@@ -380,6 +381,7 @@ local MENUS = {
     entries = {
       {title = "@i18n(app.modules.rates_advanced.menu_advanced)@", icon = "app/gfx/rates_advanced_grid.png", script = "app/pages/rates_advanced.lua", lockedWhileArmed = true},
       {title = "@i18n(app.modules.rates_advanced.cyclic_behaviour)@", icon = "app/gfx/rates_cyclic.png", script = "app/pages/rates_cyclic.lua", lockedWhileArmed = true},
+      {title = "@i18n(app.modules.rates_advanced.collective_curve)@", icon = "app/gfx/setup_governor_curves.png", script = "app/pages/rates_collective.lua", lockedWhileArmed = true},
       {title = "@i18n(app.modules.rates_advanced.rate_table)@", icon = "app/gfx/rates_type.png", script = "app/pages/rates_type.lua", lockedWhileArmed = true},
     },
   },

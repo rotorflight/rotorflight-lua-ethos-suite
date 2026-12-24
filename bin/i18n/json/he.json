@@ -1350,6 +1350,13 @@
           "reverse_text": true,
           "max_length": 13
         },
+        "collective_curve": {
+          "english": "Coll. Curve",
+          "max_length": 11,
+          "needs_translation": false,
+          "translation": "עקומת קולקטיב",
+          "reverse_text": true
+        },
         "rate_table": {
           "english": "Rate Table",
           "max_length": 10,

@@ -1,0 +1,7 @@
+{
+  "id": "collective-curve",
+  "name": "Collective curve codec and page",
+  "step": "Check the collective curve page",
+  "script": "bin/collective_curve/verify_collective_curve.lua",
+  "rationale": "MSP2_GET/SET_COLLECTIVE_CURVE carries nine signed percent points, and the firmware refuses a write of any other length. A sign error would turn full negative collective into 156 %.\n\nThe harness drives the real lib/msp_collective_curve.lua and app/pages/rates_collective.lua with a stand-in runtime: signed round trip, a reply of another length is a failed read, nine fields inside a 480 px screen, no edit before the read, and the Tool button's straight lines. --self-test breaks the sign handling and the straight lines and requires the checks to fail."
+}

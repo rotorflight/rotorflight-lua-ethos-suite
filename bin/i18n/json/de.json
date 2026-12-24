@@ -1350,6 +1350,13 @@
           "reverse_text": false,
           "max_length": 13
         },
+        "collective_curve": {
+          "english": "Coll. Curve",
+          "translation": "Kollektivkurve",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 11
+        },
         "rate_table": {
           "english": "Rate Table",
           "translation": "Rate-Tabelle",
