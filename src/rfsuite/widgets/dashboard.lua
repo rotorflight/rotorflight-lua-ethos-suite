@@ -1277,7 +1277,7 @@ local function doEraseBlackbox(widget)
   widget.eraseLastTick = widget.eraseStartedAt
   local generation = widget.eraseGeneration
 
-  if form and type(form.openProgressDialog) == "function" then
+  if ethosVersion.progressDialogSafe() and form and type(form.openProgressDialog) == "function" then
     widget.eraseDialog = form.openProgressDialog({
       title = "@i18n(app.modules.blackbox.name)@",
       message = "@i18n(app.modules.blackbox.erasing_dataflash)@",
@@ -1417,7 +1417,7 @@ local function writeBatteryProfile(widget, profileIndex, profileName)
   widget.batteryDone = false
   widget.batteryError = false
 
-  if form and type(form.openProgressDialog) == "function" then
+  if ethosVersion.progressDialogSafe() and form and type(form.openProgressDialog) == "function" then
     widget.batteryDialog = form.openProgressDialog({
       title = "@i18n(widgets.battery.title)@",
       message = "@i18n(app.msg_saving_settings)@",
