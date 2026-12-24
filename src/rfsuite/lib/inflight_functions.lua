@@ -23,129 +23,156 @@ end
 
 local M = {}
 
--- Every adjustment function the firmware exposes, with the value range the Configurator's
--- adjustments page uses. Where the firmware's own table (fc/rc_adjustments.c, ADJ_ENTRY) allows
--- a wider range, fwMin/fwMax carry it: a value read from the board is only refused outside the
--- firmware's range, while min/max stay the bounds a standard slot is written with.
+-- Every adjustment function the firmware exposes, by id (1..84). The data is kept as a few flat
+-- arrays and strings rather than one table per function: 82 small tables were the largest part of
+-- this module's heap (57 kB of 71 kB on a desktop Lua 5.4), and the tuning code needs a function's
+-- fields one at a time. M.byId() builds the full record on demand.
 --
--- `cmd` is the MSP command that answers the current value. It also decides which profile the
--- parameter belongs to (M.scopeOf).
---
--- Ids 30 and 31 are absent on purpose: YAW_COLLECTIVE_DYN and YAW_COLLECTIVE_DECAY have no
--- ADJ_ENTRY in 4.6 firmware, so a slot naming them never fires.
-M.FUNCTIONS = {
-  {id = 1, name = "@i18n(widgets.inflight.fn_rate_profile)@", min = 1, max = 6, cmd = 101},
-  {id = 2, name = "@i18n(widgets.inflight.fn_pid_profile)@", min = 1, max = 6, cmd = 101},
-  {id = 3, name = "@i18n(widgets.inflight.fn_led_profile)@", min = 1, max = 4, cmd = 150},
-  {id = 4, name = "@i18n(widgets.inflight.fn_osd_profile)@", min = 1, max = 3, cmd = 84},
-  {id = 5, name = "@i18n(widgets.inflight.fn_pitch_rate)@", min = 0, max = 255, cmd = 111},
-  {id = 6, name = "@i18n(widgets.inflight.fn_roll_rate)@", min = 0, max = 255, cmd = 111},
-  {id = 7, name = "@i18n(widgets.inflight.fn_yaw_rate)@", min = 0, max = 255, cmd = 111},
-  {id = 8, name = "@i18n(widgets.inflight.fn_pitch_rc_rate)@", min = 0, max = 255, cmd = 111},
-  {id = 9, name = "@i18n(widgets.inflight.fn_roll_rc_rate)@", min = 0, max = 255, cmd = 111},
-  {id = 10, name = "@i18n(widgets.inflight.fn_yaw_rc_rate)@", min = 0, max = 255, cmd = 111},
-  {id = 11, name = "@i18n(widgets.inflight.fn_pitch_rc_expo)@", min = 0, max = 100, cmd = 111},
-  {id = 12, name = "@i18n(widgets.inflight.fn_roll_rc_expo)@", min = 0, max = 100, cmd = 111},
-  {id = 13, name = "@i18n(widgets.inflight.fn_yaw_rc_expo)@", min = 0, max = 100, cmd = 111},
-  {id = 14, name = "@i18n(widgets.inflight.fn_pitch_p)@", min = 0, max = 250, fwMin = 0, fwMax = 1000, cmd = 112},
-  {id = 15, name = "@i18n(widgets.inflight.fn_pitch_i)@", min = 0, max = 250, fwMin = 0, fwMax = 1000, cmd = 112},
-  {id = 16, name = "@i18n(widgets.inflight.fn_pitch_d)@", min = 0, max = 250, fwMin = 0, fwMax = 1000, cmd = 112},
-  {id = 17, name = "@i18n(widgets.inflight.fn_pitch_f)@", min = 0, max = 250, fwMin = 0, fwMax = 1000, cmd = 112},
-  {id = 18, name = "@i18n(widgets.inflight.fn_roll_p)@", min = 0, max = 250, fwMin = 0, fwMax = 1000, cmd = 112},
-  {id = 19, name = "@i18n(widgets.inflight.fn_roll_i)@", min = 0, max = 250, fwMin = 0, fwMax = 1000, cmd = 112},
-  {id = 20, name = "@i18n(widgets.inflight.fn_roll_d)@", min = 0, max = 250, fwMin = 0, fwMax = 1000, cmd = 112},
-  {id = 21, name = "@i18n(widgets.inflight.fn_roll_f)@", min = 0, max = 250, fwMin = 0, fwMax = 1000, cmd = 112},
-  {id = 22, name = "@i18n(widgets.inflight.fn_yaw_p)@", min = 0, max = 250, fwMin = 0, fwMax = 1000, cmd = 112},
-  {id = 23, name = "@i18n(widgets.inflight.fn_yaw_i)@", min = 0, max = 250, fwMin = 0, fwMax = 1000, cmd = 112},
-  {id = 24, name = "@i18n(widgets.inflight.fn_yaw_d)@", min = 0, max = 250, fwMin = 0, fwMax = 1000, cmd = 112},
-  {id = 25, name = "@i18n(widgets.inflight.fn_yaw_f)@", min = 0, max = 250, fwMin = 0, fwMax = 1000, cmd = 112},
-  {id = 26, name = "@i18n(widgets.inflight.fn_yaw_cw_stop_gain)@", min = 25, max = 250, cmd = 94},
-  {id = 27, name = "@i18n(widgets.inflight.fn_yaw_ccw_stop_gain)@", min = 25, max = 250, cmd = 94},
-  {id = 28, name = "@i18n(widgets.inflight.fn_yaw_cyclic_ff)@", min = 0, max = 250, cmd = 94},
-  {id = 29, name = "@i18n(widgets.inflight.fn_yaw_collective_ff)@", min = 0, max = 250, cmd = 94},
-  {id = 32, name = "@i18n(widgets.inflight.fn_pitch_collective_ff)@", min = 0, max = 250, cmd = 94},
-  {id = 33, name = "@i18n(widgets.inflight.fn_pitch_gyro_cutoff)@", min = 0, max = 250, cmd = 94},
-  {id = 34, name = "@i18n(widgets.inflight.fn_roll_gyro_cutoff)@", min = 0, max = 250, cmd = 94},
-  {id = 35, name = "@i18n(widgets.inflight.fn_yaw_gyro_cutoff)@", min = 0, max = 250, cmd = 94},
-  {id = 36, name = "@i18n(widgets.inflight.fn_pitch_dterm_cutoff)@", min = 0, max = 250, cmd = 94},
-  {id = 37, name = "@i18n(widgets.inflight.fn_roll_dterm_cutoff)@", min = 0, max = 250, cmd = 94},
-  {id = 38, name = "@i18n(widgets.inflight.fn_yaw_dterm_cutoff)@", min = 0, max = 250, cmd = 94},
-  {id = 39, name = "@i18n(widgets.inflight.fn_rescue_climb_collective)@", min = 0, max = 1000, cmd = 146},
-  {id = 40, name = "@i18n(widgets.inflight.fn_rescue_hover_collective)@", min = 0, max = 1000, cmd = 146},
-  {id = 41, name = "@i18n(widgets.inflight.fn_rescue_hover_altitude)@", min = 0, max = 2500, cmd = 146},
-  {id = 42, name = "@i18n(widgets.inflight.fn_rescue_alt_p)@", min = 0, max = 250, fwMin = 0, fwMax = 1000, cmd = 146},
-  {id = 43, name = "@i18n(widgets.inflight.fn_rescue_alt_i)@", min = 0, max = 250, fwMin = 0, fwMax = 1000, cmd = 146},
-  {id = 44, name = "@i18n(widgets.inflight.fn_rescue_alt_d)@", min = 0, max = 250, fwMin = 0, fwMax = 1000, cmd = 146},
-  {id = 45, name = "@i18n(widgets.inflight.fn_angle_level_gain)@", min = 0, max = 200, cmd = 94},
-  {id = 46, name = "@i18n(widgets.inflight.fn_horizon_level_gain)@", min = 0, max = 200, cmd = 94},
-  {id = 47, name = "@i18n(widgets.inflight.fn_acro_trainer_gain)@", min = 25, max = 255, cmd = 94},
-  {id = 48, name = "@i18n(widgets.inflight.fn_governor_gain)@", min = 0, max = 250, cmd = 148},
-  {id = 49, name = "@i18n(widgets.inflight.fn_governor_p)@", min = 0, max = 250, cmd = 148},
-  {id = 50, name = "@i18n(widgets.inflight.fn_governor_i)@", min = 0, max = 250, cmd = 148},
-  {id = 51, name = "@i18n(widgets.inflight.fn_governor_d)@", min = 0, max = 250, cmd = 148},
-  {id = 52, name = "@i18n(widgets.inflight.fn_governor_f)@", min = 0, max = 250, cmd = 148},
-  {id = 53, name = "@i18n(widgets.inflight.fn_governor_tta)@", min = 0, max = 250, cmd = 148},
-  {id = 54, name = "@i18n(widgets.inflight.fn_governor_cyclic_ff)@", min = 0, max = 250, cmd = 148},
-  {id = 55, name = "@i18n(widgets.inflight.fn_governor_collective_ff)@", min = 0, max = 250, cmd = 148},
-  {id = 56, name = "@i18n(widgets.inflight.fn_pitch_b)@", min = 0, max = 250, fwMin = 0, fwMax = 1000, cmd = 112},
-  {id = 57, name = "@i18n(widgets.inflight.fn_roll_b)@", min = 0, max = 250, fwMin = 0, fwMax = 1000, cmd = 112},
-  {id = 58, name = "@i18n(widgets.inflight.fn_yaw_b)@", min = 0, max = 250, fwMin = 0, fwMax = 1000, cmd = 112},
-  {id = 59, name = "@i18n(widgets.inflight.fn_pitch_o)@", min = 0, max = 250, fwMin = 0, fwMax = 1000, cmd = 112},
-  {id = 60, name = "@i18n(widgets.inflight.fn_roll_o)@", min = 0, max = 250, fwMin = 0, fwMax = 1000, cmd = 112},
-  {id = 61, name = "@i18n(widgets.inflight.fn_cross_coupling_gain)@", min = 0, max = 250, cmd = 94},
-  {id = 62, name = "@i18n(widgets.inflight.fn_cross_coupling_ratio)@", min = 0, max = 200, cmd = 94},
-  {id = 63, name = "@i18n(widgets.inflight.fn_cross_coupling_cutoff)@", min = 0, max = 250, cmd = 94},
-  {id = 64, name = "@i18n(widgets.inflight.fn_acc_trim_pitch)@", min = -300, max = 300, cmd = 240},
-  {id = 65, name = "@i18n(widgets.inflight.fn_acc_trim_roll)@", min = -300, max = 300, cmd = 240},
-  {id = 66, name = "@i18n(widgets.inflight.fn_yaw_inertia_precomp_gain)@", min = 0, max = 250, cmd = 94},
-  {id = 67, name = "@i18n(widgets.inflight.fn_yaw_inertia_precomp_cutoff)@", min = 0, max = 250, cmd = 94},
-  {id = 68, name = "@i18n(widgets.inflight.fn_pitch_setpoint_boost_gain)@", min = 0, max = 255, cmd = 111},
-  {id = 69, name = "@i18n(widgets.inflight.fn_roll_setpoint_boost_gain)@", min = 0, max = 255, cmd = 111},
-  {id = 70, name = "@i18n(widgets.inflight.fn_yaw_setpoint_boost_gain)@", min = 0, max = 255, cmd = 111},
-  {id = 71, name = "@i18n(widgets.inflight.fn_col_setpoint_boost_gain)@", min = 0, max = 255, cmd = 111},
-  {id = 72, name = "@i18n(widgets.inflight.fn_yaw_dyn_ceiling_gain)@", min = 0, max = 250, cmd = 111},
-  {id = 73, name = "@i18n(widgets.inflight.fn_yaw_dyn_deadband_gain)@", min = 0, max = 250, cmd = 111},
-  {id = 74, name = "@i18n(widgets.inflight.fn_yaw_dyn_deadband_filter)@", min = 0, max = 250, cmd = 111},
-  {id = 75, name = "@i18n(widgets.inflight.fn_yaw_precomp_cutoff)@", min = 0, max = 250, cmd = 94},
-  {id = 76, name = "@i18n(widgets.inflight.fn_gov_idle_throttle)@", min = 0, max = 250, cmd = 142},
-  {id = 77, name = "@i18n(widgets.inflight.fn_gov_auto_throttle)@", min = 0, max = 250, cmd = 142},
-  {id = 78, name = "@i18n(widgets.inflight.fn_gov_max_throttle)@", min = 0, max = 100, cmd = 148},
-  {id = 79, name = "@i18n(widgets.inflight.fn_gov_min_throttle)@", min = 0, max = 100, cmd = 148},
-  {id = 80, name = "@i18n(widgets.inflight.fn_gov_headspeed)@", min = 0, max = 10000, fwMin = 0, fwMax = 50000, cmd = 148},
-  {id = 81, name = "@i18n(widgets.inflight.fn_gov_yaw_ff)@", min = 0, max = 250, cmd = 148},
-  {id = 82, name = "@i18n(widgets.inflight.fn_battery_profile)@", min = 1, max = 6, cmd = 175},
-  {id = 83, name = "@i18n(widgets.inflight.fn_cyclic_master_gain)@", min = 25, max = 200, cmd = 94},
-  {id = 84, name = "@i18n(widgets.inflight.fn_yaw_master_gain)@", min = 25, max = 200, cmd = 94},
+-- Ids 30 and 31 are absent on purpose (false below): YAW_COLLECTIVE_DYN and YAW_COLLECTIVE_DECAY
+-- have no ADJ_ENTRY in 4.6 firmware, so a slot naming them never fires.
+M.MAX_ID = 84
+
+-- The names, as the Configurator's adjustments page shows them.
+local NAMES = {
+  "@i18n(widgets.inflight.fn_rate_profile)@", -- 1
+  "@i18n(widgets.inflight.fn_pid_profile)@", -- 2
+  "@i18n(widgets.inflight.fn_led_profile)@", -- 3
+  "@i18n(widgets.inflight.fn_osd_profile)@", -- 4
+  "@i18n(widgets.inflight.fn_pitch_rate)@", -- 5
+  "@i18n(widgets.inflight.fn_roll_rate)@", -- 6
+  "@i18n(widgets.inflight.fn_yaw_rate)@", -- 7
+  "@i18n(widgets.inflight.fn_pitch_rc_rate)@", -- 8
+  "@i18n(widgets.inflight.fn_roll_rc_rate)@", -- 9
+  "@i18n(widgets.inflight.fn_yaw_rc_rate)@", -- 10
+  "@i18n(widgets.inflight.fn_pitch_rc_expo)@", -- 11
+  "@i18n(widgets.inflight.fn_roll_rc_expo)@", -- 12
+  "@i18n(widgets.inflight.fn_yaw_rc_expo)@", -- 13
+  "@i18n(widgets.inflight.fn_pitch_p)@", -- 14
+  "@i18n(widgets.inflight.fn_pitch_i)@", -- 15
+  "@i18n(widgets.inflight.fn_pitch_d)@", -- 16
+  "@i18n(widgets.inflight.fn_pitch_f)@", -- 17
+  "@i18n(widgets.inflight.fn_roll_p)@", -- 18
+  "@i18n(widgets.inflight.fn_roll_i)@", -- 19
+  "@i18n(widgets.inflight.fn_roll_d)@", -- 20
+  "@i18n(widgets.inflight.fn_roll_f)@", -- 21
+  "@i18n(widgets.inflight.fn_yaw_p)@", -- 22
+  "@i18n(widgets.inflight.fn_yaw_i)@", -- 23
+  "@i18n(widgets.inflight.fn_yaw_d)@", -- 24
+  "@i18n(widgets.inflight.fn_yaw_f)@", -- 25
+  "@i18n(widgets.inflight.fn_yaw_cw_stop_gain)@", -- 26
+  "@i18n(widgets.inflight.fn_yaw_ccw_stop_gain)@", -- 27
+  "@i18n(widgets.inflight.fn_yaw_cyclic_ff)@", -- 28
+  "@i18n(widgets.inflight.fn_yaw_collective_ff)@", -- 29
+  false, -- 30 (no ADJ_ENTRY in 4.6 firmware)
+  false, -- 31 (no ADJ_ENTRY in 4.6 firmware)
+  "@i18n(widgets.inflight.fn_pitch_collective_ff)@", -- 32
+  "@i18n(widgets.inflight.fn_pitch_gyro_cutoff)@", -- 33
+  "@i18n(widgets.inflight.fn_roll_gyro_cutoff)@", -- 34
+  "@i18n(widgets.inflight.fn_yaw_gyro_cutoff)@", -- 35
+  "@i18n(widgets.inflight.fn_pitch_dterm_cutoff)@", -- 36
+  "@i18n(widgets.inflight.fn_roll_dterm_cutoff)@", -- 37
+  "@i18n(widgets.inflight.fn_yaw_dterm_cutoff)@", -- 38
+  "@i18n(widgets.inflight.fn_rescue_climb_collective)@", -- 39
+  "@i18n(widgets.inflight.fn_rescue_hover_collective)@", -- 40
+  "@i18n(widgets.inflight.fn_rescue_hover_altitude)@", -- 41
+  "@i18n(widgets.inflight.fn_rescue_alt_p)@", -- 42
+  "@i18n(widgets.inflight.fn_rescue_alt_i)@", -- 43
+  "@i18n(widgets.inflight.fn_rescue_alt_d)@", -- 44
+  "@i18n(widgets.inflight.fn_angle_level_gain)@", -- 45
+  "@i18n(widgets.inflight.fn_horizon_level_gain)@", -- 46
+  "@i18n(widgets.inflight.fn_acro_trainer_gain)@", -- 47
+  "@i18n(widgets.inflight.fn_governor_gain)@", -- 48
+  "@i18n(widgets.inflight.fn_governor_p)@", -- 49
+  "@i18n(widgets.inflight.fn_governor_i)@", -- 50
+  "@i18n(widgets.inflight.fn_governor_d)@", -- 51
+  "@i18n(widgets.inflight.fn_governor_f)@", -- 52
+  "@i18n(widgets.inflight.fn_governor_tta)@", -- 53
+  "@i18n(widgets.inflight.fn_governor_cyclic_ff)@", -- 54
+  "@i18n(widgets.inflight.fn_governor_collective_ff)@", -- 55
+  "@i18n(widgets.inflight.fn_pitch_b)@", -- 56
+  "@i18n(widgets.inflight.fn_roll_b)@", -- 57
+  "@i18n(widgets.inflight.fn_yaw_b)@", -- 58
+  "@i18n(widgets.inflight.fn_pitch_o)@", -- 59
+  "@i18n(widgets.inflight.fn_roll_o)@", -- 60
+  "@i18n(widgets.inflight.fn_cross_coupling_gain)@", -- 61
+  "@i18n(widgets.inflight.fn_cross_coupling_ratio)@", -- 62
+  "@i18n(widgets.inflight.fn_cross_coupling_cutoff)@", -- 63
+  "@i18n(widgets.inflight.fn_acc_trim_pitch)@", -- 64
+  "@i18n(widgets.inflight.fn_acc_trim_roll)@", -- 65
+  "@i18n(widgets.inflight.fn_yaw_inertia_precomp_gain)@", -- 66
+  "@i18n(widgets.inflight.fn_yaw_inertia_precomp_cutoff)@", -- 67
+  "@i18n(widgets.inflight.fn_pitch_setpoint_boost_gain)@", -- 68
+  "@i18n(widgets.inflight.fn_roll_setpoint_boost_gain)@", -- 69
+  "@i18n(widgets.inflight.fn_yaw_setpoint_boost_gain)@", -- 70
+  "@i18n(widgets.inflight.fn_col_setpoint_boost_gain)@", -- 71
+  "@i18n(widgets.inflight.fn_yaw_dyn_ceiling_gain)@", -- 72
+  "@i18n(widgets.inflight.fn_yaw_dyn_deadband_gain)@", -- 73
+  "@i18n(widgets.inflight.fn_yaw_dyn_deadband_filter)@", -- 74
+  "@i18n(widgets.inflight.fn_yaw_precomp_cutoff)@", -- 75
+  "@i18n(widgets.inflight.fn_gov_idle_throttle)@", -- 76
+  "@i18n(widgets.inflight.fn_gov_auto_throttle)@", -- 77
+  "@i18n(widgets.inflight.fn_gov_max_throttle)@", -- 78
+  "@i18n(widgets.inflight.fn_gov_min_throttle)@", -- 79
+  "@i18n(widgets.inflight.fn_gov_headspeed)@", -- 80
+  "@i18n(widgets.inflight.fn_gov_yaw_ff)@", -- 81
+  "@i18n(widgets.inflight.fn_battery_profile)@", -- 82
+  "@i18n(widgets.inflight.fn_cyclic_master_gain)@", -- 83
+  "@i18n(widgets.inflight.fn_yaw_master_gain)@", -- 84
 }
 
-local byId = {}
-for i = 1, #M.FUNCTIONS do
-  byId[M.FUNCTIONS[i].id] = M.FUNCTIONS[i]
-end
+-- The value range the Configurator's adjustments page uses: the bounds a standard slot is written
+-- with. Indexed by id.
+local MIN = {1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 25, 25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -300, -300, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 25, 25}
+local MAX = {6, 6, 4, 3, 255, 255, 255, 255, 255, 255, 100, 100, 100, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 0, 0, 250, 250, 250, 250, 250, 250, 250, 1000, 1000, 2500, 250, 250, 250, 200, 200, 255, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 200, 250, 300, 300, 250, 250, 255, 255, 255, 255, 250, 250, 250, 250, 250, 250, 100, 100, 10000, 250, 6, 200, 200}
+
+-- Where the firmware's own table (fc/rc_adjustments.c, ADJ_ENTRY) allows a wider range: its upper
+-- bound. The lower bound is the same as MIN for all of them (0). A value read from the board is
+-- only refused outside this range.
+local FW_MAX = {[14] = 1000, [15] = 1000, [16] = 1000, [17] = 1000, [18] = 1000, [19] = 1000, [20] = 1000, [21] = 1000, [22] = 1000, [23] = 1000, [24] = 1000, [25] = 1000, [42] = 1000, [43] = 1000, [44] = 1000, [56] = 1000, [57] = 1000, [58] = 1000, [59] = 1000, [60] = 1000, [80] = 50000}
+
+-- Which profile a parameter lives in, one character per id: "p" PID profile, "r" rate profile,
+-- "-" neither. The adjustment functions act on the ACTIVE profile. Derived from the MSP command
+-- that reads each value: 112 pid_tuning, 94 pid_profile, 146 rescue_profile and 148
+-- governor_profile follow the PID profile, 111 rc_tuning follows the rate profile, and 142
+-- governor_config, 240 acc_trim, 175 battery_profile and 101 status follow neither.
+local SCOPES = "----rrrrrrrrrpppppppppppppppp--pppppppppppppppppppppppppppppppp--pprrrrrrrp--pppp-pp"
 
 M.BANK_COUNT = 6
 M.ROW_COUNT = 6
 
---- The function with this id, or nil when the firmware has none.
+--- The function with this id as {id, name, min, max, fwMin, fwMax}, or nil when the firmware has
+-- none. Built on each call; meant for the ground screens, not for a per-frame path.
 function M.byId(id)
-  return byId[tonumber(id) or -1]
+  id = tonumber(id)
+  local name = id and NAMES[id]
+  if not name then return nil end
+  local fwMax = FW_MAX[id]
+  return {id = id, name = name, min = MIN[id], max = MAX[id], fwMin = fwMax and MIN[id] or nil, fwMax = fwMax}
+end
+
+--- An iterator over every function id the firmware has, in rising order.
+function M.functionIds()
+  local id = 0
+  return function()
+    repeat id = id + 1 until id > M.MAX_ID or NAMES[id]
+    if id <= M.MAX_ID then return id end
+  end
 end
 
 --- What a parameter is called on screen. An id with no entry is named by its number rather than
 -- left blank: an unnamed row the pilot is about to step is worse than an ugly one.
 function M.nameOf(id)
-  local fn = byId[tonumber(id) or -1]
-  if fn then return fn.name end
+  local name = NAMES[tonumber(id) or -1]
+  if name then return name end
   return "@i18n(widgets.inflight.fn_unknown)@ " .. tostring(math.floor(tonumber(id) or 0))
 end
 
 --- Whether a value read from the board lies inside the firmware's range for its function. A
 -- value outside it means a wrong read, not a tuned value. Unknown functions are not judged.
 function M.inFirmwareRange(id, value)
-  local fn = byId[tonumber(id) or -1]
-  value = tonumber(value)
-  if fn == nil or value == nil then return true end
-  return value >= (fn.fwMin or fn.min) and value <= (fn.fwMax or fn.max)
+  id, value = tonumber(id), tonumber(value)
+  if id == nil or value == nil or not NAMES[id] then return true end
+  return value >= MIN[id] and value <= (FW_MAX[id] or MAX[id])
 end
 
 --- Whether a step on a slot would land as one step. The firmware constrains every stepped result
@@ -159,28 +186,20 @@ function M.outOfSlotBounds(record, value)
   return value < low or value > high
 end
 
--- Which profile a parameter lives in. The adjustment functions act on the ACTIVE profile: PID,
--- rescue and governor-profile terms follow the PID profile, the rates follow the rate profile,
--- and a few settings follow neither. The MSP command each value is read with says exactly that:
--- 112 pid_tuning, 94 pid_profile, 146 rescue_profile and 148 governor_profile follow the PID
--- profile, 111 rc_tuning follows the rate profile, and 142 governor_config, 240 acc_trim,
--- 175 battery_profile and 101 status follow neither.
 M.SCOPE_PID = "pid"
 M.SCOPE_RATE = "rate"
-local SCOPE_BY_COMMAND = {
-  [112] = M.SCOPE_PID, [94] = M.SCOPE_PID, [146] = M.SCOPE_PID, [148] = M.SCOPE_PID,
-  [111] = M.SCOPE_RATE,
-}
 
 --- Which profile the parameter `id` belongs to, or nil when it belongs to neither.
 function M.scopeOf(id)
-  local fn = byId[tonumber(id) or -1]
-  if fn == nil then return nil end
-  return SCOPE_BY_COMMAND[fn.cmd]
+  id = tonumber(id)
+  if id == nil or id < 1 or id > M.MAX_ID then return nil end
+  local c = string.sub(SCOPES, id, id)
+  if c == "p" then return M.SCOPE_PID end
+  if c == "r" then return M.SCOPE_RATE end
+  return nil
 end
 
--- The groups of the tuning list, in the order they are shown. The mapping below is data,
--- independent of the slot layout and of translated names.
+-- The groups of the tuning list, in the order they are shown.
 M.GROUPS = {
   {id = "cyclic", name = "@i18n(widgets.inflight.group_cyclic)@"},
   {id = "roll", name = "@i18n(widgets.inflight.group_roll)@"},
@@ -194,18 +213,10 @@ M.GROUPS = {
   {id = "acc", name = "@i18n(widgets.inflight.group_acc)@"},
   {id = "other", name = "@i18n(widgets.inflight.group_other)@"},
 }
-M.GROUP_BY_ID = {
-  [5] = 6, [6] = 6, [7] = 6, [8] = 6, [9] = 6, [10] = 6, [11] = 6, [12] = 6, [13] = 6,
-  [14] = 3, [15] = 3, [16] = 3, [17] = 3, [18] = 2, [19] = 2, [20] = 2, [21] = 2,
-  [22] = 4, [23] = 4, [24] = 4, [25] = 4, [26] = 4, [27] = 4, [28] = 4, [29] = 4,
-  [32] = 3, [33] = 7, [34] = 7, [35] = 7, [36] = 7, [37] = 7, [38] = 7,
-  [39] = 9, [40] = 9, [41] = 9, [42] = 9, [43] = 9, [44] = 9, [45] = 9, [46] = 9, [47] = 9,
-  [48] = 5, [49] = 5, [50] = 5, [51] = 5, [52] = 5, [53] = 5, [54] = 5, [55] = 5,
-  [56] = 3, [57] = 2, [58] = 4, [59] = 3, [60] = 2, [61] = 8, [62] = 8, [63] = 8,
-  [64] = 10, [65] = 10, [66] = 4, [67] = 4, [68] = 6, [69] = 6, [70] = 6, [71] = 6,
-  [72] = 6, [73] = 6, [74] = 6, [75] = 4, [76] = 5, [77] = 5, [78] = 5, [79] = 5,
-  [80] = 5, [81] = 5, [83] = 1, [84] = 4,
-}
+-- The group of each id, one letter per id: "a" is M.GROUPS[1] (Cyclic), "b" Roll ... "j" Acc
+-- Trim; "-" for the profile selectors and the absent ids. Data, independent of the slot layout
+-- and of translated names.
+local GROUP_LETTERS = "----fffffffffccccbbbbdddddddd--cggggggiiiiiiiiieeeeeeeecbdcbhhhjjddfffffffdeeeeee-ad"
 -- Profile selectors (rate, PID, LED, OSD, battery) are never offered for tuning.
 M.SELECTORS = {[1] = true, [2] = true, [3] = true, [4] = true, [82] = true}
 -- Within an axis, P, I, D, F, B, O come first; the governor's P, I, D, F likewise.
@@ -215,18 +226,21 @@ local termOrder = {
   [22] = 1, [23] = 2, [24] = 3, [25] = 4, [58] = 5,
   [49] = 1, [50] = 2, [51] = 3, [52] = 4,
 }
-local functionOrder = {}
-for index = 1, #M.FUNCTIONS do functionOrder[M.FUNCTIONS[index].id] = index end
 
 --- The group index of a function; unknown functions go to Other.
 function M.groupOf(id)
-  return M.GROUP_BY_ID[id] or #M.GROUPS
+  id = tonumber(id)
+  if id ~= nil and id >= 1 and id <= M.MAX_ID then
+    local b = string.byte(GROUP_LETTERS, id)
+    if b ~= 45 then return b - 96 end -- 45 is "-"
+  end
+  return #M.GROUPS
 end
 
---- The sort key inside a group: the axis terms first, then the function table's order, then
--- unknown ids by number.
+--- The sort key inside a group: the axis terms first, then the firmware's own order (which is the
+-- order of the ids), then unknown ids by number.
 function M.parameterOrder(id)
-  return termOrder[id] or (10 + (functionOrder[id] or (1000 + id)))
+  return termOrder[id] or (10 + ((NAMES[id] and id) or (1000 + id)))
 end
 
 --- A stored flight list as a set of function ids. An empty string means all parameters. The list
@@ -472,10 +486,10 @@ function M.groupStep(work)
               group = {index = index, id = M.GROUPS[index].id, name = M.GROUPS[index].name, entries = {}, scopes = {}}
               indexed[index] = group
             end
-            local scope = M.scopeOf(id)
-            group.scopes[scope or "global"] = true
-            local entry = {id = id, name = M.shortName(id), bank = bank, row = row, scope = scope,
-              order = M.parameterOrder(id), up = up ~= nil, down = down ~= nil}
+            group.scopes[M.scopeOf(id) or "global"] = true
+            -- Eight fields, the most a Lua table holds in its smallest hash part: the profile scope
+            -- and the sort key are asked of M.scopeOf / M.parameterOrder instead of being stored.
+            local entry = {id = id, name = M.shortName(id), bank = bank, row = row, up = up ~= nil, down = down ~= nil}
             group.entries[#group.entries + 1] = entry
             cells[bank] = cells[bank] or {}
             cells[bank][row] = entry
@@ -490,7 +504,8 @@ function M.groupStep(work)
     local group = indexed[index]
     if group ~= nil then
       table.sort(group.entries, function(a, b)
-        if a.order ~= b.order then return a.order < b.order end
+        local first, second = M.parameterOrder(a.id), M.parameterOrder(b.id)
+        if first ~= second then return first < second end
         if a.bank ~= b.bank then return a.bank < b.bank end
         return a.row < b.row
       end)
@@ -540,8 +555,8 @@ function M.filterGroups(all, stored)
           kept = {index = group.index, id = group.id, name = group.name, entries = {}, scopes = group.scopes}
           groups[#groups + 1] = kept
         end
-        local copy = {id = entry.id, name = entry.name, bank = entry.bank, row = entry.row, scope = entry.scope,
-          order = entry.order, up = entry.up, down = entry.down, group = #groups, index = #kept.entries + 1}
+        local copy = {id = entry.id, name = entry.name, bank = entry.bank, row = entry.row,
+          up = entry.up, down = entry.down, group = #groups, index = #kept.entries + 1}
         kept.entries[#kept.entries + 1] = copy
         cells[copy.bank] = cells[copy.bank] or {}
         cells[copy.bank][copy.row] = copy

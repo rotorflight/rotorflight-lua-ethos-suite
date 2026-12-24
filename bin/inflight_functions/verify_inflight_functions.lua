@@ -126,19 +126,29 @@ local function runTests(F, S)
 
   -- A. The function table ---------------------------------------------------------------------
   local seen, count = {}, 0
-  for _, fn in ipairs(F.FUNCTIONS) do
+  for id in F.functionIds() do
     count = count + 1
-    seen[fn.id] = (seen[fn.id] or 0) + 1
+    seen[id] = (seen[id] or 0) + 1
   end
   local dup = false
   for _, n in pairs(seen) do if n > 1 then dup = true end end
   check("A1. 82 functions, each id once", count == 82 and not dup, "count=" .. count)
   check("A2. ids 30 and 31 (no ADJ_ENTRY in 4.6 firmware) are absent", seen[30] == nil and seen[31] == nil)
   local ungrouped = {}
-  for _, fn in ipairs(F.FUNCTIONS) do
-    if not F.SELECTORS[fn.id] and F.GROUP_BY_ID[fn.id] == nil then ungrouped[#ungrouped + 1] = fn.id end
+  for id in F.functionIds() do
+    if not F.SELECTORS[id] and F.groupOf(id) == #F.GROUPS then ungrouped[#ungrouped + 1] = id end
   end
-  check("A3. every function but the profile selectors has a group", #ungrouped == 0, table.concat(ungrouped, ","))
+  check("A3. every function but the profile selectors has a group of its own (not Other)", #ungrouped == 0,
+    table.concat(ungrouped, ","))
+  local function range(id) local fn = F.byId(id); return fn and (fn.min .. ".." .. fn.max .. "/" .. tostring(fn.fwMax)) end
+  check("A3b. ranges: head speed 0..10000 (firmware 50000), stop gain 25..250, acc trim -300..300, rescue altitude 0..2500",
+    range(80) == "0..10000/50000" and range(26) == "25..250/nil" and range(64) == "-300..300/nil"
+      and range(41) == "0..2500/nil" and range(14) == "0..250/1000" and F.byId(30) == nil and F.byId(85) == nil,
+    tostring(range(80)) .. " " .. tostring(range(26)) .. " " .. tostring(range(64)))
+  local g = F.groupOf
+  check("A3c. groups: Cyclic 83, Roll 18, Pitch 14, Yaw 84, Governor 76, Rates 5, Filter 33, Cross 61, Rescue 39, Acc 64",
+    g(83) == 1 and g(18) == 2 and g(14) == 3 and g(84) == 4 and g(76) == 5 and g(5) == 6 and g(33) == 7
+      and g(61) == 8 and g(39) == 9 and g(64) == 10 and g(250) == 11 and g(1) == 11)
   check("A4. selectors are rate, PID, LED, OSD and battery profile",
     F.SELECTORS[1] and F.SELECTORS[2] and F.SELECTORS[3] and F.SELECTORS[4] and F.SELECTORS[82])
   check("A5. scopes: PID gain -> pid, rate -> rate, governor config -> none, head speed -> pid",
