@@ -9671,6 +9671,141 @@
           "max_length": 42
         }
       },
+      "model_wizard": {
+        "intro": {
+          "english": "The wizard puts Roll, Pitch, Collective and Yaw on CH1 to CH4, and Arm, Idle up and Profile from CH5. This works only while \u201cFirst four channels fixed\u201d is OFF: with it ON, the mixes start at CH5. After Next, the switches are locked. Then you can turn the setting back ON.",
+          "translation": "De wizard zet Roll, Pitch, Collective en Yaw op CH1 tot CH4, en Arm, Idle up en Profiel vanaf CH5. Dit werkt alleen als \u201cFirst four channels fixed\u201d UIT staat: staat het AAN, dan beginnen de mixen bij CH5. Na Volgende zijn de schakelaars vergrendeld. Daarna mag de instelling weer AAN.",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 310
+        },
+        "arm": {
+          "english": "Arm",
+          "translation": "Arm",
+          "needs_translation": true,
+          "reverse_text": false,
+          "max_length": 3
+        },
+        "idle_up": {
+          "english": "Idle up",
+          "translation": "Idle up",
+          "needs_translation": true,
+          "reverse_text": false,
+          "max_length": 7
+        },
+        "profile": {
+          "english": "Profile and rates",
+          "translation": "Profiel en rates",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 17
+        },
+        "rescue": {
+          "english": "Rescue",
+          "translation": "Redden",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 6
+        },
+        "blackbox": {
+          "english": "Blackbox",
+          "translation": "Blackbox",
+          "needs_translation": true,
+          "reverse_text": false,
+          "max_length": 8
+        },
+        "backup": {
+          "english": "Backup battery",
+          "translation": "Backup-accu",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 14
+        },
+        "none": {
+          "english": "None",
+          "translation": "Geen",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 4
+        },
+        "next_steps": {
+          "english": "After the model is created:",
+          "translation": "Na het aanmaken:",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 27
+        },
+        "next_module": {
+          "english": "1. Model > RF system: turn the module on and bind.",
+          "translation": "1. Model > RF-systeem: module aan en bind.",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 50
+        },
+        "next_task": {
+          "english": "2. Model > Lua: turn on Rotorflight [Background].",
+          "translation": "2. Model > Lua: zet Rotorflight [Background] aan.",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 49
+        },
+        "next_setup": {
+          "english": "3. Rotorflight > Wizards > Model setup: set up the helicopter.",
+          "translation": "3. Rotorflight > Wizards > Modelinstelling: stel de heli in.",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 62
+        },
+        "sticks_title": {
+          "english": "Before you start",
+          "translation": "Voor je begint",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 16
+        },
+        "sticks_message": {
+          "english": "System > Sticks > First four channels fixed must be OFF while the model is made. If you change it, start this wizard again.",
+          "translation": "Systeem > Sticks > First four channels fixed moet UIT staan bij het maken. Wijzig je het, start deze wizard opnieuw.",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 123
+        },
+        "sticks_open": {
+          "english": "Open Sticks",
+          "translation": "Open",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 11
+        },
+        "sticks_off": {
+          "english": "It is OFF",
+          "translation": "Staat UIT",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 9
+        },
+        "locked": {
+          "english": "The model has these switches now. To change them, go back once more and pick Rotorflight again.",
+          "translation": "Het model heeft deze schakelaars. Om ze te wijzigen, ga terug en kies opnieuw Rotorflight.",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 95
+        },
+        "tuning": {
+          "english": "Knob and trims",
+          "translation": "Knop, trims",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 14
+        },
+        "next_sticks": {
+          "english": "4. First four channels fixed can go back ON.",
+          "translation": "4. First four channels fixed weer AAN.",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 44
+        }
+      },
       "setup_wizard": {
         "name": {
           "english": "Setup Wizard",

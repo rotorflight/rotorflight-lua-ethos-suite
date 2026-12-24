@@ -9671,6 +9671,141 @@
           "max_length": 42
         }
       },
+      "model_wizard": {
+        "intro": {
+          "english": "The wizard puts Roll, Pitch, Collective and Yaw on CH1 to CH4, and Arm, Idle up and Profile from CH5. This works only while \u201cFirst four channels fixed\u201d is OFF: with it ON, the mixes start at CH5. After Next, the switches are locked. Then you can turn the setting back ON.",
+          "translation": "L'assistant place Roll, Pitch, Collective et Yaw sur CH1 \u00e0 CH4, et Arm, Idle up et Profil \u00e0 partir de CH5. Cela ne marche que si \u201cFirst four channels fixed\u201d est sur OFF : sur ON, les mixages commencent \u00e0 CH5. Apr\u00e8s Suivant, les interrupteurs sont verrouill\u00e9s. Vous pourrez ensuite remettre le r\u00e9glage sur ON.",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 310
+        },
+        "arm": {
+          "english": "Arm",
+          "translation": "Arm",
+          "needs_translation": true,
+          "reverse_text": false,
+          "max_length": 3
+        },
+        "idle_up": {
+          "english": "Idle up",
+          "translation": "Idle up",
+          "needs_translation": true,
+          "reverse_text": false,
+          "max_length": 7
+        },
+        "profile": {
+          "english": "Profile and rates",
+          "translation": "Profil et rates",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 17
+        },
+        "rescue": {
+          "english": "Rescue",
+          "translation": "Rescue",
+          "needs_translation": true,
+          "reverse_text": false,
+          "max_length": 6
+        },
+        "blackbox": {
+          "english": "Blackbox",
+          "translation": "Blackbox",
+          "needs_translation": true,
+          "reverse_text": false,
+          "max_length": 8
+        },
+        "backup": {
+          "english": "Backup battery",
+          "translation": "Pile secours",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 14
+        },
+        "none": {
+          "english": "None",
+          "translation": "Non",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 4
+        },
+        "next_steps": {
+          "english": "After the model is created:",
+          "translation": "Une fois le mod\u00e8le cr\u00e9\u00e9 :",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 27
+        },
+        "next_module": {
+          "english": "1. Model > RF system: turn the module on and bind.",
+          "translation": "1. Mod\u00e8le > Syst\u00e8me RF : allumez et liez.",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 50
+        },
+        "next_task": {
+          "english": "2. Model > Lua: turn on Rotorflight [Background].",
+          "translation": "2. Mod\u00e8le > Lua : lancer Rotorflight [Background]",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 49
+        },
+        "next_setup": {
+          "english": "3. Rotorflight > Wizards > Model setup: set up the helicopter.",
+          "translation": "3. Rotorflight > Assistants > Mod\u00e8le : configurez l'h\u00e9lico.",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 62
+        },
+        "sticks_title": {
+          "english": "Before you start",
+          "translation": "Avant de d\u00e9buter",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 16
+        },
+        "sticks_message": {
+          "english": "System > Sticks > First four channels fixed must be OFF while the model is made. If you change it, start this wizard again.",
+          "translation": "Syst\u00e8me > Sticks > First four channels fixed doit \u00eatre OFF \u00e0 la cr\u00e9ation du mod\u00e8le. Si vous changez, relancez l'assistant.",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 123
+        },
+        "sticks_open": {
+          "english": "Open Sticks",
+          "translation": "Ouvrir",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 11
+        },
+        "sticks_off": {
+          "english": "It is OFF",
+          "translation": "C'est OFF",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 9
+        },
+        "locked": {
+          "english": "The model has these switches now. To change them, go back once more and pick Rotorflight again.",
+          "translation": "Le mod\u00e8le a ces interrupteurs. Pour les changer, revenez d'une \u00e9tape et reprenez Rotorflight.",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 95
+        },
+        "tuning": {
+          "english": "Knob and trims",
+          "translation": "Molette, trims",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 14
+        },
+        "next_sticks": {
+          "english": "4. First four channels fixed can go back ON.",
+          "translation": "4. First four channels fixed : remettre ON.",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 44
+        }
+      },
       "setup_wizard": {
         "name": {
           "english": "Setup Wizard",

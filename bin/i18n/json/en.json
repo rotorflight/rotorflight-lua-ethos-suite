@@ -8415,6 +8415,123 @@
           "max_length": 42
         }
       },
+      "model_wizard": {
+        "intro": {
+          "english": "The wizard puts Roll, Pitch, Collective and Yaw on CH1 to CH4, and Arm, Idle up and Profile from CH5. This works only while \u201cFirst four channels fixed\u201d is OFF: with it ON, the mixes start at CH5. After Next, the switches are locked. Then you can turn the setting back ON.",
+          "translation": "The wizard puts Roll, Pitch, Collective and Yaw on CH1 to CH4, and Arm, Idle up and Profile from CH5. This works only while \u201cFirst four channels fixed\u201d is OFF: with it ON, the mixes start at CH5. After Next, the switches are locked. Then you can turn the setting back ON.",
+          "needs_translation": false,
+          "reverse_text": false,
+          "max_length": 310
+        },
+        "arm": {
+          "english": "Arm",
+          "max_length": 3,
+          "needs_translation": false,
+          "translation": "Arm"
+        },
+        "idle_up": {
+          "english": "Idle up",
+          "max_length": 7,
+          "needs_translation": false,
+          "translation": "Idle up"
+        },
+        "profile": {
+          "english": "Profile and rates",
+          "max_length": 17,
+          "needs_translation": false,
+          "translation": "Profile and rates"
+        },
+        "rescue": {
+          "english": "Rescue",
+          "max_length": 6,
+          "needs_translation": false,
+          "translation": "Rescue"
+        },
+        "blackbox": {
+          "english": "Blackbox",
+          "max_length": 8,
+          "needs_translation": false,
+          "translation": "Blackbox"
+        },
+        "backup": {
+          "english": "Backup battery",
+          "max_length": 14,
+          "needs_translation": false,
+          "translation": "Backup battery"
+        },
+        "none": {
+          "english": "None",
+          "max_length": 4,
+          "needs_translation": false,
+          "translation": "None"
+        },
+        "next_steps": {
+          "english": "After the model is created:",
+          "max_length": 27,
+          "needs_translation": false,
+          "translation": "After the model is created:"
+        },
+        "next_module": {
+          "english": "1. Model > RF system: turn the module on and bind.",
+          "max_length": 50,
+          "needs_translation": false,
+          "translation": "1. Model > RF system: turn the module on and bind."
+        },
+        "next_task": {
+          "english": "2. Model > Lua: turn on Rotorflight [Background].",
+          "max_length": 49,
+          "needs_translation": false,
+          "translation": "2. Model > Lua: turn on Rotorflight [Background]."
+        },
+        "next_setup": {
+          "english": "3. Rotorflight > Wizards > Model setup: set up the helicopter.",
+          "max_length": 62,
+          "needs_translation": false,
+          "translation": "3. Rotorflight > Wizards > Model setup: set up the helicopter."
+        },
+        "sticks_title": {
+          "english": "Before you start",
+          "max_length": 16,
+          "needs_translation": false,
+          "translation": "Before you start"
+        },
+        "sticks_message": {
+          "english": "System > Sticks > First four channels fixed must be OFF while the model is made. If you change it, start this wizard again.",
+          "max_length": 123,
+          "needs_translation": false,
+          "translation": "System > Sticks > First four channels fixed must be OFF while the model is made. If you change it, start this wizard again."
+        },
+        "sticks_open": {
+          "english": "Open Sticks",
+          "max_length": 11,
+          "needs_translation": false,
+          "translation": "Open Sticks"
+        },
+        "sticks_off": {
+          "english": "It is OFF",
+          "max_length": 9,
+          "needs_translation": false,
+          "translation": "It is OFF"
+        },
+        "locked": {
+          "english": "The model has these switches now. To change them, go back once more and pick Rotorflight again.",
+          "max_length": 95,
+          "needs_translation": false,
+          "translation": "The model has these switches now. To change them, go back once more and pick Rotorflight again."
+        },
+        "tuning": {
+          "english": "Knob and trims",
+          "max_length": 14,
+          "needs_translation": false,
+          "translation": "Knob and trims"
+        },
+        "next_sticks": {
+          "english": "4. First four channels fixed can go back ON.",
+          "max_length": 44,
+          "needs_translation": false,
+          "translation": "4. First four channels fixed can go back ON."
+        }
+      },
       "setup_wizard": {
         "name": {
           "english": "Setup Wizard",
