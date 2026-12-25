@@ -8,7 +8,7 @@
 --
 -- Nothing in this file talks to the radio or the flight controller. It is a table and
 -- arithmetic, so the tuning surface, the settings page and the desktop harness
--- (bin/inflight_functions/verify_inflight_functions.lua) all read the same thing.
+-- (bin/inflight/verify_inflight.lua) all read the same thing.
 --
 -- Ported from the EdgeTX suite's widgets/dashboard/inflight/functions.lua. One difference: the
 -- radio side is an Ethos Var instead of an EdgeTX global variable. Both put 5.12 us per percent
@@ -122,7 +122,7 @@ local NAMES = {
 
 -- The value range the Configurator's adjustments page uses: the bounds a standard slot is written
 -- with. Indexed by id.
-local MIN = {1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 25, 25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -300, -300, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 25, 25}
+local MIN = {1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 25, 25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, -300, -300, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 25, 25}
 local MAX = {6, 6, 4, 3, 255, 255, 255, 255, 255, 255, 100, 100, 100, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 0, 0, 250, 250, 250, 250, 250, 250, 250, 1000, 1000, 2500, 250, 250, 250, 200, 200, 255, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 250, 200, 250, 300, 300, 250, 250, 255, 255, 255, 255, 250, 250, 250, 250, 250, 250, 100, 100, 10000, 250, 6, 200, 200}
 
 -- Where the firmware's own table (fc/rc_adjustments.c, ADJ_ENTRY) allows a wider range: its upper
@@ -311,7 +311,7 @@ function M.usToBand(us, bands)
   if us == nil or type(bands) ~= "table" then return nil end
   for i = 1, #bands do
     local band = bands[i]
-    if type(band) == "table" and us >= band.min and us <= band.max then return i end
+    if type(band) == "table" and us >= band.min and us < band.max then return i end
   end
   return nil
 end
@@ -350,6 +350,18 @@ end
 -- microseconds each (fc/rc_modes.h, isRangeUsable).
 local FIRMWARE_WINDOW_MIN_US = 875
 local FIRMWARE_WINDOW_MAX_US = 2125
+
+-- Ids the firmware has no adjustment entry for (ADJ_ENTRY), so a slot naming one never runs: the
+-- firmware skips an entry without a name (fc/rc_adjustments.c). Checked at release/4.6.0 and master.
+M.NO_ENTRY = {[30] = true, [31] = true}
+
+--- Whether a window holds the value channel's resting centre (1500 us). The firmware tests the level of
+-- the channel, not a change, with start inclusive and end exclusive (rc_modes.h, isRangeActive). A
+-- stepped window that holds the centre steps its parameter on its own, every REPEAT_DELAY.
+function M.windowHoldsRest(window)
+  local low, high = M.windowBounds(window)
+  return low ~= nil and low <= CENTRE_US and CENTRE_US < high
+end
 
 --- A window's microsecond bounds as the flight controller reads them, or nil for a window it never
 -- reads: malformed, empty, reversed, or reaching past the range above.
@@ -406,6 +418,7 @@ local AUX_MEMBER_BASE = 5
 -- The receiver map is 8 bytes (RX_MAPPABLE_CHANNEL_COUNT), five of them the sticks, so it names
 -- AUX1, AUX2 and AUX3 and stops.
 local MAPPED_AUX_COUNT = 3
+local MAP_KEYS = {"aux1", "aux2", "aux3"}
 
 M.AUX_FIELD_COUNT = AUX_FIELD_COUNT
 M.AUX_MEMBER_BASE = AUX_MEMBER_BASE
@@ -446,7 +459,10 @@ function M.wireToAuxField(wire, map)
   -- With a receiver map, fields 0..2 are the map's AUX1..AUX3 and nothing else reaches them. Without
   -- one, auxToWireChannel uses the default order for them, so the inverse has to as well.
   if field < 0 then return nil end
-  if type(map) == "table" and field < MAPPED_AUX_COUNT then return nil end
+  -- A field the map sets explicitly is reached through the map only; its default is not reached.
+  if type(map) == "table" and field < MAPPED_AUX_COUNT and tonumber(map[MAP_KEYS[field + 1]]) ~= nil then
+    return nil
+  end
   if field > (AUX_FIELD_COUNT - 1) then return nil end
   return field
 end

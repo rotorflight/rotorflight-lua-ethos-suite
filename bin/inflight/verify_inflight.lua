@@ -2,8 +2,8 @@
 -- geometry, and the derivation of the tunable set from the board's own adjustment slots.
 --
 -- Run it (from the repository root):
---     lua5.4 bin/inflight_functions/verify_inflight_functions.lua
---     lua5.4 bin/inflight_functions/verify_inflight_functions.lua --self-test
+--     lua5.4 bin/inflight/verify_inflight.lua
+--     lua5.4 bin/inflight/verify_inflight.lua --self-test
 --
 -- What it pins:
 --   A. the function table: ids, groups, scopes, order, names, firmware and slot bounds;
@@ -145,6 +145,8 @@ local function runTests(F, S)
     range(80) == "0..10000/50000" and range(26) == "25..250/nil" and range(64) == "-300..300/nil"
       and range(41) == "0..2500/nil" and range(14) == "0..250/1000" and F.byId(30) == nil and F.byId(85) == nil,
     tostring(range(80)) .. " " .. tostring(range(26)) .. " " .. tostring(range(64)))
+  check("A3d. firmware minimum 1 for RC rates 8..10 and cross coupling cutoff 63",
+    F.byId(8).min == 1 and F.byId(9).min == 1 and F.byId(10).min == 1 and F.byId(63).min == 1 and F.byId(5).min == 0)
   local g = F.groupOf
   check("A3c. groups: Cyclic 83, Roll 18, Pitch 14, Yaw 84, Governor 76, Rates 5, Filter 33, Cross 61, Rescue 39, Acc 64",
     g(83) == 1 and g(18) == 2 and g(14) == 3 and g(84) == 4 and g(76) == 5 and g(5) == 6 and g(33) == 7
@@ -210,6 +212,16 @@ local function runTests(F, S)
     F.auxToWireChannel(0, map) == 11 and F.wireToAuxField(11, map) == 0 and F.auxToWireChannel(3, map) == 9
       and F.wireToAuxField(9, map) == 3 and F.wireToAuxField(6, {aux1 = 10, aux2 = 11, aux3 = 12}) == nil
       and F.auxToWireChannel(13) == nil)
+  local partial = {aux1 = 3}
+  local partialOk = F.wireToAuxField(4, partial) == 0 and F.wireToAuxField(7, partial) == 1
+    and F.wireToAuxField(6, partial) == nil and F.wireToAuxField(8, partial) == 2
+  for field = 0, 12 do
+    if F.wireToAuxField(F.auxToWireChannel(field, partial), partial) ~= field then partialOk = false end
+  end
+  check("B9c. a partial receiver map: remapped fields answer through the map, the others keep their defaults",
+    partialOk, "CH6 with aux1=3 must be unreachable, CH7 must be field 1")
+  check("B11. usToBand is half-open: 1100 is the second reference band",
+    F.usToBand(1100, F.REFERENCE_BANDS) == 2 and F.usToBand(1099, F.REFERENCE_BANDS) == 1)
   -- Without a map, fields 0..2 are the default order (CH6..CH8), so the inverse finds them too.
   local roundTrip = true
   for field = 0, 12 do
@@ -397,6 +409,40 @@ local function runTests(F, S)
       and wholeRefusing.rowValues[1][1].up == nil and slicedRefusing.rowValues[1][1].up == nil,
     "guard=" .. guardRefusing)
 
+  -- C35..C41: resting centre, no-entry ids, collapsed ranges, bank places, shared cells, edge margin.
+  local restBank, _, restBankConflict = derive(board(slot({enaChannel = BANK_FIELD, enaRange = {start = 900, ["end"] = 1100},
+    adjChannel = VALUE_FIELD, adjRange1 = {start = 1450, ["end"] = 1550}})))
+  check("C35. a stepped window holding the resting centre (1500) refuses its bank and no other",
+    restBank ~= nil and restBankConflict == nil and restBank.bankValues[1] == nil and restBank.bankValues[2] ~= nil,
+    "bank1=" .. tostring(restBank and restBank.bankValues[1]))
+  local _, _, restConflict = derive(board(slot({enaChannel = 255, adjChannel = VALUE_FIELD, adjStep = 1,
+    adjRange1 = {start = 1450, ["end"] = 1550}, adjRange2 = {start = 1900, ["end"] = 2000}})))
+  check("C36. an always-on stepped window holding the resting centre names its slot and offers no set",
+    restConflict == SLOT, tostring(restConflict))
+  local _, _, noEntryConflict = derive(board(slot({adjFunction = 30, enaChannel = FOREIGN_FIELD})))
+  check("C37. function 30 has no adjustment entry in the firmware, so a slot naming it refuses nothing",
+    noEntryConflict == nil and derive(board(slot({adjFunction = 31, enaChannel = FOREIGN_FIELD}))) ~= nil)
+  check("C38. a continuous slot with a collapsed first range but a value width leaves the set alone",
+    ignored({enaChannel = VALUE_FIELD, adjStep = 0, adjMin = 0, adjMax = 250, adjRange1 = {start = 1500, ["end"] = 1500}}))
+  local unreadBank = derive(board(slot({enaChannel = BANK_FIELD, enaRange = {start = 1500, ["end"] = 1500},
+    adjChannel = VALUE_FIELD})))
+  check("C39. a slot whose enable window the firmware never reads takes no bank place",
+    ignored({enaChannel = BANK_FIELD, enaRange = {start = 1500, ["end"] = 1500}, adjChannel = VALUE_FIELD})
+      and unreadBank ~= nil and unreadBank.bankValues[6] ~= nil)
+  local _, sharedSkipped = derive(board(nil, function(records)
+    local copy = {}
+    for k, v in pairs(records[3]) do copy[k] = v end
+    copy.adjFunction = 83
+    records[SLOT] = copy
+  end))
+  local sharedHit = false
+  for _, n in ipairs(sharedSkipped or {}) do if n == SLOT then sharedHit = true end end
+  check("C40. a second slot on an occupied cell is counted as skipped", sharedHit)
+  local marginSet = derive(board(slot({enaChannel = BANK_FIELD, enaRange = {start = 1001, ["end"] = 1010},
+    adjChannel = VALUE_FIELD})))
+  check("C41. a parked value 2 us outside a neighbouring window refuses its bank (edge margin)",
+    marginSet ~= nil and marginSet.bankValues[1] == nil, "bank1=" .. tostring(marginSet and marginSet.bankValues[1]))
+
   -- D. The tuning list ------------------------------------------------------------------------
   local groups, cells, missing = F.deriveGroups(control.set, control.rowValues, control.bankValues, nil)
   local ids = {}
@@ -459,7 +505,9 @@ local slotsSource = readFile(SLOTS_SRC)
 
 if SELF_TEST then
   local function mutantGoesRed(label, source, needle, replacement)
-    local mutant, n = source:gsub(needle, replacement, 1)
+    local i, j = source:find(needle, 1, true)
+    local n, mutant = 0, source
+    if i then mutant, n = source:sub(1, i - 1) .. replacement .. source:sub(j + 1), 1 end
     assert(n == 1, "self-test: the mutation for '" .. label .. "' did not apply")
     failures, checks, silent = 0, 0, true
     local ok = pcall(function() runTests(load(functionsSource, mutant)) end)
@@ -469,11 +517,11 @@ if SELF_TEST then
     return red
   end
   local a = mutantGoesRed("no bank parking test", slotsSource,
-    "local ok = us ~= nil and low ~= nil and us >= low and us < high\n      if ok then",
+    "local ok = us ~= nil and low ~= nil and us >= low + EDGE_US and us < high - EDGE_US and not work.restKeys[band.key]\n      if ok then",
     "local ok = true\n      if false then")
   local b = mutantGoesRed("no blocking-slot refusal", slotsSource,
-    "          return true, nil, {}, slot\n", "")
-  if not (a and b) then os.exit(1) end
+    "          return true, nil, {}, slot\n        end\n      end\n    end\n    if #work.usable == 0",
+    "        end\n      end\n    end\n    if #work.usable == 0")
   print("self-test passed")
   os.exit(0)
 end

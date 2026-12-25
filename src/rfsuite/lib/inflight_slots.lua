@@ -20,6 +20,10 @@ if package.loaded["rfsuite.lib.inflight_slots"] then
 end
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+-- The margin, in microseconds, that a bank's parked value and a foreign window's edge keep from each
+-- other. Ethos sends channel values rounded to whole CRSF steps, so an exact comparison can read a
+-- value on the wrong side of a window edge (2 to 3 us off on the pilot's board, Manuel's review).
+local EDGE_US = 3
 local Functions = requireModule("lib/inflight_functions.lua")
 
 local M = {}
@@ -98,7 +102,7 @@ function M.newDerivation(records, map, bankChannel, valueChannel)
     phase = "scan", at = 0,
     usable = {}, usableSlot = {}, skipped = {}, alwaysWindows = {},
     bands = {}, bandSeen = {}, rows = {}, rowSeen = {},
-    enableWindows = {}, enableSeen = {}, refusedBank = {},
+    enableWindows = {}, enableSeen = {}, refusedBank = {}, restKeys = {},
     set = {}, rowValues = {}, cellRecord = {}, bankWindows = {}, cells = {}, placed = 0,
   }
 end
@@ -119,21 +123,31 @@ function M.deriveStep(work, budget)
       taken = taken + 1
       local slot = work.at
       local record = work.records[slot]
-      if type(record) == "table" and (tonumber(record.adjFunction) or 0) ~= 0 then
+      if type(record) == "table" and (tonumber(record.adjFunction) or 0) ~= 0
+        and not Functions.NO_ENTRY[tonumber(record.adjFunction) or 0] then
         local enableCh = Functions.auxToWireChannel(record.enaChannel, work.map)
         local valueCh = Functions.auxToWireChannel(record.adjChannel, work.map)
         -- The firmware runs a slot with enable field 255 whatever the enable channel carries.
         -- Fields 13..254 index past the channels the board has; treating them as always on is the
         -- safe superset.
         local alwaysOn = (tonumber(record.enaChannel) or 0) >= Functions.AUX_FIELD_COUNT
-        -- A continuous slot with no value width still runs. The firmware starts from the cached value,
-        -- and only constrains it to adjMin..adjMax, so it sets its parameter to adjMin on every pass it
-        -- is enabled (fc/rc_adjustments.c: adjval from the cache, :364 width test, :374 constrain). On the
-        -- pair it cannot be left out of the set, so it refuses the set and is named, as a foreign slot does.
-        local continuousNoWidth = (tonumber(record.adjStep) or 0) <= 0 and continuousWindow(record) == nil
+        -- A continuous slot whose value range has no width still runs. The firmware starts from the value
+        -- it remembers and only constrains it to adjMin..adjMax, so it sets the parameter to adjMin once,
+        -- when the remembered value differs (fc/rc_adjustments.c: :321 start from the cache, :364 width
+        -- test, :374 constrain, :376 write on a change). On the pair it cannot be left out of the set, so
+        -- it refuses the set and is named, as a foreign slot does. A collapsed first range with a value
+        -- width leaves the remembered value alone unless it lies outside the range (not refused here).
+        local valueWidth = (tonumber(record.adjMax) or 0) - (tonumber(record.adjMin) or 0)
+        local continuousNoWidth = (tonumber(record.adjStep) or 0) <= 0 and valueWidth <= 0
         local onPair = valueCh == work.valueCh or valueCh == work.bankCh
           or (enableCh ~= nil and (enableCh == work.valueCh or enableCh == work.bankCh))
         if continuousNoWidth and onPair and (alwaysOn or Functions.windowBounds(record.enaRange) ~= nil) then
+          return true, nil, {}, slot
+        end
+        -- An always-on stepped window that holds the channel's resting centre steps its parameter
+        -- whatever the bank does, so no set is offered and the slot is named.
+        if alwaysOn and valueCh == work.valueCh and (tonumber(record.adjStep) or 0) > 0
+          and (Functions.windowHoldsRest(record.adjRange1) or Functions.windowHoldsRest(record.adjRange2)) then
           return true, nil, {}, slot
         end
         if alwaysOn and valueCh == work.valueCh then
@@ -149,12 +163,17 @@ function M.deriveStep(work, budget)
             local low, high = continuousWindow(record)
             if low ~= nil then work.alwaysWindows[#work.alwaysWindows + 1] = {low = low, high = high, slot = record} end
           end
-        elseif enableCh == work.bankCh and valueCh == work.valueCh then
+        elseif enableCh == work.bankCh and valueCh == work.valueCh and Functions.windowBounds(record.enaRange) ~= nil then
           -- Every enable window of the pair, stepped or continuous: the board runs each slot whose
           -- window holds the bank channel, and a continuous one then follows the value channel.
           -- The id is not checked against the table: a newer firmware can carry a function the
           -- table does not name yet, and it still fires.
           local enableKey = windowKey(record.enaRange)
+          -- A stepped window holding the resting centre steps the bank's parameter while the bank is parked.
+          if enableKey ~= nil and (tonumber(record.adjStep) or 0) > 0
+            and (Functions.windowHoldsRest(record.adjRange1) or Functions.windowHoldsRest(record.adjRange2)) then
+            work.restKeys[enableKey] = true
+          end
           local continuous = (tonumber(record.adjStep) or 0) <= 0
           local seen = enableKey ~= nil and work.enableSeen[enableKey] or nil
           if seen ~= nil then
@@ -242,11 +261,11 @@ function M.deriveStep(work, budget)
       local value = work.bankValues[bank]
       local us = value ~= nil and Functions.valueToUs(value) or nil
       local low, high = Functions.windowBounds({start = band.min, ["end"] = band.max})
-      local ok = us ~= nil and low ~= nil and us >= low and us < high
+      local ok = us ~= nil and low ~= nil and us >= low + EDGE_US and us < high - EDGE_US and not work.restKeys[band.key]
       if ok then
         for i = 1, #work.enableWindows do
           local window = work.enableWindows[i]
-          if (window.key ~= band.key or window.continuous) and us >= window.low and us < window.high then
+          if (window.key ~= band.key or window.continuous) and us >= window.low - EDGE_US and us < window.high + EDGE_US then
             ok = false
             break
           end
@@ -293,7 +312,10 @@ function M.deriveStep(work, budget)
         work.set[bank] = work.set[bank] or {}
         -- The first slot names a cell it shares. Two slots on the same window pair are stepped
         -- BOTH by the board, so the cross-check refuses that step rather than guess.
-        if work.set[bank][row] == nil then
+        if work.set[bank][row] ~= nil then
+          -- Two slots on one cell: the board steps both and the cell names neither. Counted as skipped.
+          work.skipped[#work.skipped + 1] = work.usableSlot[work.at]
+        else
           work.set[bank][row] = math.floor(tonumber(record.adjFunction) or 0)
           work.rowValues[bank] = work.rowValues[bank] or {}
           work.rowValues[bank][row] = {
@@ -346,10 +368,10 @@ function M.deriveStep(work, budget)
         local usDown = values.down ~= nil and Functions.valueToUs(values.down) or nil
         -- The slot's own increment window holds its increment value by construction; its own
         -- decrement window holding it is a decrement, because the board tests that one first.
-        if usUp ~= nil and (foreign or window.down) and usUp >= window.low and usUp < window.high then
+        if usUp ~= nil and (foreign or window.down) and usUp >= window.low - EDGE_US and usUp < window.high + EDGE_US then
           values.up = nil
         end
-        if usDown ~= nil and foreign and usDown >= window.low and usDown < window.high then
+        if usDown ~= nil and foreign and usDown >= window.low - EDGE_US and usDown < window.high + EDGE_US then
           values.down = nil
         end
       end
