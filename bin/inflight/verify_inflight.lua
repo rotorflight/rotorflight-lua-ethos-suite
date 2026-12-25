@@ -440,6 +440,16 @@ local function runTests(F, S)
   check("C40. a second slot on an occupied cell is counted as skipped", sharedHit)
   local marginSet = derive(board(slot({enaChannel = BANK_FIELD, enaRange = {start = 1001, ["end"] = 1010},
     adjChannel = VALUE_FIELD})))
+  local sharedDown = derive(board(nil, function(records)
+    local copy = {}
+    for k, v in pairs(records[3]) do copy[k] = v end
+    copy.adjFunction = 83
+    copy.adjRange1 = {start = 1200, ["end"] = 1250} -- same increment window, a different decrement window
+    records[SLOT] = copy
+  end))
+  check("C42. two slots sharing an increment window leave their cell with neither direction",
+    sharedDown ~= nil and sharedDown.rowValues[1][1].up == nil and sharedDown.rowValues[1][1].down == nil,
+    "down=" .. tostring(sharedDown and sharedDown.rowValues[1][1].down))
   check("C41. a parked value 2 us outside a neighbouring window refuses its bank (edge margin)",
     marginSet ~= nil and marginSet.bankValues[1] == nil, "bank1=" .. tostring(marginSet and marginSet.bankValues[1]))
 
@@ -510,9 +520,12 @@ if SELF_TEST then
     if i then mutant, n = source:sub(1, i - 1) .. replacement .. source:sub(j + 1), 1 end
     assert(n == 1, "self-test: the mutation for '" .. label .. "' did not apply")
     failures, checks, silent = 0, 0, true
-    local ok = pcall(function() runTests(load(functionsSource, mutant)) end)
+    -- Red only when the intended checks fail. A crash (a syntax error in the mutant, or an error
+    -- inside a check) is not a detection and does not count.
+    local ok, err = pcall(function() runTests(load(functionsSource, mutant)) end)
     silent = false
-    local red = (not ok) or failures > 0
+    if not ok then print("        " .. tostring(err)) end
+    local red = ok and failures > 0
     print((red and "ok    " or "FAIL  ") .. "self-test: " .. label .. " goes red (" .. failures .. " failed)")
     return red
   end
@@ -522,6 +535,7 @@ if SELF_TEST then
   local b = mutantGoesRed("no blocking-slot refusal", slotsSource,
     "          return true, nil, {}, slot\n        end\n      end\n    end\n    if #work.usable == 0",
     "        end\n      end\n    end\n    if #work.usable == 0")
+  if not (a and b) then os.exit(1) end
   print("self-test passed")
   os.exit(0)
 end

@@ -313,7 +313,10 @@ function M.deriveStep(work, budget)
         -- The first slot names a cell it shares. Two slots on the same window pair are stepped
         -- BOTH by the board, so the cross-check refuses that step rather than guess.
         if work.set[bank][row] ~= nil then
-          -- Two slots on one cell: the board steps both and the cell names neither. Counted as skipped.
+          -- Two slots on one cell: the board steps both, so the cell names neither, in either direction.
+          -- The cell keeps no direction, which takes it out of the groups whatever the two decrement
+          -- windows are. The second slot is counted as skipped.
+          if work.rowValues[bank] and work.rowValues[bank][row] then work.rowValues[bank][row] = {} end
           work.skipped[#work.skipped + 1] = work.usableSlot[work.at]
         else
           work.set[bank][row] = math.floor(tonumber(record.adjFunction) or 0)
