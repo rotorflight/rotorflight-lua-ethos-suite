@@ -126,6 +126,16 @@ function M.deriveStep(work, budget)
         -- Fields 13..254 index past the channels the board has; treating them as always on is the
         -- safe superset.
         local alwaysOn = (tonumber(record.enaChannel) or 0) >= Functions.AUX_FIELD_COUNT
+        -- A continuous slot with no value width still runs. The firmware starts from the cached value,
+        -- and only constrains it to adjMin..adjMax, so it sets its parameter to adjMin on every pass it
+        -- is enabled (fc/rc_adjustments.c: adjval from the cache, :364 width test, :374 constrain). On the
+        -- pair it cannot be left out of the set, so it refuses the set and is named, as a foreign slot does.
+        local continuousNoWidth = (tonumber(record.adjStep) or 0) <= 0 and continuousWindow(record) == nil
+        local onPair = valueCh == work.valueCh or valueCh == work.bankCh
+          or (enableCh ~= nil and (enableCh == work.valueCh or enableCh == work.bankCh))
+        if continuousNoWidth and onPair and (alwaysOn or Functions.windowBounds(record.enaRange) ~= nil) then
+          return true, nil, {}, slot
+        end
         if alwaysOn and valueCh == work.valueCh then
           -- Fires in every bank. Its windows refuse the step directions they hold (phase "cross").
           work.skipped[#work.skipped + 1] = slot
@@ -260,9 +270,14 @@ function M.deriveStep(work, budget)
       local record = work.usable[work.at]
       local bank = work.bandIndex[windowKey(record.enaRange) or ""]
       local row = work.rowIndex[windowKey(record.adjRange2) or ""]
-      if bank ~= nil and work.refusedBank[bank] then
+      local refused = bank ~= nil and work.refusedBank[bank] == true
+      if refused then
         work.skipped[#work.skipped + 1] = work.usableSlot[work.at]
         bank = nil
+      elseif bank == nil or row == nil then
+        -- A slot past the six banks or the six rows cannot be stepped, so it is counted as skipped. Its
+        -- windows still enter the cross-check below when its bank is kept, because the board fires it too.
+        work.skipped[#work.skipped + 1] = work.usableSlot[work.at]
       end
       if bank ~= nil then
         -- Both windows of every usable slot of the bank, placed or not: the cross-check has to
@@ -313,29 +328,32 @@ function M.deriveStep(work, budget)
     -- A value the board would read as a SECOND slot of the same bank is refused. The firmware
     -- fires every active slot whose window holds the value, decrement window first, so a value aimed
     -- at one window that also sits inside another would step two parameters at once.
+    -- One unit per window compared. A cell with more windows than a slice allows is continued in the
+    -- next slice from the window after the last one compared (work.win), so no slice exceeds its budget
+    -- and no window is skipped.
+    work.win = work.win or 0
     while work.at < #work.cells do
       local cell = work.cells[work.at + 1]
       local windows = work.bankWindows[cell.bank]
-      -- Extra windows cost extra budget: always-on slots can enlarge every bank.
-      local cost = math.ceil(#windows / (Functions.ROW_COUNT * 2))
-      if budget ~= nil and (taken >= budget or (taken > 0 and taken + cost > budget)) then return false, nil, nil end
-      work.at, taken = work.at + 1, taken + cost
       local values = work.rowValues[cell.bank][cell.row]
       local own = work.cellRecord[cell.bank][cell.row]
-      local usUp = values.up ~= nil and Functions.valueToUs(values.up) or nil
-      local usDown = values.down ~= nil and Functions.valueToUs(values.down) or nil
-      for i = 1, #windows do
-        local window = windows[i]
+      while work.win < #windows do
+        if budget ~= nil and taken >= budget then return false, nil, nil end
+        work.win, taken = work.win + 1, taken + 1
+        local window = windows[work.win]
         local foreign = window.slot ~= own
+        local usUp = values.up ~= nil and Functions.valueToUs(values.up) or nil
+        local usDown = values.down ~= nil and Functions.valueToUs(values.down) or nil
         -- The slot's own increment window holds its increment value by construction; its own
         -- decrement window holding it is a decrement, because the board tests that one first.
         if usUp ~= nil and (foreign or window.down) and usUp >= window.low and usUp < window.high then
-          values.up, usUp = nil, nil
+          values.up = nil
         end
         if usDown ~= nil and foreign and usDown >= window.low and usDown < window.high then
-          values.down, usDown = nil, nil
+          values.down = nil
         end
       end
+      work.at, work.win = work.at + 1, 0
     end
     return true, {bands = work.outBands, bankValues = work.bankValues, records = work.cellRecord,
                   set = work.set, rowValues = work.rowValues, placed = work.placed}, work.skipped

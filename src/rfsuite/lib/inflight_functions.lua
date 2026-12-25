@@ -443,7 +443,10 @@ function M.wireToAuxField(wire, map)
     if tonumber(map.aux3) == wire0 then return 2 end
   end
   local field = wire0 - AUX_MEMBER_BASE
-  if field < MAPPED_AUX_COUNT then return nil end
+  -- With a receiver map, fields 0..2 are the map's AUX1..AUX3 and nothing else reaches them. Without
+  -- one, auxToWireChannel uses the default order for them, so the inverse has to as well.
+  if field < 0 then return nil end
+  if type(map) == "table" and field < MAPPED_AUX_COUNT then return nil end
   if field > (AUX_FIELD_COUNT - 1) then return nil end
   return field
 end
@@ -552,12 +555,14 @@ function M.filterGroups(all, stored)
       present[entry.id] = true
       if wanted[entry.id] then
         if kept == nil then
-          kept = {index = group.index, id = group.id, name = group.name, entries = {}, scopes = group.scopes}
+          kept = {index = group.index, id = group.id, name = group.name, entries = {}, scopes = {}}
           groups[#groups + 1] = kept
         end
         local copy = {id = entry.id, name = entry.name, bank = entry.bank, row = entry.row,
           up = entry.up, down = entry.down, group = #groups, index = #kept.entries + 1}
         kept.entries[#kept.entries + 1] = copy
+        -- The scopes of the retained entries only, as the derivation would have built them.
+        kept.scopes[M.scopeOf(copy.id) or "global"] = true
         cells[copy.bank] = cells[copy.bank] or {}
         cells[copy.bank][copy.row] = copy
       end

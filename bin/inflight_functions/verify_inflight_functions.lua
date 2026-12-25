@@ -208,7 +208,15 @@ local function runTests(F, S)
   local map = {aux1 = 10, aux2 = 5, aux3 = 6}
   check("B9. fields 0..2 go through the receiver map, 3 and up are the identity",
     F.auxToWireChannel(0, map) == 11 and F.wireToAuxField(11, map) == 0 and F.auxToWireChannel(3, map) == 9
-      and F.wireToAuxField(9, map) == 3 and F.wireToAuxField(6) == nil and F.auxToWireChannel(13) == nil)
+      and F.wireToAuxField(9, map) == 3 and F.wireToAuxField(6, {aux1 = 10, aux2 = 11, aux3 = 12}) == nil
+      and F.auxToWireChannel(13) == nil)
+  -- Without a map, fields 0..2 are the default order (CH6..CH8), so the inverse finds them too.
+  local roundTrip = true
+  for field = 0, 12 do
+    if F.wireToAuxField(F.auxToWireChannel(field)) ~= field then roundTrip = false end
+  end
+  check("B9b. with no receiver map, every AUX field round-trips through its wire channel", roundTrip
+    and F.wireToAuxField(6) == 0 and F.wireToAuxField(5) == nil)
   check("B10. a raw channel reading of 512 is 1756 us", F.channelRawToUs(512) == 1756 and F.channelRawToUs(5000) == nil)
 
   -- C. Derivation -----------------------------------------------------------------------------
@@ -264,7 +272,10 @@ local function runTests(F, S)
     refuses(continuous(0, 5, 1715)))
   check("C19. ... with a margin (16 us) ending exactly at the window it refuses nothing (exclusive bound)",
     ignored(continuous(0, 6, 1715)))
-  check("C20. ... with no value width it never sets anything", ignored(continuous(7, 7, 1400)))
+  check("C20. a continuous slot with no value width still sets its parameter to adjMin when enabled, so it refuses the set",
+    refuses(continuous(7, 7, 1400)))
+  check("C20b. ... unless its enable window is never read, which leaves it inactive",
+    ignored({enaChannel = VALUE_FIELD, adjStep = 0, adjMin = 7, adjMax = 7, enaRange = {start = 1500, ["end"] = 1500}}))
 
   -- C21..C24: always-on slots on the value channel fire in every bank.
   local upUs = F.valueToUs(control.rowValues[1][1].up)
@@ -322,6 +333,70 @@ local function runTests(F, S)
   check("C29. a derivation in slices of 4 gives the same 36 cells", result ~= nil and result.placed == 36 and slices > 10,
     "slices=" .. slices)
 
+  -- C30..C32: every usable slot is placed or counted as skipped. Past the six banks or the six rows a
+  -- slot cannot be stepped, and it must not vanish from the count.
+  local USABLE = 37 -- the standard board's 36 cells plus the one extra stepped slot below
+  local function plusSlot(fields)
+    return board(slot(fields))
+  end
+  local function countOf(result, skipped)
+    return ((result and result.placed) or 0) + #skipped
+  end
+  local seventhBankFields = {enaChannel = BANK_FIELD, enaRange = {start = 1450, ["end"] = 1500},
+    adjChannel = VALUE_FIELD, adjRange1 = {start = 1000, ["end"] = 1100}, adjRange2 = {start = 1925, ["end"] = 1975},
+    adjStep = 5}
+  local seventhBank, seventhBankSkipped = derive(plusSlot(seventhBankFields))
+  check("C30. a seventh enable window is counted as skipped, not dropped",
+    seventhBank ~= nil and countOf(seventhBank, seventhBankSkipped) == USABLE,
+    "placed + skipped = " .. tostring(countOf(seventhBank, seventhBankSkipped)))
+  -- Banks are taken in rising microseconds, six of them. The new window (1450..1500) lies between the
+  -- standard ones, so the highest standard bank (bank 6, slots 33 to 38) is the one that falls out, and
+  -- all six of its slots are counted as skipped.
+  check("C31. the six slots of the highest enable window (bank 6, slots 33 to 38) are counted as skipped",
+    seventhBankSkipped ~= nil and #seventhBankSkipped == 6 and seventhBankSkipped[1] == 33
+      and seventhBankSkipped[6] == 38,
+    tostring(seventhBankSkipped and seventhBankSkipped[1]))
+  local seventhRowFields = {enaChannel = BANK_FIELD, enaRange = {start = 900, ["end"] = 1100},
+    adjChannel = VALUE_FIELD, adjRange1 = {start = 1000, ["end"] = 1100}, adjRange2 = {start = 2000, ["end"] = 2050},
+    adjStep = 5}
+  local seventhRow, seventhRowSkipped = derive(plusSlot(seventhRowFields))
+  check("C32. a seventh increment window leaves one row unplaced, counted as skipped",
+    seventhRow ~= nil and countOf(seventhRow, seventhRowSkipped) == USABLE and #seventhRowSkipped >= 1,
+    "placed + skipped = " .. tostring(countOf(seventhRow, seventhRowSkipped)))
+
+  -- C33: a budgeted cross-check gives the same answer as the whole one, cell windows and all.
+  local function sameRows(a, b)
+    if a == nil or b == nil then return false end
+    for bank = 1, 6 do
+      for row = 1, 6 do
+        local x = a.rowValues[bank] and a.rowValues[bank][row]
+        local y = b.rowValues[bank] and b.rowValues[bank][row]
+        if (x == nil) ~= (y == nil) then return false end
+        if x and (x.up ~= y.up or x.down ~= y.down) then return false end
+      end
+    end
+    return true
+  end
+  local function sliced(records, budget)
+    local work = S.newDerivation(records, nil, BANK, VALUE)
+    local done, result, guard = false, nil, 0
+    repeat
+      done, result = S.deriveStep(work, budget)
+      guard = guard + 1
+    until done or guard > 5000
+    return result, guard
+  end
+  local refusing = board(slot({enaChannel = 255, adjChannel = VALUE_FIELD, adjStep = 1, adjRange1 = {start = 1500, ["end"] = 1500},
+    adjRange2 = {start = second, ["end"] = second + 5}}))
+  local wholeRefusing = derive(refusing)
+  local slicedRefusing, guardRefusing = sliced(refusing, 1)
+  check("C33. one-unit slices give the same cross-check as the whole derivation (control board)",
+    sameRows(control, sliced(board(nil), 1)) and guardRefusing < 5000)
+  check("C34. one-unit slices give the same refusal as the whole derivation (always-on board)",
+    wholeRefusing ~= nil and slicedRefusing ~= nil and sameRows(wholeRefusing, slicedRefusing)
+      and wholeRefusing.rowValues[1][1].up == nil and slicedRefusing.rowValues[1][1].up == nil,
+    "guard=" .. guardRefusing)
+
   -- D. The tuning list ------------------------------------------------------------------------
   local groups, cells, missing = F.deriveGroups(control.set, control.rowValues, control.bankValues, nil)
   local ids = {}
@@ -368,6 +443,15 @@ local function runTests(F, S)
   local fewerTotal = 0
   for _, g in ipairs(fewer) do fewerTotal = fewerTotal + #g.entries end
   check("D10. a refused bank contributes no entries", fewerTotal == 30, "total=" .. fewerTotal)
+  -- D11: a filtered group carries the scopes of the entries it keeps, not the board's, and the board's
+  -- own groups are not changed by filtering.
+  local mixed = F.deriveGroups({[1] = {49, 76}},
+    {[1] = {[1] = {up = 40, down = -40}, [2] = {up = 30, down = -30}}}, {[1] = 0}, nil)
+  local kept11 = F.filterGroups(mixed, "76")
+  check("D11. a filtered group keeps only the scopes of the entries it retains",
+    #kept11 == 1 and kept11[1].scopes.global == true and kept11[1].scopes.pid == nil
+      and mixed[1].scopes.pid == true and mixed[1].scopes.global == true,
+    "kept pid=" .. tostring(kept11[1] and kept11[1].scopes.pid) .. " board pid=" .. tostring(mixed[1].scopes.pid))
 end
 
 local functionsSource = readFile(FUNCTIONS_SRC)
