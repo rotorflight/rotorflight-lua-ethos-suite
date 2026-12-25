@@ -363,6 +363,23 @@ function M.windowHoldsRest(window)
   return low ~= nil and low <= CENTRE_US and CENTRE_US < high
 end
 
+-- Entries the firmware gained after release 4.6.0: release/4.6.0 has no ADJ_ENTRY for them, master
+-- has them (rc_adjustments.c, commit 3bc524d17). Gated on the firmware version {major, minor}, read at
+-- the handshake (FC_VERSION), not on the MSP API minor, which 4.6.0 and master share in part.
+M.SINCE = {[83] = {4, 7}, [84] = {4, 7}}
+
+--- Whether the firmware has an adjustment entry for `id`. A version {major, minor} gates the ids in
+-- M.SINCE; with no version every id counts, as before. An id the table does not name counts too, so a
+-- newer firmware's function still fires. Ids in M.NO_ENTRY never count.
+function M.entryAvailable(id, fw)
+  id = tonumber(id)
+  if id == nil or M.NO_ENTRY[id] then return false end
+  local since = M.SINCE[id]
+  if since == nil or fw == nil then return true end
+  local major, minor = tonumber(fw.major) or 0, tonumber(fw.minor) or 0
+  return major > since[1] or (major == since[1] and minor >= since[2])
+end
+
 --- A window's microsecond bounds as the flight controller reads them, or nil for a window it never
 -- reads: malformed, empty, reversed, or reaching past the range above.
 function M.windowBounds(window)
@@ -474,9 +491,9 @@ end
 --- A group derivation prepared to run one bank per call, so a caller with an instruction budget
 -- can spread it over passes. `set` is bank -> row -> function id, `rowValues` bank -> row ->
 -- {up, down}, `bankValues` bank -> value (nil for a refused bank), `stored` the flight list.
-function M.newGroupWork(set, rowValues, bankValues, stored)
+function M.newGroupWork(set, rowValues, bankValues, stored, fw)
   return {
-    set = set, rowValues = rowValues, bankValues = bankValues,
+    set = set, rowValues = rowValues, bankValues = bankValues, fw = fw,
     wanted = M.flightList(stored), restricted = stored ~= nil and string.find(stored, "%S") ~= nil,
     indexed = {}, cells = {}, present = {}, bank = 0,
   }
@@ -496,7 +513,7 @@ function M.groupStep(work)
         local id = rows[row]
         local up = M.rowCode(row, true, rowValues, bank)
         local down = M.rowCode(row, false, rowValues, bank)
-        if id ~= nil and not M.SELECTORS[id] and (up ~= nil or down ~= nil) then
+        if id ~= nil and not M.SELECTORS[id] and (up ~= nil or down ~= nil) and M.entryAvailable(id, work.fw) then
           present[id] = true
           if not work.restricted or wanted[id] then
             local index = M.groupOf(id)
@@ -541,8 +558,8 @@ function M.groupStep(work)
 end
 
 --- The whole group derivation at once.
-function M.deriveGroups(set, rowValues, bankValues, stored)
-  local work = M.newGroupWork(set, rowValues, bankValues, stored)
+function M.deriveGroups(set, rowValues, bankValues, stored, fw)
+  local work = M.newGroupWork(set, rowValues, bankValues, stored, fw)
   while true do
     local done, groups, cells, missing = M.groupStep(work)
     if done then return groups, cells, missing end

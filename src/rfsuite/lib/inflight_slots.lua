@@ -79,8 +79,8 @@ end
 --   skipped   1-based numbers of slots on the pair the surface cannot drive
 --   conflict  the 1-based number of the slot that refuses tuning, numbered as the Adjustments
 --             page numbers its ranges; nil when none does
-function M.deriveSet(records, map, bankChannel, valueChannel)
-  local work = M.newDerivation(records, map, bankChannel, valueChannel)
+function M.deriveSet(records, map, bankChannel, valueChannel, fw)
+  local work = M.newDerivation(records, map, bankChannel, valueChannel, fw)
   if work == nil then return nil, {} end
   local done, result, skipped, conflict
   repeat
@@ -94,10 +94,10 @@ end
 -- The BANKS are the distinct enable windows of the usable slots, in rising microseconds: the order
 -- a switch or a Var walks them in. The ROWS are the distinct INCREMENT windows, in FALLING
 -- microseconds, so row 1 is the one furthest from centre. At most six of each are used.
-function M.newDerivation(records, map, bankChannel, valueChannel)
+function M.newDerivation(records, map, bankChannel, valueChannel, fw)
   if type(records) ~= "table" then return nil end
   return {
-    records = records, map = map,
+    records = records, map = map, fw = fw,
     bankCh = bankChannel, valueCh = valueChannel,
     phase = "scan", at = 0,
     usable = {}, usableSlot = {}, skipped = {}, alwaysWindows = {},
@@ -124,7 +124,7 @@ function M.deriveStep(work, budget)
       local slot = work.at
       local record = work.records[slot]
       if type(record) == "table" and (tonumber(record.adjFunction) or 0) ~= 0
-        and not Functions.NO_ENTRY[tonumber(record.adjFunction) or 0] then
+        and Functions.entryAvailable(record.adjFunction, work.fw) then
         local enableCh = Functions.auxToWireChannel(record.enaChannel, work.map)
         local valueCh = Functions.auxToWireChannel(record.adjChannel, work.map)
         -- The firmware runs a slot with enable field 255 whatever the enable channel carries.

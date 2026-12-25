@@ -147,6 +147,11 @@ local function runTests(F, S)
     tostring(range(80)) .. " " .. tostring(range(26)) .. " " .. tostring(range(64)))
   check("A3d. firmware minimum 1 for RC rates 8..10 and cross coupling cutoff 63",
     F.byId(8).min == 1 and F.byId(9).min == 1 and F.byId(10).min == 1 and F.byId(63).min == 1 and F.byId(5).min == 0)
+  check("A3e. 83 and 84 need 4.7; without a version every id counts; 30 and 31 never count",
+    not F.entryAvailable(83, {major = 4, minor = 6}) and F.entryAvailable(83, {major = 4, minor = 7})
+      and F.entryAvailable(84, {major = 4, minor = 7}) and F.entryAvailable(83) and F.entryAvailable(80, {major = 4, minor = 6})
+      and not F.entryAvailable(30) and not F.entryAvailable(31, {major = 5, minor = 0})
+      and F.entryAvailable(120, {major = 4, minor = 6}))
   local g = F.groupOf
   check("A3c. groups: Cyclic 83, Roll 18, Pitch 14, Yaw 84, Governor 76, Rates 5, Filter 33, Cross 61, Rescue 39, Acc 64",
     g(83) == 1 and g(18) == 2 and g(14) == 3 and g(84) == 4 and g(76) == 5 and g(5) == 6 and g(33) == 7
@@ -453,6 +458,16 @@ local function runTests(F, S)
   check("C41. a parked value 2 us outside a neighbouring window refuses its bank (edge margin)",
     marginSet ~= nil and marginSet.bankValues[1] == nil, "bank1=" .. tostring(marginSet and marginSet.bankValues[1]))
 
+  -- C43..C44: master gains 83 and 84 are not in 4.6.0; a slot naming one counts only from 4.7.
+  local function deriveFw(records, fw) return S.deriveSet(records, nil, BANK, VALUE, fw) end
+  local cyc = {enaChannel = FOREIGN_FIELD, adjFunction = 83}
+  local _, _, cycOn46 = deriveFw(board(slot(cyc)), {major = 4, minor = 6})
+  local _, _, cycOn47 = deriveFw(board(slot(cyc)), {major = 4, minor = 7})
+  check("C43. on 4.6 a slot naming master gain 83 is ignored; on 4.7 it refuses the set like any foreign slot",
+    cycOn46 == nil and cycOn47 == SLOT, tostring(cycOn46) .. " / " .. tostring(cycOn47))
+  check("C44. without a version the slot counts, as before",
+    select(3, S.deriveSet(board(slot(cyc)), nil, BANK, VALUE)) == SLOT)
+
   -- D. The tuning list ------------------------------------------------------------------------
   local groups, cells, missing = F.deriveGroups(control.set, control.rowValues, control.bankValues, nil)
   local ids = {}
@@ -499,6 +514,16 @@ local function runTests(F, S)
   local fewerTotal = 0
   for _, g in ipairs(fewer) do fewerTotal = fewerTotal + #g.entries end
   check("D10. a refused bank contributes no entries", fewerTotal == 30, "total=" .. fewerTotal)
+  -- D12: on 4.6 the Cyclic group and a flight-list entry for 83 are not offered; on 4.7 they are.
+  local cycSet = {[1] = {83, 14}}
+  local cycRows = {[1] = {[1] = {up = 40, down = -40}, [2] = {up = 30, down = -30}}}
+  local g46 = F.deriveGroups(cycSet, cycRows, {[1] = 0}, nil, {major = 4, minor = 6})
+  local g47 = F.deriveGroups(cycSet, cycRows, {[1] = 0}, nil, {major = 4, minor = 7})
+  local _, _, miss46 = F.deriveGroups(cycSet, cycRows, {[1] = 0}, "83", {major = 4, minor = 6})
+  local function hasCyclic(gs) for _, g in ipairs(gs) do if g.id == "cyclic" then return true end end return false end
+  check("D12. the Cyclic group and a flight-list entry for 83 are absent on 4.6, present on 4.7",
+    not hasCyclic(g46) and hasCyclic(g47) and #g46 == 1 and miss46[1] == 83,
+    "cyclic46=" .. tostring(hasCyclic(g46)) .. " cyclic47=" .. tostring(hasCyclic(g47)))
   -- D11: a filtered group carries the scopes of the entries it keeps, not the board's, and the board's
   -- own groups are not changed by filtering.
   local mixed = F.deriveGroups({[1] = {49, 76}},
