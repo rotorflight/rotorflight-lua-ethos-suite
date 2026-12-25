@@ -22,7 +22,8 @@ end
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 -- The margin, in microseconds, that a bank's parked value and a foreign window's edge keep from each
 -- other. Ethos sends channel values rounded to whole CRSF steps, so an exact comparison can read a
--- value on the wrong side of a window edge (2 to 3 us off on the pilot's board, Manuel's review).
+-- value on the wrong side of a window edge (values 2 to 3 us off an edge were seen in review
+-- simulations).
 local EDGE_US = 3
 local Functions = requireModule("lib/inflight_functions.lua")
 
