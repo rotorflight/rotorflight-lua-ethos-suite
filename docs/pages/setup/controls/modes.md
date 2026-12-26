@@ -12,7 +12,7 @@ Controls -> Modes. Custom editor for BOXIDS/BOXNAMES/MODE_RANGES/MODE_RANGES_EXT
 
 *Configuration* → *Setup* → *Controls* → *Modes*
 
-Greyed out until the flight controller answers. Read-only while the model is armed.
+Greyed out until the flight controller answers. Read-only while the model is armed, and Save stays off until the radio has read that the model is disarmed.
 
 ## Settings
 
@@ -27,6 +27,7 @@ Greyed out until the flight controller answers. Read-only while the model is arm
 ## Notes
 
 - Changes are written to the flight controller EEPROM upon Save.
+- Arming is held off while Save writes the ranges, and released once the EEPROM write is done or the save has failed. A range saved with the arm switch standing in it does not arm the model at once. Before you arm a model with its motor connected, check the switch position and the ranges again.
 - The AUX channel pickers, including auto-detect, offer AUX 1 to AUX 13, the number of AUX channels the firmware has. A range the flight controller holds above 13 is shown and saved as AUX 13.
 
 ## Related
