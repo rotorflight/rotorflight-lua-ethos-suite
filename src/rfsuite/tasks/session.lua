@@ -22,6 +22,7 @@
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 local bus = requireModule("lib/bus.lua")
+local armingDisabled = requireModule("lib/msp_arming_disabled.lua")
 local handshake = nil
 local mspApiVersion = requireModule("lib/msp_api_version.lua")
 local settingsStore = requireModule("lib/settings_store.lua")
@@ -2178,9 +2179,21 @@ local function onModelSwitch()
   tlm = system.getSource({category = CATEGORY_SYSTEM_EVENT, member = TELEMETRY_ACTIVE})
 end
 
-local function wakeup(mspQueue, protocol, transport, simSensors)
+-- Queues an MSP request for the owed arming release. Module level, so the wakeup does
+-- not allocate a closure every tick.
+local function publishMspRequest(message)
+  bus.publish("msp.request", message)
+end
+
+local function wakeup(mspQueue, protocol, transport, simSensors, moduleNumber)
   local now = os.clock()
   local telemetryActive = tlm and tlm:state()
+
+  -- A release the link refused (#2949) is resent from here, not from the page that sent
+  -- it: that page may be closed by now, and the flight controller would stay blocked. The
+  -- release goes only out on the link that took the block (lib/msp_arming_disabled.lua).
+  armingDisabled.setLink(protocol, moduleNumber)
+  if session.connected == true then armingDisabled.retryOwed(publishMspRequest) end
 
   -- Ethos's own TELEMETRY_ACTIVE flag can flap in the simulator -- override
   -- it with the sensor editor's "Telemetry State" switch instead whenever

@@ -6020,6 +6020,12 @@
           "reverse_text": false,
           "translation": "Autowykrywanie aktywne: przełącz żądany kanał AUX"
         },
+        "err_arm_unknown": {
+          "english": "Arm state unknown. Nothing was saved.",
+          "max_length": 60,
+          "needs_translation": true,
+          "translation": "Stan uzbrojenia nieznany. Nic nie zapisano."
+        },
         "load_error": {
           "english": "Load error:",
           "max_length": 11,

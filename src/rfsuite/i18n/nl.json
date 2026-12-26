@@ -6020,6 +6020,12 @@
           "reverse_text": false,
           "translation": "Auto-detectie actief: schakel het gewenste AUX-kanaal"
         },
+        "err_arm_unknown": {
+          "english": "Arm state unknown. Nothing was saved.",
+          "max_length": 60,
+          "needs_translation": true,
+          "translation": "Armeringsstatus onbekend. Niets is opgeslagen."
+        },
         "load_error": {
           "english": "Load error:",
           "max_length": 11,

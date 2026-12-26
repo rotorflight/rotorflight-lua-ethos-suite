@@ -16,6 +16,11 @@ local mspModes = requireModule("lib/msp_modes.lua")
 local leaveConfirm = requireModule("app/leave_confirm.lua")
 local armingDisabled = requireModule("lib/msp_arming_disabled.lua")
 
+-- Queues an MSP request. Module level, so a release does not allocate a closure.
+local function publishMspRequest(message)
+  bus.publish("msp.request", message)
+end
+
 -- Codec only this page uses; freed when the page closes.
 local UNLOAD_PACKAGE_KEYS = {"rfsuite.lib.msp_modes"}
 local function unloadPageModules()
@@ -223,11 +228,9 @@ local function open(opts)
   local channelSources = {}
   local autoDetectSlots = {}
   local isArmed = nil
-  -- A link that came back without a fresh arm flag: not known yet (the session's rule, #2548).
-  local armedUnconfirmed = false
   -- Save holds arming off from its first write until the EEPROM write is answered (#2949).
+  -- A release the link refused is kept by lib/msp_arming_disabled.lua, not here.
   local armingBlockHeld = false
-  local armingRelease = {owed = false, sentAt = nil}
   -- The board answering now and the board the ranges were read from (#2869,
   -- lib/board_id.lua): the ranges are saved only to the board they came from.
   local mcuId = nil
@@ -256,8 +259,9 @@ local function open(opts)
   end
 
   -- Save blocks arming (MSP_SET_ARMING_DISABLED), and that block disarms a model that is
-  -- armed, so Save waits for a fresh answer that the model is disarmed (as the wizard does).
-  local function mayBlockArming() return isArmed ~= true and armedUnconfirmed ~= true end
+  -- armed. So Save waits for a fresh reading that the model is disarmed: nil is not known
+  -- yet, whether the link just came back (#2548) or the flight controller never reported it.
+  local function mayBlockArming() return isArmed == false end
 
   local function setBusy()
     if headerHandle then
@@ -598,25 +602,19 @@ local function open(opts)
 
   -- Arming is blocked from before the first write until the EEPROM write is answered, and
   -- the release follows a failure too (#2949): a range saved with the switch standing in it
-  -- arms the model at once. The release is sent again from wakeup when the link refused it.
-  local function sendArmingRelease()
-    armingRelease.owed = false
-    armingRelease.sentAt = os.clock()
-    bus.publish("msp.request", armingDisabled.buildWriteMessage(false, nil, function()
-      armingRelease.owed = true
-    end))
-  end
-
+  -- arms the model at once. A release the link refuses is resent by the session task
+  -- (lib/msp_arming_disabled.lua retryOwed), so it still goes out after this page closes.
   local function releaseArmingBlock()
     if not armingBlockHeld then return end
     armingBlockHeld = false
-    sendArmingRelease()
+    armingDisabled.release(publishMspRequest)
   end
 
   local function performSave(focusFn)
     if not sameBoard() then return end
     if not mayBlockArming() then
-      saveError = "@i18n(app.modules.tune_advisor.err_armed)@"
+      -- "Disarm first" only when the model is known to be armed; a state not read yet may be disarmed.
+      saveError = isArmed == true and "@i18n(app.modules.tune_advisor.err_armed)@" or "@i18n(app.modules.modes.err_arm_unknown)@"
       needsRender = true
       setBusy()
       return
@@ -638,11 +636,10 @@ local function open(opts)
       setBusy()
     end
 
+    -- A page closed mid-save does not stop the sequence: a stop here would leave the ranges
+    -- already written in the flight controller's RAM, neither saved nor reverted. The writes
+    -- and the EEPROM write run to the end; only the page's own UI is skipped (see disposed).
     local function writeNext()
-      if disposed then
-        releaseArmingBlock()
-        return
-      end
       if slot > total then
         bus.publish("msp.request", eeprom.buildWriteMessage(function()
           releaseArmingBlock()
@@ -879,7 +876,6 @@ local function open(opts)
     if disposed then return end
     local wasAllowed = mayBlockArming()
     isArmed = update and update.isArmed
-    armedUnconfirmed = update ~= nil and update.isArmed == nil and update.armedUnconfirmed == true
     if mayBlockArming() ~= wasAllowed then setBusy() end
     local board = boardId.confirmed(update)
     if board ~= mcuId then
@@ -914,8 +910,6 @@ local function open(opts)
         render()
         needsRender = false
       end
-      -- A release the link refused is sent again, once a second at most (#2949).
-      if armingRelease.owed and os.clock() - (armingRelease.sentAt or 0) >= 1 then sendArmingRelease() end
       setBusy()
       if loaded and not loading and not saving then updateLiveRangeFields() end
     end)

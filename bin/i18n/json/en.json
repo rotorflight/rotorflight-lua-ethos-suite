@@ -3794,6 +3794,12 @@
           "needs_translation": false,
           "max_length": 31
         },
+        "err_arm_unknown": {
+          "english": "Arm state unknown. Nothing was saved.",
+          "translation": "Arm state unknown. Nothing was saved.",
+          "needs_translation": false,
+          "max_length": 38
+        },
         "msg_no_free_slots": {
           "english": "No free mode slots remain. Delete an existing range first.",
           "translation": "No free mode slots remain. Delete an existing range first.",

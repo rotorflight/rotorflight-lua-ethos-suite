@@ -6,22 +6,28 @@
 --     lua5.4 bin/modes_arming_block/verify_modes_arming_block.lua
 --     lua5.4 bin/modes_arming_block/verify_modes_arming_block.lua --self-test
 --
--- What it drives: the real src/rfsuite/app/pages/modes.lua and the real
--- src/rfsuite/lib/msp_arming_disabled.lua. The page's UI (form, header, dialogs) and the MSP
--- link are fakes. The fake link keeps the messages in the order they were sent, as the MSP
--- queue does, and answers each one OK or failed as the test says.
+-- What it drives: the real src/rfsuite/app/pages/modes.lua, the real
+-- src/rfsuite/lib/msp_arming_disabled.lua, and the session task's release retry, which the
+-- harness calls once per tick as tasks/session.lua does. The page's UI (form, header, dialogs)
+-- and the MSP link are fakes. The fake link keeps the messages in the order they were sent, as
+-- the MSP queue does, and answers each one OK or failed as the test says. Every test starts
+-- from a fresh page and a fresh copy of the lib, so no release state carries over.
 --
 -- What it pins:
 --   1. Save sends the arming block (MSP_SET_ARMING_DISABLED 1) before the first range write,
 --      writes the ranges and the EEPROM behind it, and releases it last;
---   2. a refused block, a refused range write, a refused EEPROM write and a page closed
---      mid-save each still release arming, and the block is never sent without a release;
+--   2. a refused block, a refused range write and a refused EEPROM write each still release
+--      arming, and the block is never sent without a release;
 --   3. an armed model, or one whose arm state is not known yet, gets no block at all (the
 --      block disarms an armed model) and Save is off;
---   4. a release the link refused is sent again from wakeup, at most once a second.
+--   4. a release the link refused is resent by the session tick, at most once a second, and
+--      only while no new block is held;
+--   5. a page closed mid-save runs the save to the end and releases arming, and a page closed
+--      with a release still owed is not the end of that release: the session tick resends it.
 --
--- --self-test removes the block, then the release after a failure, and requires the checks to
--- go red for each.
+-- --self-test changes the code under test and requires the checks to go red for each change:
+-- the block is not sent, a failure does not release, a closed page stops the save, the session
+-- tick does not resend, and a new block does not clear an owed release.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -52,7 +58,7 @@ local function check(label, ok, detail)
   end
 end
 
--- The page reads os.clock to pace a resent release. The harness sets the time.
+-- The page and the release retry read os.clock. The harness sets the time.
 local now = 0
 os.clock = function() return now end
 
@@ -143,9 +149,9 @@ local mspModes = {
   end,
 }
 
--- The real arming-block codec, as the wizard uses it.
-local realArming = assert(loadfile(ARMING))()
-
+-- The modules the page requires. The arming lib is the real one, loaded fresh per test.
+local armingSource, pageSource
+local realArming
 local modules = {
   ["lib/bus.lua"] = bus,
   ["lib/board_id.lua"] = boardId,
@@ -155,7 +161,6 @@ local modules = {
   ["app/progress_dialog.lua"] = progressDialog,
   ["lib/msp_modes.lua"] = mspModes,
   ["app/leave_confirm.lua"] = leaveConfirm,
-  ["lib/msp_arming_disabled.lua"] = realArming,
 }
 package.loaded["rfsuite.lib.require"] = function(name)
   local m = modules[name]
@@ -199,6 +204,11 @@ local function pump(answer)
   end
 end
 
+-- One tick of the session task: it resends an owed release, as tasks/session.lua wakeup does.
+local function sessionTick()
+  realArming.retryOwed(function(m) queue[#queue + 1] = m end)
+end
+
 local function hasLine(text)
   for _, l in ipairs(lines) do
     if l:find(text, 1, true) then return true end
@@ -215,10 +225,21 @@ end
 
 -- Scenes ---------------------------------------------------------------------------------------
 
+local function loadPage(source)
+  return assert(load(source, "@modes.lua", "t"))()
+end
+
 local pageModule
 
--- Opens the page and loads its ranges. The link answers everything.
+-- Opens the page on a fresh copy of the lib and the page, and loads its ranges. The link
+-- answers everything.
 local function openPage()
+  package.loaded["rfsuite.lib.msp_arming_disabled"] = nil
+  realArming = assert(load(armingSource, "@msp_arming_disabled.lua", "t"))()
+  modules["lib/msp_arming_disabled.lua"] = realArming
+  realArming.setLink("sport", 0)
+  pageModule = loadPage(pageSource)
+
   queue, log, lines, dialogs, numberSetters, subscribers = {}, {}, {}, {}, {}, {}
   now = 0
   pageModule.open({
@@ -247,6 +268,8 @@ local function pressSave()
   if dlg and dlg.buttons and dlg.buttons[1] then dlg.buttons[1].action() end
 end
 
+local FULL_SAVE = "ARM_BLOCK 1 > SET_MODE_RANGE#1 > SET_MODE_RANGE#2 > EEPROM_WRITE > ARM_BLOCK 0"
+
 local function runTests()
   -- 1. The block goes first, the writes and the EEPROM write run behind it, and the release comes last.
   readyPage({isArmed = false, armedUnconfirmed = false})
@@ -255,14 +278,13 @@ local function runTests()
     seqOf(queue) == "ARM_BLOCK 1", "queued: " .. seqOf(queue))
   pump(nil)
   check("1b. the block, the two ranges, the EEPROM write, then the release",
-    seqOf(log) == "ARM_BLOCK 1 > SET_MODE_RANGE#1 > SET_MODE_RANGE#2 > EEPROM_WRITE > ARM_BLOCK 0",
-    "got: " .. seqOf(log))
+    seqOf(log) == FULL_SAVE, "got: " .. seqOf(log))
   wakeupFn()
   check("1c. a successful save shows no error and Save is off again (nothing left to save)",
     not hasLine("save_error") and headerHandle.saveEnabled == false,
     "saveEnabled=" .. tostring(headerHandle.saveEnabled))
 
-  -- 2. The arm state is never sent a block it could not take.
+  -- 2. An armed model is never sent a block it could not take.
   readyPage({isArmed = true})
   check("2a. an armed model: Save is off", headerHandle.saveEnabled == false, "saveEnabled=" .. tostring(headerHandle.saveEnabled))
   pressSave()
@@ -278,9 +300,20 @@ local function runTests()
   pressSave()
   pump(nil)
   check("3b. an unconfirmed arm state: no block and no write is sent", seqOf(log) == "", "got: " .. seqOf(log))
+  wakeupFn()
+  check("3c. an unconfirmed arm state: the page does not blame 'disarm first', it says the state is unknown",
+    hasLine("modes.err_arm_unknown") and not hasLine("tune_advisor.err_armed"))
   subscribers["session.update"]({isArmed = false, armedUnconfirmed = false})
-  check("3c. a fresh disarmed answer turns Save back on", headerHandle.saveEnabled == true,
+  check("3d. a fresh disarmed answer turns Save back on", headerHandle.saveEnabled == true,
     "saveEnabled=" .. tostring(headerHandle.saveEnabled))
+
+  -- 3e. An arm state that was never read (no latch either): the same as unknown, no block.
+  readyPage({isArmed = nil})
+  check("3e. an arm state never read: Save is off", headerHandle.saveEnabled == false,
+    "saveEnabled=" .. tostring(headerHandle.saveEnabled))
+  pressSave()
+  pump(nil)
+  check("3f. an arm state never read: no block is sent", seqOf(log) == "", "got: " .. seqOf(log))
 
   -- 4. A refused block: nothing is written, the block is released, and the pilot can retry.
   readyPage({isArmed = false})
@@ -311,7 +344,8 @@ local function runTests()
   wakeupFn()
   check("6b. a refused EEPROM write: the page shows the failure", hasLine("Save failed"))
 
-  -- 7. A release the link refuses is sent again from wakeup, once a second at most.
+  -- 7. A release the link refuses is resent by the session tick, once a second at most, and
+  -- the page itself does not resend it.
   readyPage({isArmed = false})
   pressSave()
   local refused = false
@@ -322,38 +356,138 @@ local function runTests()
     end
     return nil
   end)
-  check("7a. the first release is refused", refused and seqOf(log) == "ARM_BLOCK 1 > SET_MODE_RANGE#1 > SET_MODE_RANGE#2 > EEPROM_WRITE > ARM_BLOCK 0",
-    "got: " .. seqOf(log))
+  check("7a. the first release is refused", refused and seqOf(log) == FULL_SAVE, "got: " .. seqOf(log))
   wakeupFn()
-  check("7b. no second release within a second of the first", seqOf(queue) == "", "queued: " .. seqOf(queue))
+  check("7b. the page does not resend the release itself", seqOf(queue) == "", "queued: " .. seqOf(queue))
+  sessionTick()
+  check("7c. no second release within a second of the first", seqOf(queue) == "", "queued: " .. seqOf(queue))
   now = 1.0
-  wakeupFn()
-  check("7c. after a second the refused release is sent again", seqOf(queue) == "ARM_BLOCK 0",
+  sessionTick()
+  check("7d. after a second the session tick sends the refused release again", seqOf(queue) == "ARM_BLOCK 0",
     "queued: " .. seqOf(queue))
   pump(nil)
   now = 5.0
-  wakeupFn()
+  sessionTick()
   local releases = 0
   for _, m in ipairs(log) do
     if m.command == 99 and m.payload[1] == 0 then releases = releases + 1 end
   end
-  check("7d. once the release is answered it is not sent again", releases == 2 and seqOf(queue) == "",
+  check("7e. once the release is answered it is not sent again", releases == 2 and seqOf(queue) == "",
     "releases=" .. tostring(releases) .. " queued: " .. seqOf(queue))
 
-  -- 8. The page is closed while the block is still in flight: the save stops, and the block is released.
+  -- 8. A page closed mid-save: the save runs to the end, so the ranges are not left half
+  -- written in the flight controller, and the block is released behind the EEPROM write.
   readyPage({isArmed = false})
   pressSave()
   cleanupFn()
   pump(nil)
-  check("8a. a page closed mid-save: no write is sent, and the block is released",
-    seqOf(log) == "ARM_BLOCK 1 > ARM_BLOCK 0", "got: " .. seqOf(log))
+  check("8a. a page closed mid-save: the save runs to the end and the block is released",
+    seqOf(log) == FULL_SAVE, "got: " .. seqOf(log))
+
+  -- 9. A release refused, then the page closed: the session tick still resends it.
+  readyPage({isArmed = false})
+  pressSave()
+  refused = false
+  pump(function(m)
+    if m.command == 99 and m.payload[1] == 0 and not refused then
+      refused = true
+      return "fail"
+    end
+    return nil
+  end)
+  cleanupFn()
+  sessionTick()
+  check("9a. a page closed with a release owed: nothing is sent within a second", seqOf(queue) == "",
+    "queued: " .. seqOf(queue))
+  now = 1.0
+  sessionTick()
+  check("9b. a page closed with a release owed: the session tick sends it after a second",
+    seqOf(queue) == "ARM_BLOCK 0", "queued: " .. seqOf(queue))
+  pump(nil)
+  now = 2.0
+  sessionTick()
+  check("9c. once accepted, the release is not sent again", seqOf(queue) == "", "queued: " .. seqOf(queue))
+
+  -- 10. A release still owed while a new save takes the block: the tick does not reopen arming
+  -- under that block, and the new save's own release closes it.
+  readyPage({isArmed = false})
+  pressSave()
+  refused = false
+  pump(function(m)
+    if m.command == 99 and m.payload[1] == 0 and not refused then
+      refused = true
+      return "fail"
+    end
+    return nil
+  end)
+  wakeupFn()
+  numberSetters[1](1450)
+  wakeupFn()
+  log = {}
+  now = 5.0
+  pressSave()
+  check("10a. the second save sends its block first", seqOf(queue) == "ARM_BLOCK 1", "queued: " .. seqOf(queue))
+  sessionTick()
+  check("10b. while the new block is held, the session tick sends no release", seqOf(queue) == "ARM_BLOCK 1",
+    "queued: " .. seqOf(queue))
+  pump(nil)
+  check("10c. the second save runs its writes behind its block and releases it last",
+    seqOf(log) == FULL_SAVE, "got: " .. seqOf(log))
+
+  -- 11. The link changes mid-save: the release is due on the link the block was taken on, so
+  -- it is not sent on the new link. It goes out once the owner link is back.
+  readyPage({isArmed = false})
+  pressSave()
+  realArming.setLink("crsf", 1)
+  pump(nil)
+  check("11a. a release due off the owner link is not sent there",
+    seqOf(log) == "ARM_BLOCK 1 > SET_MODE_RANGE#1 > SET_MODE_RANGE#2 > EEPROM_WRITE" and seqOf(queue) == "",
+    "log: " .. seqOf(log) .. " queued: " .. seqOf(queue))
+  now = 1.0
+  sessionTick()
+  check("11b. still off the owner link: nothing is sent", seqOf(queue) == "", "queued: " .. seqOf(queue))
+  realArming.setLink("sport", 0)
+  sessionTick()
+  check("11c. back on the owner link, the owed release goes out", seqOf(queue) == "ARM_BLOCK 0",
+    "queued: " .. seqOf(queue))
+  pump(nil)
+
+  -- 12. A release refused on the owner link is owed; a link that is not the owner never resends it.
+  readyPage({isArmed = false})
+  pressSave()
+  refused = false
+  pump(function(m)
+    if m.command == 99 and m.payload[1] == 0 and not refused then
+      refused = true
+      return "fail"
+    end
+    return nil
+  end)
+  realArming.setLink("crsf", 1)
+  now = 5.0
+  sessionTick()
+  check("12a. a refused release is not resent on another link", seqOf(queue) == "", "queued: " .. seqOf(queue))
+  realArming.setLink("sport", 0)
+  sessionTick()
+  check("12b. the owner link resends it", seqOf(queue) == "ARM_BLOCK 0", "queued: " .. seqOf(queue))
+  pump(nil)
+
+  -- 13. A release refused after a newer block was sent does not reopen arming under that block.
+  openPage()
+  realArming.buildWriteMessage(true, nil, nil)
+  local staleRelease = nil
+  realArming.release(function(m) staleRelease = m end)
+  realArming.buildWriteMessage(true, nil, nil)
+  check("13b. the stale release was sent on the owner link", staleRelease ~= nil)
+  if staleRelease then staleRelease.errorHandler() end
+  queue = {}
+  now = 5.0
+  sessionTick()
+  check("13a. a stale refusal does not make the release owed again", seqOf(queue) == "",
+    "queued: " .. seqOf(queue))
 end
 
 -- Run ------------------------------------------------------------------------------------------
-
-local function loadPage(source)
-  return assert(load(source, "@modes.lua", "t"))()
-end
 
 local function mutate(source, old, new)
   local s, e = source:find(old, 1, true)
@@ -364,18 +498,31 @@ end
 
 local BLOCK_CALL = "    armingBlockHeld = true\n    bus.publish(\"msp.request\", armingDisabled.buildWriteMessage(true, writeNext,\n      function() fail(\"SET_ARMING_DISABLED failed\") end))\n"
 local FAIL_RELEASE = "    local function fail(reason)\n      releaseArmingBlock()\n"
+local WRITE_NEXT_HEAD = "    local function writeNext()\n      if slot > total then\n"
+local RETRY_GUARD = "  if not owed or not onOwnLink() or os.clock() - sentAt < RETRY_SECONDS then return end\n"
+local BLOCK_CLEARS_OWED = "    epoch = epoch + 1\n    owed = false\n"
+local OWN_LINK = "local function onOwnLink()\n  return curProtocol ~= nil and curProtocol == ownProtocol and curModule == ownModule\nend\n"
 
-local pageSource = readFile(PAGE)
+armingSource = readFile(ARMING)
+pageSource = readFile(PAGE)
 
 if SELF_TEST then
   local mutants = {
-    {name = "the block is not sent", source = mutate(pageSource, BLOCK_CALL, "    writeNext()\n")},
-    {name = "a failure does not release the block", source = mutate(pageSource, FAIL_RELEASE, "    local function fail(reason)\n")},
+    {name = "the block is not sent", page = mutate(pageSource, BLOCK_CALL, "    writeNext()\n"), lib = armingSource},
+    {name = "a failure does not release the block", page = mutate(pageSource, FAIL_RELEASE, "    local function fail(reason)\n"), lib = armingSource},
+    {name = "a page closed mid-save stops the save", page = mutate(pageSource, WRITE_NEXT_HEAD,
+      "    local function writeNext()\n      if disposed then\n        releaseArmingBlock()\n        return\n      end\n      if slot > total then\n"), lib = armingSource},
+    {name = "the session tick does not resend an owed release", page = pageSource,
+      lib = mutate(armingSource, RETRY_GUARD, "  do return end\n")},
+    {name = "a new block does not clear an owed release", page = pageSource,
+      lib = mutate(armingSource, BLOCK_CLEARS_OWED, "    epoch = epoch + 1\n")},
+    {name = "a release goes out on any link", page = pageSource,
+      lib = mutate(armingSource, OWN_LINK, "local function onOwnLink()\n  return true\nend\n")},
   }
   for _, mutant in ipairs(mutants) do
     silent = true
     local before = failures
-    pageModule = loadPage(mutant.source)
+    armingSource, pageSource = mutant.lib, mutant.page
     runTests()
     local caught = failures - before
     silent = false
@@ -388,7 +535,6 @@ if SELF_TEST then
   os.exit(0)
 end
 
-pageModule = loadPage(pageSource)
 runTests()
 
 if failures > 0 then
