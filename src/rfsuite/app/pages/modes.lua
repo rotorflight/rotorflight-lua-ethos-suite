@@ -14,6 +14,12 @@ local eeprom = requireModule("lib/msp_eeprom.lua")
 local progressDialog = requireModule("app/progress_dialog.lua")
 local mspModes = requireModule("lib/msp_modes.lua")
 local leaveConfirm = requireModule("app/leave_confirm.lua")
+local armingDisabled = requireModule("lib/msp_arming_disabled.lua")
+
+-- Queues an MSP request. Module level, so a release does not allocate a closure.
+local function publishMspRequest(message)
+  bus.publish("msp.request", message)
+end
 
 -- Codec only this page uses; freed when the page closes.
 local UNLOAD_PACKAGE_KEYS = {"rfsuite.lib.msp_modes"}
@@ -222,6 +228,9 @@ local function open(opts)
   local channelSources = {}
   local autoDetectSlots = {}
   local isArmed = nil
+  -- Save holds arming off from its first write until the EEPROM write is answered (#2949).
+  -- A release the link refused is kept by lib/msp_arming_disabled.lua, not here.
+  local armingBlockHeld = false
   -- The board answering now and the board the ranges were read from (#2869,
   -- lib/board_id.lua): the ranges are saved only to the board they came from.
   local mcuId = nil
@@ -249,9 +258,14 @@ local function open(opts)
     })
   end
 
+  -- Save blocks arming (MSP_SET_ARMING_DISABLED), and that block disarms a model that is
+  -- armed. So Save waits for a fresh reading that the model is disarmed: nil is not known
+  -- yet, whether the link just came back (#2548) or the flight controller never reported it.
+  local function mayBlockArming() return isArmed == false end
+
   local function setBusy()
     if headerHandle then
-      headerHandle.setSaveEnabled(loaded and dirty and not loading and not saving and sameBoard())
+      headerHandle.setSaveEnabled(loaded and dirty and not loading and not saving and sameBoard() and mayBlockArming())
       headerHandle.setReloadEnabled(not saving)
     end
   end
@@ -586,8 +600,25 @@ local function open(opts)
     })
   end
 
+  -- Arming is blocked from before the first write until the EEPROM write is answered, and
+  -- the release follows a failure too (#2949): a range saved with the switch standing in it
+  -- arms the model at once. A release the link refuses is resent by the session task
+  -- (lib/msp_arming_disabled.lua retryOwed), so it still goes out after this page closes.
+  local function releaseArmingBlock()
+    if not armingBlockHeld then return end
+    armingBlockHeld = false
+    armingDisabled.release(publishMspRequest)
+  end
+
   local function performSave(focusFn)
     if not sameBoard() then return end
+    if not mayBlockArming() then
+      -- "Disarm first" only when the model is known to be armed; a state not read yet may be disarmed.
+      saveError = isArmed == true and "@i18n(app.modules.tune_advisor.err_armed)@" or "@i18n(app.modules.modes.err_arm_unknown)@"
+      needsRender = true
+      setBusy()
+      return
+    end
     local slot = 1
     local total = #modeRanges
     saving = true
@@ -596,6 +627,7 @@ local function open(opts)
     showProgress(MSG_SAVING_BODY)
 
     local function fail(reason)
+      releaseArmingBlock()
       if disposed then return end
       saving = false
       saveError = reason or "Save failed"
@@ -604,10 +636,13 @@ local function open(opts)
       setBusy()
     end
 
+    -- A page closed mid-save does not stop the sequence: a stop here would leave the ranges
+    -- already written in the flight controller's RAM, neither saved nor reverted. The writes
+    -- and the EEPROM write run to the end; only the page's own UI is skipped (see disposed).
     local function writeNext()
-      if disposed then return end
       if slot > total then
         bus.publish("msp.request", eeprom.buildWriteMessage(function()
+          releaseArmingBlock()
           if disposed then return end
           originalRanges = cloneRanges(modeRanges)
           originalExtras = cloneExtras(modeRangesExtra)
@@ -629,7 +664,10 @@ local function open(opts)
         function() fail("SET_MODE_RANGE failed at slot " .. tostring(writeSlot)) end))
     end
 
-    writeNext()
+    -- The block goes first; the writes start only once the flight controller has taken it.
+    armingBlockHeld = true
+    bus.publish("msp.request", armingDisabled.buildWriteMessage(true, writeNext,
+      function() fail("SET_ARMING_DISABLED failed") end))
   end
 
   local function openSaveDialog()
@@ -672,7 +710,7 @@ local function open(opts)
   end
 
   local function canSaveNow()
-    return hasUnsavedChanges() and not loading and not saving and dialog == nil and isArmed ~= true and not hasActiveAutoDetect()
+    return hasUnsavedChanges() and not loading and not saving and dialog == nil and mayBlockArming() and not hasActiveAutoDetect()
       and sameBoard()
   end
 
@@ -836,7 +874,9 @@ local function open(opts)
 
   sessionHandler = function(update)
     if disposed then return end
+    local wasAllowed = mayBlockArming()
     isArmed = update and update.isArmed
+    if mayBlockArming() ~= wasAllowed then setBusy() end
     local board = boardId.confirmed(update)
     if board ~= mcuId then
       mcuId = board

@@ -5248,6 +5248,12 @@
           "needs_translation": false,
           "translation": "Auto-detect active: toggle desired AUX channel"
         },
+        "err_arm_unknown": {
+          "english": "Arm state unknown. Nothing was saved.",
+          "max_length": 38,
+          "needs_translation": false,
+          "translation": "Arm state unknown. Nothing was saved."
+        },
         "load_error": {
           "english": "Load error:",
           "max_length": 11,

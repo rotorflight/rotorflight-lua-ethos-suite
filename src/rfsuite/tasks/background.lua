@@ -148,7 +148,7 @@ end
 -- The one registration path, shared by taskInit and by the revival below.
 -- The subtasks' callbacks, made once: registerSubtasks() runs again on every
 -- model switch and watchdog revival. Each reads the module as it is then.
-local function runSession() session.wakeup(mspQueue, protocol, transport, simSensors) end
+local function runSession() session.wakeup(mspQueue, protocol, transport, simSensors, moduleNumber) end
 local function runLogging() logging.wakeup(protocol) end
 local function runTuneHistory() tuneHistory.wakeup() end
 local function runAudioEvents() audioEvents.wakeup() end

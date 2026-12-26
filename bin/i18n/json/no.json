@@ -4352,6 +4352,12 @@
           "reverse_text": false,
           "max_length": 31
         },
+        "err_arm_unknown": {
+          "english": "Arm state unknown. Nothing was saved.",
+          "translation": "Armeringsstatus ukjent. Ingenting ble lagret.",
+          "needs_translation": true,
+          "max_length": 60
+        },
         "msg_no_free_slots": {
           "english": "No free mode slots remain. Delete an existing range first.",
           "translation": "Ingen ledige modus-spor gjenstår. Slett et eksisterende område først.",

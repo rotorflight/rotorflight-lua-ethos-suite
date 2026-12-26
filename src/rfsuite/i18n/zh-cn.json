@@ -6020,6 +6020,12 @@
           "reverse_text": false,
           "translation": "自动检测活动：切换所需的 AUX 通道"
         },
+        "err_arm_unknown": {
+          "english": "Arm state unknown. Nothing was saved.",
+          "max_length": 60,
+          "needs_translation": true,
+          "translation": "解锁状态未知，未保存任何内容。"
+        },
         "load_error": {
           "english": "Load error:",
           "max_length": 11,
