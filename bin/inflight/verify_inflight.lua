@@ -147,6 +147,17 @@ local function runTests(F, S)
     tostring(range(80)) .. " " .. tostring(range(26)) .. " " .. tostring(range(64)))
   check("A3d. firmware minimum 1 for RC rates 8..10 and cross coupling cutoff 63",
     F.byId(8).min == 1 and F.byId(9).min == 1 and F.byId(10).min == 1 and F.byId(63).min == 1 and F.byId(5).min == 0)
+  check("A3f. a version as a string ('4.7.0') works; an unreadable version counts the id",
+    not F.entryAvailable(83, "4.6.0") and F.entryAvailable(83, "4.7.0") and F.entryAvailable(84, "4.7.1-dev")
+      and F.entryAvailable(83, "garbage") and F.entryAvailable(83, nil) and F.entryAvailable(83, {}))
+  local bounds = {[26] = {25, 250}, [39] = {0, 1000}, [41] = {0, 2500}, [47] = {25, 255}, [48] = {0, 250},
+    [62] = {0, 200}, [64] = {-300, 300}, [78] = {0, 100}, [83] = {25, 200}}
+  local boundsOk = true
+  for id, b in pairs(bounds) do
+    local fn = F.byId(id)
+    if fn == nil or fn.min ~= b[1] or fn.max ~= b[2] then boundsOk = false end
+  end
+  check("A3g. bounds of nine functions as the firmware's ADJ_ENTRY (and MASTER_GAIN_MIN/MAX) give them", boundsOk)
   check("A3e. 83 and 84 need 4.7; without a version every id counts; 30 and 31 never count",
     not F.entryAvailable(83, {major = 4, minor = 6}) and F.entryAvailable(83, {major = 4, minor = 7})
       and F.entryAvailable(84, {major = 4, minor = 7}) and F.entryAvailable(83) and F.entryAvailable(80, {major = 4, minor = 6})
@@ -461,12 +472,40 @@ local function runTests(F, S)
   -- C43..C44: master gains 83 and 84 are not in 4.6.0; a slot naming one counts only from 4.7.
   local function deriveFw(records, fw) return S.deriveSet(records, nil, BANK, VALUE, fw) end
   local cyc = {enaChannel = FOREIGN_FIELD, adjFunction = 83}
-  local _, _, cycOn46 = deriveFw(board(slot(cyc)), {major = 4, minor = 6})
+  local set46, _, cycOn46 = deriveFw(board(slot(cyc)), {major = 4, minor = 6})
   local _, _, cycOn47 = deriveFw(board(slot(cyc)), {major = 4, minor = 7})
   check("C43. on 4.6 a slot naming master gain 83 is ignored; on 4.7 it refuses the set like any foreign slot",
-    cycOn46 == nil and cycOn47 == SLOT, tostring(cycOn46) .. " / " .. tostring(cycOn47))
+    cycOn46 == nil and cycOn47 == SLOT and set46 ~= nil and set46.placed == 36,
+    tostring(cycOn46) .. " / " .. tostring(cycOn47) .. " placed=" .. tostring(set46 and set46.placed))
   check("C44. without a version the slot counts, as before",
     select(3, S.deriveSet(board(slot(cyc)), nil, BANK, VALUE)) == SLOT)
+
+  -- C45..C48: the receiver map, the rest position on the increase side, the cross-check on a decrease.
+  local map = {aux1 = 8, aux2 = 9, aux3 = 10} -- CH11 is field 2 and CH12 field 6 through this map
+  local bf, vf = F.wireToAuxField(BANK, map), F.wireToAuxField(VALUE, map)
+  local mappedRecords, mn = {}, 0
+  for bank = 1, 6 do
+    for row = 1, 6 do
+      local band, inc, fn = F.REFERENCE_BANDS[bank], F.REFERENCE_ROW_WINDOWS[row], F.byId(STANDARD_SET[bank][row])
+      mappedRecords[3 + mn] = {adjFunction = fn.id, enaChannel = bf, enaRange = {start = band.min, ["end"] = band.max},
+        adjChannel = vf, adjRange1 = {start = 3000 - inc.max, ["end"] = 3000 - inc.min},
+        adjRange2 = {start = inc.min, ["end"] = inc.max}, adjMin = fn.min, adjMax = fn.max, adjStep = 5}
+      mn = mn + 1
+    end
+  end
+  local mapped, mappedSkipped = S.deriveSet(mappedRecords, map, BANK, VALUE)
+  check("C45. a board read through a receiver map derives the same 36 cells, nothing skipped",
+    mapped ~= nil and mapped.placed == 36 and #mappedSkipped == 0 and mapped.bankValues[1] == control.bankValues[1],
+    "placed=" .. tostring(mapped and mapped.placed) .. " skipped=" .. #mappedSkipped)
+  local restUp = derive(board(slot({enaChannel = BANK_FIELD, enaRange = {start = 900, ["end"] = 1100},
+    adjChannel = VALUE_FIELD, adjRange1 = {start = 1000, ["end"] = 1100}, adjRange2 = {start = 1450, ["end"] = 1550}})))
+  check("C46. a stepped window on the increase side holding the resting centre refuses its bank",
+    restUp ~= nil and restUp.bankValues[1] == nil and restUp.bankValues[2] ~= nil)
+  local crossDown = derive(board(slot({enaChannel = BANK_FIELD, enaRange = {start = 900, ["end"] = 1100},
+    adjChannel = VALUE_FIELD, adjRange1 = {start = 1000, ["end"] = 1100}, adjRange2 = {start = 1900, ["end"] = 2000}})))
+  check("C47. a foreign window holding a cell's decrease value clears that decrease",
+    crossDown ~= nil and crossDown.set[1][1] == 14 and crossDown.rowValues[1][1].down == nil,
+    "down=" .. tostring(crossDown and crossDown.rowValues[1][1].down))
 
   -- D. The tuning list ------------------------------------------------------------------------
   local groups, cells, missing = F.deriveGroups(control.set, control.rowValues, control.bankValues, nil)

@@ -371,12 +371,29 @@ M.SINCE = {[83] = {4, 7}, [84] = {4, 7}}
 --- Whether the firmware has an adjustment entry for `id`. A version {major, minor} gates the ids in
 -- M.SINCE; with no version every id counts, as before. An id the table does not name counts too, so a
 -- newer firmware's function still fires. Ids in M.NO_ENTRY never count.
+--- A firmware version as major and minor, from a {major =, minor =} table or a "4.7.0" string
+-- (session.fcVersion is the string). Nil when it cannot be read.
+function M.parseVersion(v)
+  if type(v) == "table" then
+    local major, minor = tonumber(v.major), tonumber(v.minor)
+    if major ~= nil and minor ~= nil then return major, minor end
+    return nil
+  end
+  if type(v) == "string" then
+    local major, minor = string.match(v, "^%s*(%d+)%.(%d+)")
+    if major ~= nil then return tonumber(major), tonumber(minor) end
+  end
+  return nil
+end
+
 function M.entryAvailable(id, fw)
   id = tonumber(id)
   if id == nil or M.NO_ENTRY[id] then return false end
   local since = M.SINCE[id]
-  if since == nil or fw == nil then return true end
-  local major, minor = tonumber(fw.major) or 0, tonumber(fw.minor) or 0
+  if since == nil then return true end
+  local major, minor = M.parseVersion(fw)
+  -- An unknown version counts the id: the safe side, as a version not yet read is not 4.6.
+  if major == nil then return true end
   return major > since[1] or (major == since[1] and minor >= since[2])
 end
 
