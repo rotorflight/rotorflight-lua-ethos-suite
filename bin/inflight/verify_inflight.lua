@@ -147,7 +147,11 @@ local function runTests(F, S)
     tostring(range(80)) .. " " .. tostring(range(26)) .. " " .. tostring(range(64)))
   check("A3d. firmware minimum 1 for RC rates 8..10 and cross coupling cutoff 63",
     F.byId(8).min == 1 and F.byId(9).min == 1 and F.byId(10).min == 1 and F.byId(63).min == 1 and F.byId(5).min == 0)
-  check("A3f. a version as a string ('4.7.0') works; an unreadable version counts the id",
+  check("A3h. the tuning list needs a readable version for 83 and 84; other ids do not",
+    not F.entryKnownAvailable(83, "garbage") and not F.entryKnownAvailable(83, nil)
+      and F.entryKnownAvailable(83, "4.7.0") and not F.entryKnownAvailable(83, "4.6.0")
+      and F.entryKnownAvailable(80, nil) and not F.entryKnownAvailable(30, "4.7.0"))
+  check("A3f. a version as a string ('4.7.0') works; an unreadable version counts the id for blocking",
     not F.entryAvailable(83, "4.6.0") and F.entryAvailable(83, "4.7.0") and F.entryAvailable(84, "4.7.1-dev")
       and F.entryAvailable(83, "garbage") and F.entryAvailable(83, nil) and F.entryAvailable(83, {}))
   local bounds = {[26] = {25, 250}, [39] = {0, 1000}, [41] = {0, 2500}, [47] = {25, 255}, [48] = {0, 250},
@@ -542,7 +546,7 @@ local function runTests(F, S)
   check("D8. a cell with one safe direction stays listed, one with none is absent",
     entry14 ~= nil and entry14.up == false and entry14.down == true and not seenIds[18])
   local set = {[1] = {83, 250, 2}}
-  local extra = F.deriveGroups(set, nil, {[1] = 0}, nil)
+  local extra = F.deriveGroups(set, nil, {[1] = 0}, nil, {major = 4, minor = 7})
   check("D9. Cyclic comes first with Cyclic Master Gain, an unknown id goes to Other, a selector is never listed",
     #extra == 2 and extra[1].id == "cyclic" and extra[2].id == "other" and extra[2].entries[1].id == 250
       and #extra[1].entries == 1)
@@ -563,6 +567,33 @@ local function runTests(F, S)
   check("D12. the Cyclic group and a flight-list entry for 83 are absent on 4.6, present on 4.7",
     not hasCyclic(g46) and hasCyclic(g47) and #g46 == 1 and miss46[1] == 83,
     "cyclic46=" .. tostring(hasCyclic(g46)) .. " cyclic47=" .. tostring(hasCyclic(g47)))
+  local gNone = F.deriveGroups(cycSet, cycRows, {[1] = 0}, nil, nil)
+  check("D13. without a readable version the tuning list omits 83 (an unknown version is not 4.7)",
+    not hasCyclic(gNone) and #gNone == 1, "groups=" .. #gNone)
+
+  -- E: the grouping cases of the EdgeTX suite's bin/dashboard/verify_inflight_groups.lua that need no
+  -- drive, ported on the same boards. The cases that drive the surface are not ported here.
+  local eset = {{1, 82, 250, 5, 14, 4}, {64, 3, 2}}
+  local ewin = {{{up = 5}, {up = 5}, {down = -5}, {up = 10}, {up = 15}, {up = 20}},
+    {{up = 5}, {up = 10}, {up = 15}}}
+  local egroups = F.deriveGroups(eset, ewin, {10, 20})
+  check("E1. custom groups: pitch, rates, acc, other; unknown id in Other; selectors excluded",
+    #egroups == 4 and egroups[1].id == "pitch" and egroups[2].id == "rates" and egroups[3].id == "acc"
+      and egroups[4].id == "other", "groups=" .. #egroups)
+  check("E2. unknown id 250 is listed under Other, and the rate scope is kept",
+    egroups[4].entries[1].id == 250 and egroups[2].scopes.rate == true)
+  ewin[1][3] = {}
+  egroups = F.deriveGroups(eset, ewin, {10, 20})
+  check("E3. a cell with no safe direction is absent", #egroups == 3)
+  local ecyc = F.deriveGroups({{83, 18, 14}}, nil, {10}, nil, {major = 4, minor = 7})
+  check("E4. Cyclic precedes Roll and Pitch when the firmware has its slot (4.7)",
+    #ecyc == 3 and ecyc[1].id == "cyclic" and ecyc[1].entries[1].id == 83 and ecyc[2].id == "roll"
+      and ecyc[3].id == "pitch")
+  check("E5. Cyclic is absent without a driveable slot", F.groupOf(83) == 1 and egroups[1].id ~= "cyclic")
+  local emissing
+  egroups, _, emissing = F.deriveGroups(eset, ewin, {10, 20}, "5,250")
+  check("E6. a flight list keeps its ids and reports the ones the board lacks",
+    #egroups == 1 and egroups[1].id == "rates" and emissing[1] == 250)
   -- D11: a filtered group carries the scopes of the entries it keeps, not the board's, and the board's
   -- own groups are not changed by filtering.
   local mixed = F.deriveGroups({[1] = {49, 76}},

@@ -368,6 +368,18 @@ end
 -- the handshake (FC_VERSION), not on the MSP API minor, which 4.6.0 and master share in part.
 M.SINCE = {[83] = {4, 7}, [84] = {4, 7}}
 
+--- Whether a gated id is known to be in the firmware. Used for the tuning list: a row for an id that the
+-- firmware does not have steps nothing, so an unreadable version does not show a gated id. Other ids
+-- answer as entryAvailable does.
+function M.entryKnownAvailable(id, fw)
+  id = tonumber(id)
+  local since = id ~= nil and M.SINCE[id] or nil
+  if since == nil then return M.entryAvailable(id, fw) end
+  local major, minor = M.parseVersion(fw)
+  if major == nil then return false end
+  return major > since[1] or (major == since[1] and minor >= since[2])
+end
+
 --- Whether the firmware has an adjustment entry for `id`. A version {major, minor} gates the ids in
 -- M.SINCE; with no version every id counts, as before. An id the table does not name counts too, so a
 -- newer firmware's function still fires. Ids in M.NO_ENTRY never count.
@@ -530,7 +542,7 @@ function M.groupStep(work)
         local id = rows[row]
         local up = M.rowCode(row, true, rowValues, bank)
         local down = M.rowCode(row, false, rowValues, bank)
-        if id ~= nil and not M.SELECTORS[id] and (up ~= nil or down ~= nil) and M.entryAvailable(id, work.fw) then
+        if id ~= nil and not M.SELECTORS[id] and (up ~= nil or down ~= nil) and M.entryKnownAvailable(id, work.fw) then
           present[id] = true
           if not work.restricted or wanted[id] then
             local index = M.groupOf(id)
