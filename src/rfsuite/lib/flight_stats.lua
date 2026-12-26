@@ -115,9 +115,10 @@ end
 -- With the FC's governor state, "under power" is ACTIVE (4) or BYPASS (9) held for 2 s. The
 -- state is trusted once a value in its own range has been seen in this flight; without it
 -- (governor off, or the sensor not sent) the head has to turn (>= 100 rpm) and be driven
--- (throttle >= 25 % or current >= 1.5 A) for 4 s, and a reading is offered 2 s late, only if it
--- was itself under that gate when taken: the first 3.5 s of a driven stretch (the spool-up ramp)
--- and its last 2 s -- a spool-down, a bogging head -- never count.
+-- (throttle >= 25 % or current >= 1.5 A) for 4 s. Either way a minimum is offered 2 s late, and
+-- only if the reading was itself under that gate when taken and the gate still finds the rotor
+-- under power then. The spool-up ramp and the last 2 s of a stretch -- a spool-down, a bogging
+-- head, or a throttle cut that the governor state has not reported yet (#2913) -- never count.
 -- The gate runs on the EdgeTX cadence of 0.5 s, so the hold and the delay are the same there.
 local POWERED_GOVERNOR_STATE = {[4] = true, [9] = true}
 local SPINNING_RPM = 100
@@ -128,17 +129,17 @@ local POWERED_HOLD_SAMPLES = 4
 local POWERED_TAIL_SAMPLES = 4
 
 -- Offers the current's minimum through the gate. `line` holds the last four gate samples of
--- this sensor, slots 5 to 8 the powered flag of each sample as it was taken. Without a governor
--- state the value offered is the one of four samples ago, and only if it was itself under power
--- then and is still under power now (the same rule as offerRpm: a spool-up ramp never sets it).
+-- this sensor, slots 5 to 8 the powered flag of each sample as it was taken. The value offered is
+-- the one of four samples ago, and only if it was itself under power then and is still under power
+-- now (the same rule as offerRpm: a spool-up ramp never sets it). This holds with the governor
+-- state too (#2913): the state reaches the radio late, so a reading taken as the throttle is cut
+-- still finds the gate open for a while, and the four-sample wait keeps it out.
 local function offerMin(self, line, key, minKey, value)
   value = tonumber(value)
   if value == nil then return end
   local powered = self.powered
-  if not self.govStateSeen then
-    value, line[1], line[2], line[3], line[4] = line[1], line[2], line[3], line[4], value
-    powered, line[5], line[6], line[7], line[8] = line[5], line[6], line[7], line[8], powered
-  end
+  value, line[1], line[2], line[3], line[4] = line[1], line[2], line[3], line[4], value
+  powered, line[5], line[6], line[7], line[8] = line[5], line[6], line[7], line[8], powered
   if not powered or not self.powered or value == nil then return end
   local stats = self.stats
   if stats[minKey] == nil or value < stats[minKey] then stats[minKey] = value end
@@ -160,23 +161,22 @@ local PROFILE_MIN_KEY = {"minRpmP1", "minRpmP2", "minRpmP3"}
 -- `line` holds the last four gate samples of the headspeed. Its slots 5 to 8 hold the profile
 -- of each of those samples, so a reading is booked to the profile the flight controller was on
 -- when it was taken (EdgeTX flight_record.lua, trackProfiles). Slots 9 to 12 hold the powered
--- flag of each sample at the time it was taken. Without a governor state the three registers
--- move four samples later, together. Nothing new is allocated.
+-- flag of each sample at the time it was taken. The three registers move four samples later,
+-- together. Nothing new is allocated.
 --
 -- A reading is offered only when it was itself under power when taken (its slot 9 to 12 flag)
 -- and the gate is still powered now. Without the first check a spool-up ramp under throttle
 -- would enter the band: the four-sample lag would offer a reading taken before the gate
--- confirmed the drive (#2372 review).
+-- confirmed the drive (#2372 review). The lag holds with the governor state too (#2913), for the
+-- same reason as offerMin: a reading taken as the throttle is cut must not set a minimum.
 local function offerRpm(self, value, profile)
   value = tonumber(value)
   if value == nil then return end
   local line = self.rpmLine
   local powered = self.powered
-  if not self.govStateSeen then
-    value, line[1], line[2], line[3], line[4] = line[1], line[2], line[3], line[4], value
-    profile, line[5], line[6], line[7], line[8] = line[5], line[6], line[7], line[8], profile
-    powered, line[9], line[10], line[11], line[12] = line[9], line[10], line[11], line[12], powered
-  end
+  value, line[1], line[2], line[3], line[4] = line[1], line[2], line[3], line[4], value
+  profile, line[5], line[6], line[7], line[8] = line[5], line[6], line[7], line[8], profile
+  powered, line[9], line[10], line[11], line[12] = line[9], line[10], line[11], line[12], powered
   if not powered or not self.powered or value == nil or value <= 0 then return end
   local stats = self.stats
   if stats.minRpm == nil or value < stats.minRpm then stats.minRpm = value end

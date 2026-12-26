@@ -204,7 +204,9 @@ Drawing a dashboard does not add samples.
 The minimum headspeed and the minimum current are taken only while the rotor is under power, so
 the spool-up and the spool-down do not set them: with the flight controller's governor state, after
 2 s in ACTIVE or BYPASS; without it, after the head has turned at 100 rpm or more and been driven
-(throttle at 25 % or more, or current at 1.5 A or more) for 2 s, from the readings of 2 s earlier.
+(throttle at 25 % or more, or current at 1.5 A or more) for 2 s. Either way a reading counts 2 s
+after it was taken, and only if the rotor is still under power then, so a throttle cut that the
+governor state reports late does not set the minimum.
 Until then these two minima read `--`. The maxima and all other values cover the whole flight.
 
 **Common Parameters:**

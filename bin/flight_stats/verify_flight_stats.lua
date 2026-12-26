@@ -171,12 +171,15 @@ do
   for _ = 1, 3 do tick(g, true, true, sample(1500, 20, {governorState = 4})) end
   check("ACTIVE for less than 2 s: no minimum yet", g.stats.minRpm == nil and g.stats.minCurrent == nil)
   tick(g, true, true, sample(1500, 20, {governorState = 4}))
-  check("ACTIVE for 2 s: the minimum is the flight's, not the spool-up's",
+  check("ACTIVE for 2 s: no minimum yet, the reading is offered once the gate has held 2 s more",
+    g.stats.minRpm == nil and g.stats.minCurrent == nil)
+  for _ = 1, 4 do tick(g, true, true, sample(1500, 20, {governorState = 4})) end
+  check("ACTIVE for 4 s: the minimum is the flight's, not the spool-up's",
     g.stats.minRpm == 1500 and g.stats.minCurrent == 20, "minRpm=" .. tostring(g.stats.minRpm))
   check("the entry minimum the dashboard reads is gated the same way",
     g.stats.rpm.min == 1500 and g.stats.current.min == 20)
-  check("the maximum keeps the whole flight phase", g.stats.maxRpm == 1500 and g.stats.rpm.count == 6)
-  tick(g, true, true, sample(1400, 25, {governorState = 4}))
+  check("the maximum keeps the whole flight phase", g.stats.maxRpm == 1500 and g.stats.rpm.count == 10)
+  for _ = 1, 5 do tick(g, true, true, sample(1400, 25, {governorState = 4})) end
   check("a lower reading under power lowers the minimum", g.stats.minRpm == 1400 and g.stats.minCurrent == 20)
   tick(g, true, true, sample(800, 2, {governorState = 5}))
   check("throttle hold closes the gate: 800 rpm is not a minimum", g.stats.minRpm == 1400 and g.stats.minCurrent == 20)
@@ -188,6 +191,7 @@ do
   -- Bypass (governor 9) is flight by the throttle, not by the governor state.
   for _ = 1, 4 do tick(z, true, true, sample(1500, 10, {governorState = 9, throttlePercent = 60})) end
   tick(z, true, true, sample(0, 10, {governorState = 9, throttlePercent = 60}))
+  for _ = 1, 4 do tick(z, true, true, sample(1500, 10, {governorState = 9, throttlePercent = 60})) end
   check("BYPASS counts as powered, and 0 rpm is never the minimum", z.stats.minRpm == 1500)
 
   -- Without a governor state: driven for 4 s, and a reading is offered 2 s later, only if it
@@ -229,6 +233,23 @@ do
   tick(g, true, true)
   tick(g, true, true, sample(1300, 5, {governorState = 4}))
   check("a new flight starts with the gate closed", g.stats.minRpm == nil and g.stats.maxRpm == 1300)
+end
+
+-- #2913: the throttle is cut, and the governor state still says ACTIVE for n more ticks (the
+-- state reaches the radio late). The current and headspeed of those ticks fall under the cut;
+-- they must not be booked as the flight's minima. A reading is offered only when the gate still
+-- finds the rotor under power four samples (2 s) later, so a state that arrives within 2 s of the
+-- cut keeps them out.
+print("a throttle cut with a late governor state")
+for n = 1, 4 do
+  local late = newFlightStats()
+  for _ = 1, 8 do tick(late, true, true, sample(1500, 20, {governorState = 4, throttlePercent = 60})) end
+  for _ = 1, n do tick(late, true, true, sample(900, 2, {governorState = 4, throttlePercent = 10})) end
+  for _ = 1, 8 do tick(late, true, true, sample(900, 2, {governorState = 5, throttlePercent = 10})) end
+  check(string.format("state %d tick(s) late: the minimum current is the powered 20 A, not the cut's 2 A", n),
+    late.stats.minCurrent == 20, "minCurrent=" .. tostring(late.stats.minCurrent))
+  check(string.format("state %d tick(s) late: the minimum headspeed is the powered 1500 rpm, not the cut's 900", n),
+    late.stats.minRpm == 1500, "minRpm=" .. tostring(late.stats.minRpm))
 end
 
 print("layouts")
@@ -328,16 +349,20 @@ do
   check("not under power yet: no band on profile 1",
     g.bands.maxRpmP1 == nil and g.bands.minRpmP1 == nil)
   tick(g, true, true, sample(1500, 20, {governorState = 4, pidProfile = 1}))
-  check("under power: profile 1 band starts at the reading",
+  check("under power for 2 s: the reading is not in the band yet",
+    g.bands.maxRpmP1 == nil and g.bands.minRpmP1 == nil)
+  for _ = 1, 4 do tick(g, true, true, sample(1500, 20, {governorState = 4, pidProfile = 1})) end
+  check("under power for 2 s more: profile 1 band starts at the reading",
     g.bands.maxRpmP1 == 1500 and g.bands.minRpmP1 == 1500)
   tick(g, true, true, sample(1600, 20, {governorState = 4, pidProfile = 1}))
+  for _ = 1, 4 do tick(g, true, true, sample(1600, 20, {governorState = 4, pidProfile = 1})) end
   check("the profile 1 maximum rises, its minimum stays",
     g.bands.maxRpmP1 == 1600 and g.bands.minRpmP1 == 1500)
 
   tick(g, true, true, sample(300, 0, {governorState = 2, pidProfile = 3}))
   check("spool-up on profile 3 makes no band, neither end",
     g.bands.maxRpmP3 == nil and g.bands.minRpmP3 == nil and g.stats.maxRpm == 1600)
-  for _ = 1, 4 do tick(g, true, true, sample(1700, 20, {governorState = 4, pidProfile = 1})) end
+  for _ = 1, 8 do tick(g, true, true, sample(1700, 20, {governorState = 4, pidProfile = 1})) end
   check("back under power: profile 1 takes its maximum from the reading",
     g.bands.maxRpmP1 == 1700 and g.bands.minRpmP1 == 1500)
 
@@ -345,7 +370,7 @@ do
   check("profile 4 feeds the overall maximum only",
     g.stats.maxRpm == 2400 and g.bands.maxRpmP4 == nil and g.bands.minRpmP4 == nil)
 
-  for _ = 1, 4 do tick(g, true, true, sample(1000, 20, {governorState = 4, pidProfile = 2})) end
+  for _ = 1, 5 do tick(g, true, true, sample(1000, 20, {governorState = 4, pidProfile = 2})) end
   check("profile 2 has its own band, profile 1 keeps its own",
     g.bands.maxRpmP2 == 1000 and g.bands.minRpmP2 == 1000
     and g.bands.maxRpmP1 == 1700 and g.bands.minRpmP1 == 1500)
