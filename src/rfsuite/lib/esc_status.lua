@@ -28,8 +28,9 @@ local SIG_RESTART = 0xFF
 local FAMILY_DIR = "lib/esc_status_families/"
 
 -- signature -> protocol. `file` names the layout module; a protocol without one either fills no
--- status word (its word is zero and means nothing) or fills one whose layout the firmware does not
--- document (`opaque`: all that can be said is whether it reports something).
+-- status word (its word is zero and means nothing, so its name is shown instead of a verdict, #2912)
+-- or fills one whose layout the firmware does not document (`opaque`: all that can be said is
+-- whether it reports something).
 local FAMILIES = {
   [0xC8] = {name = "BLHeli32"},
   [0x9B] = {name = "Hobbywing V4"},
@@ -123,8 +124,14 @@ function M.decode(signature, word)
   local raw = toWord(word)
   local layout = layoutOf(family)
   local hasLayout = (layout ~= nil) or (family.opaque == true)
-  if raw == nil or not hasLayout then
-    return {text = TEXT.no_status, level = M.LEVEL_OK, word = raw, family = family.name, transient = false}
+  -- A protocol with no status word never sends one, so NO STATUS would read as a fault on a
+  -- healthy controller (#2912). The protocol's name is the whole answer, at the same level.
+  if not hasLayout then
+    return {text = family.name, level = M.LEVEL_OK, word = raw, family = family.name, transient = false}
+  end
+  -- A protocol that has a word, which has not arrived yet: NO STATUS is right here.
+  if raw == nil then
+    return {text = TEXT.no_status, level = M.LEVEL_OK, word = nil, family = family.name, transient = false}
   end
 
   if layout and layout.reader then

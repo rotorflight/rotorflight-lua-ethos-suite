@@ -156,9 +156,28 @@ check("an unknown signature reads UNKNOWN, not an error", unknown and unknown.te
   describe(unknown))
 
 local hw4 = ESC.decode(0x9B, 5)
-check("a controller that fills no status word reads NO STATUS", hw4 and hw4.text == T.no_status and hw4.level == OK,
-  describe(hw4))
+check("a controller whose protocol fills no status word shows its name, not NO STATUS (#2912)",
+  hw4 and hw4.text == "Hobbywing V4" and hw4.level == OK, describe(hw4))
 check("and names its protocol", hw4 and hw4.family == "Hobbywing V4")
+
+-- BLHeli32, Hobbywing V4 and Castle never send a status word (#2912): the name is the answer, with
+-- or without a word, and at the OK level, so no alarm follows from it.
+for _, c in ipairs({{0xC8, "BLHeli32"}, {0x9B, "Hobbywing V4"}, {0xCC, "Castle"}}) do
+  local noWord = ESC.decode(c[1], nil)
+  check(c[2] .. " with no word shows its name at OK", noWord and noWord.text == c[2] and noWord.level == OK,
+    describe(noWord))
+  local withWord = ESC.decode(c[1], 0)
+  check(c[2] .. " with a word shows its name too, the word has no layout to read it with",
+    withWord and withWord.text == c[2] and withWord.level == OK, describe(withWord))
+end
+
+-- A protocol that does have a word keeps NO STATUS until the word arrives.
+local konNoWord = ESC.decode(0x4B, nil)
+check("Kontronik (a layout) with no word yet reads NO STATUS", konNoWord and konNoWord.text == T.no_status
+  and konNoWord.level == OK, describe(konNoWord))
+local opaqueNoWord = ESC.decode(0xD0, nil)
+check("an opaque protocol with no word yet reads NO STATUS", opaqueNoWord and opaqueNoWord.text == T.no_status,
+  describe(opaqueNoWord))
 
 -- ---------------------------------------------------------------------------
 -- 4. Kontronik: 24 bits, worst first, bit 17 is information

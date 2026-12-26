@@ -186,6 +186,13 @@ local restart = showFor(0xFF, nil)
 check("a restart request shows RESTART, in orange", restart._currentDisplayValue == T.restart
   and sameColor(restart._currentLevelColor, ORANGE), tostring(restart._currentDisplayValue))
 
+-- BLHeli32 never sends a status word: its name is shown in the text colour, not NO STATUS (#2912).
+local blheli = showFor(0xC8, nil)
+check("a BLHeli32 with no status word shows its name, not NO STATUS", blheli._currentDisplayValue == "BLHeli32"
+  and blheli._currentDisplayValue ~= T.no_status, tostring(blheli._currentDisplayValue))
+check("and in the text colour: its name is not a warning", not sameColor(blheli._currentLevelColor, ORANGE)
+  and not sameColor(blheli._currentLevelColor, RED), tostring(blheli._currentLevelColor))
+
 -- Caching: the same inputs give the same verdict table, not a new decode on every wakeup.
 local first = showFor(0x4B, 1)
 local verdictOnce = first._verdict
