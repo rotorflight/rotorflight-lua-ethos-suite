@@ -15826,6 +15826,666 @@
         "reverse_text": false,
         "translation": "THR-OFF"
       }
+    },
+    "inflight": {
+      "fn_acc_trim_pitch": {
+        "english": "Accelerometer Pitch Trim",
+        "max_length": 24,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Accelerometer Pitch Trim"
+      },
+      "fn_acc_trim_roll": {
+        "english": "Accelerometer Roll Trim",
+        "max_length": 23,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Accelerometer Roll Trim"
+      },
+      "fn_acro_trainer_gain": {
+        "english": "Acro Trainer Gain",
+        "max_length": 17,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Acro Trainer Gain"
+      },
+      "fn_angle_level_gain": {
+        "english": "Angle Level Gain",
+        "max_length": 16,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Angle Level Gain"
+      },
+      "fn_battery_profile": {
+        "english": "Battery Profile",
+        "max_length": 15,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Battery Profile"
+      },
+      "fn_col_setpoint_boost_gain": {
+        "english": "Collective Setpoint Boost Gain",
+        "max_length": 30,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Collective Setpoint Boost Gain"
+      },
+      "fn_cross_coupling_cutoff": {
+        "english": "Cross Coupling Cutoff",
+        "max_length": 21,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Cross Coupling Cutoff"
+      },
+      "fn_cross_coupling_gain": {
+        "english": "Cross Coupling Gain",
+        "max_length": 19,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Cross Coupling Gain"
+      },
+      "fn_cross_coupling_ratio": {
+        "english": "Cross Coupling Ratio",
+        "max_length": 20,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Cross Coupling Ratio"
+      },
+      "fn_cyclic_master_gain": {
+        "english": "Cyclic Master Gain",
+        "max_length": 18,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Cyclic Master Gain"
+      },
+      "fn_gov_auto_throttle": {
+        "english": "Governor Auto Throttle",
+        "max_length": 22,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Governor Auto Throttle"
+      },
+      "fn_gov_headspeed": {
+        "english": "Governor Headspeed",
+        "max_length": 18,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Governor Headspeed"
+      },
+      "fn_gov_idle_throttle": {
+        "english": "Governor Idle Throttle",
+        "max_length": 22,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Governor Idle Throttle"
+      },
+      "fn_gov_max_throttle": {
+        "english": "Governor Max Throttle",
+        "max_length": 21,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Governor Max Throttle"
+      },
+      "fn_gov_min_throttle": {
+        "english": "Governor Min Throttle",
+        "max_length": 21,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Governor Min Throttle"
+      },
+      "fn_gov_yaw_ff": {
+        "english": "Governor Yaw F-gain",
+        "max_length": 19,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Governor Yaw F-gain"
+      },
+      "fn_governor_collective_ff": {
+        "english": "Governor Collective Precomp",
+        "max_length": 27,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Governor Collective Precomp"
+      },
+      "fn_governor_cyclic_ff": {
+        "english": "Governor Cyclic Precomp",
+        "max_length": 23,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Governor Cyclic Precomp"
+      },
+      "fn_governor_d": {
+        "english": "Governor D-gain",
+        "max_length": 15,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Governor D-gain"
+      },
+      "fn_governor_f": {
+        "english": "Governor F-gain",
+        "max_length": 15,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Governor F-gain"
+      },
+      "fn_governor_gain": {
+        "english": "Governor PID-gain",
+        "max_length": 17,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Governor PID-gain"
+      },
+      "fn_governor_i": {
+        "english": "Governor I-gain",
+        "max_length": 15,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Governor I-gain"
+      },
+      "fn_governor_p": {
+        "english": "Governor P-gain",
+        "max_length": 15,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Governor P-gain"
+      },
+      "fn_governor_tta": {
+        "english": "Governor TTA-gain",
+        "max_length": 17,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Governor TTA-gain"
+      },
+      "fn_horizon_level_gain": {
+        "english": "Horizon Level Gain",
+        "max_length": 18,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Horizon Level Gain"
+      },
+      "fn_led_profile": {
+        "english": "LED Profile",
+        "max_length": 11,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "LED Profile"
+      },
+      "fn_osd_profile": {
+        "english": "OSD Profile",
+        "max_length": 11,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "OSD Profile"
+      },
+      "fn_pid_profile": {
+        "english": "PID Profile",
+        "max_length": 11,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "PID Profile"
+      },
+      "fn_pitch_b": {
+        "english": "Pitch B-gain",
+        "max_length": 12,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Pitch B-gain"
+      },
+      "fn_pitch_collective_ff": {
+        "english": "Pitch Collective Precomp",
+        "max_length": 24,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Pitch Collective Precomp"
+      },
+      "fn_pitch_d": {
+        "english": "Pitch D-gain",
+        "max_length": 12,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Pitch D-gain"
+      },
+      "fn_pitch_dterm_cutoff": {
+        "english": "Pitch D-term Cutoff",
+        "max_length": 19,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Pitch D-term Cutoff"
+      },
+      "fn_pitch_f": {
+        "english": "Pitch F-gain",
+        "max_length": 12,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Pitch F-gain"
+      },
+      "fn_pitch_gyro_cutoff": {
+        "english": "Pitch Gyro Cutoff",
+        "max_length": 17,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Pitch Gyro Cutoff"
+      },
+      "fn_pitch_i": {
+        "english": "Pitch I-gain",
+        "max_length": 12,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Pitch I-gain"
+      },
+      "fn_pitch_o": {
+        "english": "Pitch O-gain",
+        "max_length": 12,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Pitch O-gain"
+      },
+      "fn_pitch_p": {
+        "english": "Pitch P-gain",
+        "max_length": 12,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Pitch P-gain"
+      },
+      "fn_pitch_rate": {
+        "english": "Pitch Rate",
+        "max_length": 10,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Pitch Rate"
+      },
+      "fn_pitch_rc_expo": {
+        "english": "Pitch RC Expo",
+        "max_length": 13,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Pitch RC Expo"
+      },
+      "fn_pitch_rc_rate": {
+        "english": "Pitch RC Rate",
+        "max_length": 13,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Pitch RC Rate"
+      },
+      "fn_pitch_setpoint_boost_gain": {
+        "english": "Pitch Setpoint Boost Gain",
+        "max_length": 25,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Pitch Setpoint Boost Gain"
+      },
+      "fn_rate_profile": {
+        "english": "Rate Profile",
+        "max_length": 12,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Rate Profile"
+      },
+      "fn_rescue_alt_d": {
+        "english": "Rescue Altitude D-gain",
+        "max_length": 22,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Rescue Altitude D-gain"
+      },
+      "fn_rescue_alt_i": {
+        "english": "Rescue Altitude I-gain",
+        "max_length": 22,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Rescue Altitude I-gain"
+      },
+      "fn_rescue_alt_p": {
+        "english": "Rescue Altitude P-gain",
+        "max_length": 22,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Rescue Altitude P-gain"
+      },
+      "fn_rescue_climb_collective": {
+        "english": "Rescue Climb Collective",
+        "max_length": 23,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Rescue Climb Collective"
+      },
+      "fn_rescue_hover_altitude": {
+        "english": "Rescue Hover Altitude",
+        "max_length": 21,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Rescue Hover Altitude"
+      },
+      "fn_rescue_hover_collective": {
+        "english": "Rescue Hover Collective",
+        "max_length": 23,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Rescue Hover Collective"
+      },
+      "fn_roll_b": {
+        "english": "Roll B-gain",
+        "max_length": 11,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Roll B-gain"
+      },
+      "fn_roll_d": {
+        "english": "Roll D-gain",
+        "max_length": 11,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Roll D-gain"
+      },
+      "fn_roll_dterm_cutoff": {
+        "english": "Roll D-term Cutoff",
+        "max_length": 18,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Roll D-term Cutoff"
+      },
+      "fn_roll_f": {
+        "english": "Roll F-gain",
+        "max_length": 11,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Roll F-gain"
+      },
+      "fn_roll_gyro_cutoff": {
+        "english": "Roll Gyro Cutoff",
+        "max_length": 16,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Roll Gyro Cutoff"
+      },
+      "fn_roll_i": {
+        "english": "Roll I-gain",
+        "max_length": 11,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Roll I-gain"
+      },
+      "fn_roll_o": {
+        "english": "Roll O-gain",
+        "max_length": 11,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Roll O-gain"
+      },
+      "fn_roll_p": {
+        "english": "Roll P-gain",
+        "max_length": 11,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Roll P-gain"
+      },
+      "fn_roll_rate": {
+        "english": "Roll Rate",
+        "max_length": 9,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Roll Rate"
+      },
+      "fn_roll_rc_expo": {
+        "english": "Roll RC Expo",
+        "max_length": 12,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Roll RC Expo"
+      },
+      "fn_roll_rc_rate": {
+        "english": "Roll RC Rate",
+        "max_length": 12,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Roll RC Rate"
+      },
+      "fn_roll_setpoint_boost_gain": {
+        "english": "Roll Setpoint Boost Gain",
+        "max_length": 24,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Roll Setpoint Boost Gain"
+      },
+      "fn_unknown": {
+        "english": "Function",
+        "max_length": 8,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Function"
+      },
+      "fn_yaw_b": {
+        "english": "Yaw B-gain",
+        "max_length": 10,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Yaw B-gain"
+      },
+      "fn_yaw_ccw_stop_gain": {
+        "english": "Yaw CCW Stop Gain",
+        "max_length": 17,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Yaw CCW Stop Gain"
+      },
+      "fn_yaw_collective_ff": {
+        "english": "Yaw Collective Precomp",
+        "max_length": 22,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Yaw Collective Precomp"
+      },
+      "fn_yaw_cw_stop_gain": {
+        "english": "Yaw CW Stop Gain",
+        "max_length": 16,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Yaw CW Stop Gain"
+      },
+      "fn_yaw_cyclic_ff": {
+        "english": "Yaw Cyclic Precomp",
+        "max_length": 18,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Yaw Cyclic Precomp"
+      },
+      "fn_yaw_d": {
+        "english": "Yaw D-gain",
+        "max_length": 10,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Yaw D-gain"
+      },
+      "fn_yaw_dterm_cutoff": {
+        "english": "Yaw D-term Cutoff",
+        "max_length": 17,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Yaw D-term Cutoff"
+      },
+      "fn_yaw_dyn_ceiling_gain": {
+        "english": "Yaw Dynamic Ceiling Gain",
+        "max_length": 24,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Yaw Dynamic Ceiling Gain"
+      },
+      "fn_yaw_dyn_deadband_filter": {
+        "english": "Yaw Dynamic Deadband Filter",
+        "max_length": 27,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Yaw Dynamic Deadband Filter"
+      },
+      "fn_yaw_dyn_deadband_gain": {
+        "english": "Yaw Dynamic Deadband Gain",
+        "max_length": 25,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Yaw Dynamic Deadband Gain"
+      },
+      "fn_yaw_f": {
+        "english": "Yaw F-gain",
+        "max_length": 10,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Yaw F-gain"
+      },
+      "fn_yaw_gyro_cutoff": {
+        "english": "Yaw Gyro Cutoff",
+        "max_length": 15,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Yaw Gyro Cutoff"
+      },
+      "fn_yaw_i": {
+        "english": "Yaw I-gain",
+        "max_length": 10,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Yaw I-gain"
+      },
+      "fn_yaw_inertia_precomp_cutoff": {
+        "english": "Yaw Inertia Precomp Cutoff",
+        "max_length": 26,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Yaw Inertia Precomp Cutoff"
+      },
+      "fn_yaw_inertia_precomp_gain": {
+        "english": "Yaw Inertia Precomp Gain",
+        "max_length": 24,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Yaw Inertia Precomp Gain"
+      },
+      "fn_yaw_master_gain": {
+        "english": "Yaw Master Gain",
+        "max_length": 15,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Yaw Master Gain"
+      },
+      "fn_yaw_p": {
+        "english": "Yaw P-gain",
+        "max_length": 10,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Yaw P-gain"
+      },
+      "fn_yaw_precomp_cutoff": {
+        "english": "Yaw Precomp Cutoff",
+        "max_length": 18,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Yaw Precomp Cutoff"
+      },
+      "fn_yaw_rate": {
+        "english": "Yaw Rate",
+        "max_length": 8,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Yaw Rate"
+      },
+      "fn_yaw_rc_expo": {
+        "english": "Yaw RC Expo",
+        "max_length": 11,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Yaw RC Expo"
+      },
+      "fn_yaw_rc_rate": {
+        "english": "Yaw RC Rate",
+        "max_length": 11,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Yaw RC Rate"
+      },
+      "fn_yaw_setpoint_boost_gain": {
+        "english": "Yaw Setpoint Boost Gain",
+        "max_length": 23,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Yaw Setpoint Boost Gain"
+      },
+      "group_acc": {
+        "english": "Acc Trim",
+        "max_length": 8,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Acc Trim"
+      },
+      "group_cross": {
+        "english": "Cross Coupling",
+        "max_length": 14,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Cross Coupling"
+      },
+      "group_cyclic": {
+        "english": "Cyclic",
+        "max_length": 6,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Cyclic"
+      },
+      "group_filter": {
+        "english": "Filter",
+        "max_length": 6,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Filter"
+      },
+      "group_governor": {
+        "english": "Governor",
+        "max_length": 8,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Governor"
+      },
+      "group_other": {
+        "english": "Other",
+        "max_length": 5,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Other"
+      },
+      "group_pitch": {
+        "english": "Pitch",
+        "max_length": 5,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Pitch"
+      },
+      "group_rates": {
+        "english": "Rates",
+        "max_length": 5,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Rates"
+      },
+      "group_rescue": {
+        "english": "Rescue & Level",
+        "max_length": 14,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Rescue & Level"
+      },
+      "group_roll": {
+        "english": "Roll",
+        "max_length": 4,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Roll"
+      },
+      "group_yaw": {
+        "english": "Yaw",
+        "max_length": 3,
+        "needs_translation": true,
+        "reverse_text": false,
+        "translation": "Yaw"
+      }
     }
   }
 }
