@@ -187,7 +187,7 @@ Outputs static or telemetry-based text. Subtypes located in `objects/text/`:
 | `telemetry`  | Telemetry value (`source` required).   | –                 |
 | `apiversion` | Shows Rotorflight API version (auto).  | –                 |
 | `craftname`  | Shows current model name (auto).       | –                 |
-| `escstatus`  | Speed controller health in words, coloured by level (auto). | – |
+| `escstatus`  | Speed controller health in words, coloured by level (auto). A protocol that sends no status word (BLHeli32, Hobbywing V4, Castle; BLHeli_S and AM32 likewise, though the firmware sends their signatures only while programming) shows its name instead of NO STATUS. | – |
 | `blackbox`   | Used/total Blackbox storage (auto).    | –                 |
 | `governor`   | Governor state (auto).                 | –                 |
 | `armflags`   | Armed status flags (auto).             | –                 |

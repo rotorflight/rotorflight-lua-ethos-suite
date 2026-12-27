@@ -208,6 +208,28 @@ def find_overflows(uses, locales, glyphs, unknown):
     return out
 
 
+# The protocol names the ESC status line shows (lib/esc_status.lua FAMILIES) are brand names, not
+# @i18n strings, so the usage scan above does not see them. They are measured here at the tile
+# budget, the tightest text slot on the X18, and fail the same way a label does.
+ESC_NAMES = REPO / "src" / "rfsuite" / "lib" / "esc_status.lua"
+NAME_BUDGET = ("S", 98)
+NAME_RE = re.compile(r'name = "([^"]+)"')
+
+
+def find_name_overflows(glyphs, source, rel):
+    """Protocol names in the Lua source `source` (the text of `rel`) too wide for NAME_BUDGET."""
+    font, budget = NAME_BUDGET
+    out = []
+    for line_no, line in enumerate(source.splitlines(), 1):
+        for m in NAME_RE.finditer(line):
+            name = m.group(1)
+            px = text_width(name, font, glyphs)
+            if px > budget:
+                out.append(dict(lang="-", key=name, context="esc name", px=px, budget=budget,
+                                text=name, file=rel, line=line_no, soft=False))
+    return out
+
+
 def load_locales(only):
     locales = OrderedDict()
     for path in sorted(JSON_ROOT.glob("*.json")):
@@ -235,10 +257,13 @@ def self_test(resolver, glyphs):
     both = find_overflows({"t.k": {"tile": [("src/x.lua", 1)], "label": [("src/x.lua", 2)]}},
                           wide, glyphs, set())
     soft_ok = len(tile) == 1 and tile[0]["soft"] and len(both) == 1 and not both[0]["soft"]
+    name_red = find_name_overflows(glyphs, 'name = "' + "W" * 40 + '"', "x.lua")
+    name_green = find_name_overflows(glyphs, 'name = "Hobbywing V4"', "x.lua")
+    names_ok = len(name_red) == 1 and not name_green
     ok = (len(red) == 1 and not red[0]["soft"] and not green and probe == "label"
-          and note == "note" and soft_ok)
+          and note == "note" and soft_ok and names_ok)
     print(f"[i18n-fit] self-test {'OK' if ok else 'FAILED'}: red={len(red)} green={len(green)} "
-          f"label={probe} note={note} soft={soft_ok}")
+          f"label={probe} note={note} soft={soft_ok} names={names_ok}")
     return 0 if ok else 1
 
 
@@ -257,6 +282,9 @@ def main():
     uses = collect_uses(resolver)
     unknown = set()
     overflows = find_overflows(uses, load_locales(set(args.lang or [])), glyphs, unknown)
+    # Names do not depend on the locale, so they are checked on every run.
+    overflows += find_name_overflows(glyphs, ESC_NAMES.read_text(encoding="utf-8"),
+                                     ESC_NAMES.relative_to(REPO).as_posix())
     failures = [o for o in overflows if not o["soft"]]
     cut = [o for o in overflows if o["soft"]]
 
