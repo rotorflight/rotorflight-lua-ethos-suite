@@ -311,6 +311,9 @@ check("every page is opened or listed", #missing == 0,
 local stale = {}
 for s in pairs(EXPECTED_REFUSED) do if not refusedSeen[s] then stale[#stale + 1] = "refused " .. s end end
 for s in pairs(EXPECTED_HIDDEN) do if not hiddenSeen[s] then stale[#stale + 1] = "hidden " .. s end end
+-- What was refused or hidden on the tour and no list excuses: the gate fails on it (CodeRabbit, PR #2983).
+for s in pairs(refusedSeen) do if not EXPECTED_REFUSED[s] then stale[#stale + 1] = "unlisted refused " .. s end end
+for s in pairs(hiddenSeen) do if not EXPECTED_HIDDEN[s] then stale[#stale + 1] = "unlisted hidden " .. s end end
 for s in pairs(NOT_IN_MENU) do
   if openedSeen[s] or refusedSeen[s] or hiddenSeen[s] or not present[s] then stale[#stale + 1] = "not in menu " .. s end
 end
