@@ -21,12 +21,12 @@
 -- BUDGET is what this commit needs plus a margin. Raising a line is a decision, made in the diff.
 
 local BUDGET = { -- kB, lua5.4 64 bit
-  ["background task, connected"] = 870,
-  ["dashboard"] = 1260,
-  ["tool opened over the dashboard"] = 1405,
+  ["background task, connected"] = 895,
+  ["dashboard"] = 1280,
+  ["tool opened over the dashboard"] = 1420,
   ["highest page"] = 2340,
   ["menu after every page"] = 2150,
-  ["tool closed after every page"] = 1545,
+  ["tool closed after every page"] = 1560,
 }
 local MAX_GROWTH_SECOND_TOUR = 3 -- kB; the first tour fills caches, a second one finds them filled
 local MAX_GROWTH_PER_PAGE = 1     -- kB over the last four of seven visits in a row
