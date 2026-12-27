@@ -166,3 +166,9 @@ dashboard then draws no banner for these, so the alert is not shown twice; the
 The "background task not running" and "unsupported firmware" banners take
 priority over these. With older firmware, or without either sensor, there is
 no status banner, and the rest of the dashboard works as before.
+
+## Lua preparation
+
+After an install or an update the suite prepares its Lua files in the background, one file per step, while the model is disarmed. While it compiles, a banner across the bottom of the dashboard shows the progress: *Preparing Lua files* with the count of files done. When it has finished and new files were written, the banner asks you to restart the radio: *Restart the radio to use the prepared Lua files*. The banner stays until you restart.
+
+Until the restart the suite keeps running from its source files. Only the speed and the memory change. While the model is armed the preparation waits and shows nothing. An interrupted preparation resumes where it stopped.
