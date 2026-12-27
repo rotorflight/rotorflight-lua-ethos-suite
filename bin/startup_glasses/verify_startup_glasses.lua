@@ -51,6 +51,9 @@ local env = setmetatable({
       end
       assert(path == "SCRIPTS:/rfsuite.user/settings.ini" and mode == "rb")
       opens = opens + 1
+      -- The Ethos simulator (and a WebAssembly build) reports a missing file as errno 44 with
+      -- the same message; it must count as missing, like errno 2.
+      if fault == "missing-44" then return nil, "No such file or directory", 44 end
       if fault == "open-throw" then error("injected SD open error") end
       if fault == "open-denied" then return nil, "Permission denied", 13 end
       if fault == "open-io" then return nil, "Input/output error", 5 end
@@ -108,6 +111,10 @@ readerCase("comments and CRLF", "; comment\r\n [ activelook ] \r\n ;register_gla
 readerCase("space before equals", "[activelook]\nregister_glasses =true\n", true)
 readerCase("space after equals with text", "[activelook]\nregister_glasses = true\n", false)
 readerCase("spaces with numeric value", "[activelook]\nregister_glasses = 1 \n", true)
+-- Missing file reported as errno 44 (simulator): defaults off, not an error.
+fixture, fault = nil, "missing-44"
+check("missing file with errno 44 defaults off", store.startupGlassesEnabled() == false)
+fault = nil
 
 local readerCalls, registrations, subsystemCalls, widgetCalls = 0, 0, 0, 0
 local startupStore = {
@@ -119,6 +126,8 @@ local startupStore = {
 }
 env.package.loaded["rfsuite.lib.require"] = function(path)
   if path == "lib/settings_store.lua" then return startupStore end
+  -- The real module: the widget gate reads the Ethos version through system.getVersion().
+  if path == "lib/ethos_version.lua" then return requireModule(path) end
   assert(path == "tasks/background.lua" or path == "app/tool.lua"
     or path == "widgets/dashboard.lua" or path == "widgets/activelook.lua", path)
   return {init = function()
@@ -127,10 +136,16 @@ env.package.loaded["rfsuite.lib.require"] = function(path)
   end}
 end
 
-local function startupCase(label, api, text, shouldRegister, widgetApi, failure)
+-- `failure` is a fault main.init reports (warning, widget kept), except a missing file
+-- reported as errno 44, which is a normal "no preference" start. `version` is the Ethos
+-- version; the ETHOS Glasses menu switch exists from 26.2.0 with the registration API.
+local function startupCase(label, api, text, shouldRegister, widgetApi, failure, version)
+  version = version or {26, 2, 0}
+  local reported = failure ~= nil and failure ~= "close-void" and failure ~= "missing-44"
+  local menuOffered = api and (version[1] > 26 or (version[1] == 26 and version[2] >= 2))
   fixture, fault, warnings = text, failure, 0
   readerCalls, registrations, subsystemCalls, widgetCalls = 0, 0, 0, 0
-  env.system = {}
+  env.system = {getVersion = function() return {major = version[1], minor = version[2], revision = version[3]} end}
   if api then
     env.system.registerGlasses = function(...)
       check(label .. ": registration takes no arguments", select("#", ...) == 0)
@@ -147,7 +162,7 @@ local function startupCase(label, api, text, shouldRegister, widgetApi, failure)
   check(label .. ": reader called only with API", readerCalls == (api and 1 or 0))
   check(label .. ": file opened only with API", opens == beforeOpen + (api and 1 or 0))
   if not api then check(label .. ": no file reads", reads == beforeRead) end
-  check(label .. ": diagnostic on failure only", warnings == (api and failure and failure ~= "close-void" and 1 or 0))
+  check(label .. ": diagnostic on failure only", warnings == (api and reported and 1 or 0))
   check(label .. ": close on read failure", closes == beforeClose + (api and text ~= nil and not (failure and failure:match("^open%-")) and 1 or 0))
   local opened, read = opens, reads
   -- A UI save in this lifetime must not change the startup decision.
@@ -155,11 +170,12 @@ local function startupCase(label, api, text, shouldRegister, widgetApi, failure)
   main.init()
   check(label .. ": no second read", opens == opened and reads == read and readerCalls == (api and 1 or 0))
   check(label .. ": at most one registration", registrations == (shouldRegister and 1 or 0))
-  check(label .. ": warning not repeated", warnings == (api and failure and failure ~= "close-void" and 1 or 0))
+  check(label .. ": warning not repeated", warnings == (api and reported and 1 or 0))
   check(label .. ": other subsystems unchanged", subsystemCalls == 6)
-  -- The widget loads when glasses are switched on, when the registration API is absent (the old
-  -- behaviour), or when the preference could not be read. Otherwise it stays unloaded.
-  local widgetWanted = (not api) or shouldRegister or failure ~= nil
+  -- The widget loads unless the pilot has glasses switched off in an offered ETHOS Glasses menu:
+  -- without the registration API, or on ETHOS before 26.2.0, nothing restricts it (old behaviour).
+  -- An unreadable preference loads it too.
+  local widgetWanted = (not api) or (not menuOffered) or shouldRegister or reported
   check(label .. ": widget loaded only when wanted", widgetCalls == (widgetApi and widgetWanted and 2 or 0))
 end
 
@@ -168,6 +184,9 @@ for _, widgetApi in ipairs({false, true}) do
   startupCase("disabled", true, "[activelook]\nregister_glasses=false\n", false, widgetApi)
   startupCase("missing file", true, nil, false, widgetApi)
   startupCase("API absent", false, "[activelook]\nregister_glasses=true\n", false, widgetApi)
+  startupCase("missing file, errno 44", true, nil, false, widgetApi, "missing-44")
+  startupCase("ETHOS before 26.2, glasses off", true, "[activelook]\nregister_glasses=false\n", false, widgetApi, nil, {26, 1, 9})
+  startupCase("ETHOS before 26.2, glasses on", true, "[activelook]\nregister_glasses=true\n", true, widgetApi, nil, {26, 1, 9})
 end
 for _, failure in ipairs({"open-throw", "open-denied", "open-io", "open-unknown", "read-throw", "read-return", "close-throw", "close-return"}) do
   startupCase(failure, true, "[activelook]\nregister_glasses=true\n", false, true, failure)

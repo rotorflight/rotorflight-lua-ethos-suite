@@ -22,7 +22,8 @@ registration. Other Lua scripts can still register the menu.
 The Rotorflight glasses widget is loaded at startup only while this switch is on, so a
 pilot without glasses does not carry its code in memory (about 52 kB on the desktop
 measurement with the settings file missing). Glasses that another Lua script registers
-do not load the Rotorflight widget; switch this on to use it with Rotorflight.
+do not load the Rotorflight widget; switch this on to use it with Rotorflight. Where the
+switch is not shown (ETHOS before 26.2.0, or no registration API), the widget loads as before.
 
 **Rotorflight ActiveLook** enables the Rotorflight glasses display. This switch
 is disabled while the visible ETHOS Glasses menu switch is off; its saved value
@@ -66,7 +67,8 @@ ETHOS-specific `io.read(file, "L")` spelling. The startup scalar scan is protect
 so its file is closed after a read exception. `main.init()` catches reader
 exceptions, skips registration for that script lifetime, and continues registering
 the other subsystems. A boot diagnostic reports the failure without adding a
-periodic retry. A confirmed missing file (`ENOENT`, error code 2) still uses the default-off
+periodic retry. A confirmed missing file (`ENOENT`, error code 2, or error code 44 with the
+"No such file or directory" message on the Ethos simulator) still uses the default-off
 preference. Other open failures, including failures without an error code, are
 reported by the guarded boot diagnostic instead of silently treated as missing.
 Both standard Lua's `true` and ETHOS's empty successful close return are accepted.

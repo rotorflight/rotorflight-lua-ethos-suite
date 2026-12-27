@@ -470,9 +470,15 @@ end
 -- ENOENT is errno 2 in most C libraries, the test startupGlassesEnabled() below
 -- makes. The Ethos simulator, a WebAssembly build, numbers it 44 and reports the
 -- same message, so the message counts too.
-local function isMissing(code, message)
-  if code == nil or code == 2 then return true end
+local function isNoSuchFile(code, message)
+  if code == 2 then return true end
   return type(message) == "string" and message:find("No such file or directory", 1, true) ~= nil
+end
+
+-- A platform that returns no code at all is taken at its word for the settings
+-- level (see load); the startup glasses gate does not take it (see startupGlassesEnabled).
+local function isMissing(code, message)
+  return code == nil or isNoSuchFile(code, message)
 end
 
 local function isFileMissing()
@@ -571,9 +577,11 @@ end
 function settings_store.startupGlassesEnabled()
   local file, openError, code = io.open(SETTINGS_PATH, "rb")
   if not file then
-    -- ENOENT is the only failure that means no saved preference exists.
-    -- Unknown failures must reach main.init's guarded boot diagnostic too.
-    if code == 2 then return activelookConfig.DEFAULTS.register_glasses end
+    -- Only ENOENT means no saved preference exists (isNoSuchFile). An open that returns
+    -- no code is not taken as missing here: the preference may be unreadable, and the
+    -- widget must then load as before. Unknown failures must reach main.init's guarded
+    -- boot diagnostic too.
+    if isNoSuchFile(code, openError) then return activelookConfig.DEFAULTS.register_glasses end
     error(openError or "Cannot open glasses settings file", 0)
   end
   local ok, value = pcall(readStartupGlasses, file)

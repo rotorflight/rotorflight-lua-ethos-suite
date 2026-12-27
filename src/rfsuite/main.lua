@@ -63,9 +63,10 @@ local dashboard_widget = requireModule("widgets/dashboard.lua")
 mark("widgets/dashboard.lua load", t0)
 
 local activelook_widget = nil
--- Latched at the first init: whether the pilot has glasses switched on. Repeated init calls keep it.
-local glassesWanted = true
-local glassesRegistrationDone = false
+-- The startup glasses decision, latched at the first init so repeated init calls keep it.
+-- nil until read (and while no registration API exists), false when the pilot has the glasses
+-- switched off, true otherwise, including an unreadable preference. See the widget gate in init().
+local glassesWanted = nil
 
 -- The incremental collector's pause, as a percentage of the live heap. A
 -- collection cycle starts once the heap has reached live * pause / 100, so the
@@ -127,19 +128,16 @@ local function init()
 
   -- Read the startup preference once. Changes take effect on radio restart;
   -- older firmware has no registration API and needs no settings read here.
-  -- glassesWanted decides whether the ActiveLook widget is loaded below. Without the registration
-  -- API nothing changes; with it, only a pilot who switched glasses on gets the widget. An
-  -- unreadable preference loads the widget as before.
-  if not glassesRegistrationDone and type(system.registerGlasses) == "function" then
+  if glassesWanted == nil and type(system.registerGlasses) == "function" then
     local ok, enabled = pcall(requireModule("lib/settings_store.lua").startupGlassesEnabled)
     if ok then
-      if enabled then system.registerGlasses() end
       glassesWanted = enabled == true
+      if glassesWanted then system.registerGlasses() end
     else
+      -- Unreadable: keep the widget as before. Latched too, so the read is not retried.
+      glassesWanted = true
       print("[boot] glasses registration skipped: " .. tostring(enabled))
     end
-    -- Also latch an opted-out startup: init must not apply later UI changes.
-    glassesRegistrationDone = true
   end
 
   t0 = os.clock()
@@ -154,10 +152,15 @@ local function init()
   dashboard_widget.init({systemToolHandle = systemToolHandle})
   mark("dashboard_widget.init", t0)
 
-  -- The ActiveLook widget is only loaded when the pilot has switched glasses on in the suite
-  -- (about 52 kB on the PC, measured with the settings file missing). The switch is read at
-  -- boot, so a change takes effect on restart, as the registration does.
-  if system.registerGlassesWidget and glassesWanted then
+  -- The ActiveLook widget (about 52 kB on the PC, measured with the settings file missing) is
+  -- left out only when the pilot has switched glasses off in the ETHOS Glasses menu. That switch
+  -- is read at boot, so a change takes effect on restart, as the registration does. Where the
+  -- switch is not offered (no registration API, or ETHOS before 26.2.0) nothing restricts the
+  -- Rotorflight ActiveLook toggle on the settings page, so the widget loads as before. An
+  -- unreadable preference loads it too (glassesWanted is true).
+  local glassesMenuOffered = type(system.registerGlasses) == "function"
+    and requireModule("lib/ethos_version.lua").atLeast({26, 2, 0})
+  if system.registerGlassesWidget and (glassesWanted ~= false or not glassesMenuOffered) then
     t0 = os.clock()
     activelook_widget = requireModule("widgets/activelook.lua")
     activelook_widget.init()
