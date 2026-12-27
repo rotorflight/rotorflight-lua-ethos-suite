@@ -173,6 +173,32 @@ do
   check("idle: nothing known at all", pass.idle(st(nil, nil, false)) == true)
 end
 
+-- What the dashboard shows: progress while compiling, restart after that, nothing while waiting.
+do
+  check("notice: nothing before any state", pass.notice(nil) == nil)
+  check("notice: compiling shows progress", pass.notice({running = true, restartNeeded = false}) == "progress")
+  check("notice: waiting shows nothing", pass.notice({running = false, restartNeeded = false}) == nil)
+  check("notice: finished with new bytecode asks for a restart", pass.notice({running = false, restartNeeded = true}) == "restart")
+  check("notice: compiling takes precedence", pass.notice({running = true, restartNeeded = true}) == "progress")
+end
+
+-- Progress and the restart flag follow the steps.
+do
+  local c = card({files = FILES, installed = "B2", stored = "B1", bytecode = {}})
+  local p = pass.new(c.deps)
+  check("progress: starts at zero", select(1, p.progress()) == 0 and select(2, p.progress()) == #FILES)
+  p.step()
+  check("progress: one file passed after one compile", select(1, p.progress()) == 1)
+  check("restart: not yet while running", p.restartNeeded() == false)
+  while p.step() ~= "done" do end
+  check("progress: all files passed at the end", select(1, p.progress()) == #FILES)
+  check("restart: needed after new bytecode", p.restartNeeded() == true)
+  local c2 = card({files = FILES, installed = "B2", stored = "B2", bytecode = ALL_BYTECODE})
+  local p2 = pass.new(c2.deps)
+  p2.step()
+  check("restart: not needed when nothing was compiled", p2.restartNeeded() == false)
+end
+
 print(string.format("%d checks, %d failed", checks, failures))
 if failures > 0 then os.exit(1) end
 print("ALL CHECKS PASSED")

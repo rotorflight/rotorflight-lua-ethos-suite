@@ -169,9 +169,28 @@ local function onSessionForLuac(snapshot)
   luacState.connected = snapshot.connected == true
   if snapshot.isArmed == true or snapshot.armedUnconfirmed == true then luacState.seenArmed = true end
 end
+-- The pass reports to the dashboard over "luac.progress": after every compile, and every five
+-- seconds while a restart is still needed, so a dashboard opened later gets the notice too.
+local luacLastPublish = -math.huge
+local function publishLuacProgress(result)
+  local processed, total = luacPass.progress()
+  local state = {
+    running = result == "compiled",
+    processed = processed,
+    total = total,
+    restartNeeded = luacPass.restartNeeded(),
+  }
+  state.notice = requireModule("lib/luac_pass.lua").notice(state)
+  luacLastPublish = os.clock()
+  bus.publish("luac.progress", state)
+end
 local function runLuacPass()
   if luacPass == nil then luacPass = requireModule("lib/luac_precompile.lua").new(luacIdle) end
-  if not luacPass.isDone() then luacPass.step() end
+  local result = nil
+  if not luacPass.isDone() then result = luacPass.step() end
+  if result == "compiled" or result == "done" or (luacPass.restartNeeded() and os.clock() - luacLastPublish >= 5) then
+    publishLuacProgress(result)
+  end
 end
 
 local function registerSubtasks()

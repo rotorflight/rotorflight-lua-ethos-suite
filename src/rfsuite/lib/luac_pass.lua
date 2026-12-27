@@ -67,7 +67,27 @@ function M.new(deps)
 
   function self.isDone() return self.done end
 
+  -- Files passed so far, and the number of files in the list.
+  function self.progress()
+    return math.min(self.index - 1, #deps.files), #deps.files
+  end
+
+  -- The pass finished in this boot and compiled something: the loader applies it at the next boot.
+  function self.restartNeeded()
+    return self.done and self.compiled > 0
+  end
+
   return self
+end
+
+-- What the dashboard shows. p.running: the last step compiled a source. p.restartNeeded: the pass
+-- finished in this boot with new bytecode. "progress" while compiling, "restart" after that, else nil.
+-- A pass that waits (the model is armed, or not known to be disarmed) shows nothing.
+function M.notice(p)
+  if p == nil then return nil end
+  if p.running then return "progress" end
+  if p.restartNeeded then return "restart" end
+  return nil
 end
 
 return M

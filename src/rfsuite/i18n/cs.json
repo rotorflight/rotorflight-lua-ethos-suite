@@ -13851,6 +13851,18 @@
       "reverse_text": false,
       "translation": "Nahravam data from flight controller..."
     },
+    "msg_luac_progress": {
+      "english": "Preparing Lua files",
+      "max_length": 30,
+      "needs_translation": true,
+      "translation": "Preparing Lua files"
+    },
+    "msg_luac_restart": {
+      "english": "Restart the radio to use the prepared Lua files",
+      "max_length": 60,
+      "needs_translation": true,
+      "translation": "Restart the radio to use the prepared Lua files"
+    },
     "msg_main_power_lost_banner": {
       "english": "MAIN POWER LOST",
       "max_length": 15,

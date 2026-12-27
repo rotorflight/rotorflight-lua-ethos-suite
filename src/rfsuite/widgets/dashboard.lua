@@ -2047,6 +2047,52 @@ end
 -- close to mutually exclusive already (widget.connected requires the
 -- background task to be alive), but keeping an explicit order costs nothing
 -- and avoids ever drawing two at once.
+-- The FC status alert in the footer (lib/status_alert.lua). True when a banner was drawn.
+local function drawStatusAlert(widget, w, h)
+  if widget.connected ~= true then return false end
+  local alerts = ensureStatusAlert()
+  if alerts.toastAvailable() then return false end
+  local alert = alerts.current(widget)
+  if alert == nil then return false end
+  if alert.critical then
+    drawFooterBanner(w, h, alert.text, FOOTER_ALERT_BG, FOOTER_ALERT_TEXT)
+  else
+    drawFooterBanner(w, h, alert.text, FOOTER_WARNING_BG, FOOTER_WARNING_TEXT)
+  end
+  return true
+end
+
+-- The footer banner with a fill to the left: the progress of the Lua pass (#2977).
+local FOOTER_PROGRESS_FILL = lcd.RGB(200, 120, 0, 1)
+local function drawFooterProgress(w, h, text, fraction)
+  lcd.font(w <= 640 and FONT_XS or FONT_S)
+  local _, textH = lcd.getTextSize(text)
+  local bannerH = textH + (w <= 640 and 8 or 12)
+  local bannerY = h - bannerH
+  fraction = math.max(0, math.min(1, fraction))
+  lcd.color(FOOTER_WARNING_BG)
+  lcd.drawFilledRectangle(0, bannerY, w, bannerH)
+  lcd.color(FOOTER_PROGRESS_FILL)
+  lcd.drawFilledRectangle(0, bannerY, math.floor(w * fraction), bannerH)
+  lcd.color(FOOTER_WARNING_TEXT)
+  lcd.drawText(w * 0.5, bannerY + (bannerH - textH) * 0.5, text, CENTERED)
+end
+
+-- The Lua pass (#2977): progress while it compiles, and a restart notice once it has finished.
+-- Nothing shows while the pass waits, for example while the model is armed.
+local function drawLuacNotice(widget, w, h)
+  local notice = widget.luacNotice
+  if notice == nil or notice.notice == nil then return end
+  if notice.notice == "progress" then
+    local total = notice.total or 0
+    local fraction = total > 0 and (notice.processed or 0) / total or 0
+    local text = "@i18n(app.msg_luac_progress)@  " .. tostring(notice.processed or 0) .. " / " .. tostring(total)
+    drawFooterProgress(w, h, text, fraction)
+  else
+    drawFooterBanner(w, h, "@i18n(app.msg_luac_restart)@", FOOTER_WARNING_BG, FOOTER_WARNING_TEXT)
+  end
+end
+
 local function drawFooterAlert(widget, w, h)
   if not widget then return end
   if not isBackgroundTaskRunning(widget) then
@@ -2059,16 +2105,8 @@ local function drawFooterAlert(widget, w, h)
   -- order (lib/status_alert.lua). With system.toast (Ethos 26.2+) the
   -- background task shows them as toasts on every screen
   -- (tasks/status_toasts.lua), so the banner would only repeat them.
-  if widget.connected ~= true then return end
-  local alerts = ensureStatusAlert()
-  if alerts.toastAvailable() then return end
-  local alert = alerts.current(widget)
-  if alert == nil then return end
-  if alert.critical then
-    drawFooterBanner(w, h, alert.text, FOOTER_ALERT_BG, FOOTER_ALERT_TEXT)
-  else
-    drawFooterBanner(w, h, alert.text, FOOTER_WARNING_BG, FOOTER_WARNING_TEXT)
-  end
+  if drawStatusAlert(widget, w, h) then return end
+  drawLuacNotice(widget, w, h)
 end
 
 -- Focus frame: shows which widget receives the rotary and PAGE keys. paint()
@@ -2336,6 +2374,14 @@ local function wakeup(widget)
     bus.subscribe("task.status", widget.taskHandler, true)
   end
 
+  if not widget.luacHandler then
+    widget.luacHandler = function(state)
+      widget.luacNotice = state
+      requestPaint(widget)
+    end
+    bus.subscribe("luac.progress", widget.luacHandler, true)
+  end
+
   if not widget.settingsHandler then
     -- Every settings.update publisher sends a table that settingsStore.commit() or clone()
     -- has normalized already, so this only copies it. Normalizing again here ran a Save past
@@ -2517,6 +2563,10 @@ local function close(widget)
   if widget.taskHandler then
     bus.unsubscribe("task.status", widget.taskHandler)
     widget.taskHandler = nil
+  end
+  if widget.luacHandler then
+    bus.unsubscribe("luac.progress", widget.luacHandler)
+    widget.luacHandler = nil
   end
   widget.dashboardPrefsSnapshot = nil
   widget.dashboardPrefsTheme = nil

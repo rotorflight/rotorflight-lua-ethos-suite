@@ -287,6 +287,18 @@
       "reverse_text": false,
       "max_length": 27
     },
+    "msg_luac_progress": {
+      "english": "Preparing Lua files",
+      "translation": "Preparing Lua files",
+      "needs_translation": true,
+      "max_length": 30
+    },
+    "msg_luac_restart": {
+      "english": "Restart the radio to use the prepared Lua files",
+      "translation": "Restart the radio to use the prepared Lua files",
+      "needs_translation": true,
+      "max_length": 60
+    },
     "msg_background_task_missing_body": {
       "english": "Rotorflight background task is not running. Enable it before opening menus.",
       "translation": "Zadanie w tle Rotorflight nie jest uruchomione. Włącz tę opcję przed otwarciem menu.",
