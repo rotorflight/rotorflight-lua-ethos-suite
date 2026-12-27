@@ -191,14 +191,9 @@ RFSuite has been successfully tested on the following receiver models (with X10,
 
 ### Radio Updater (GUI)
 
-For Windows, Mac & Linux users, a prebuilt GUI updater is available to simplify updating files on the radio without using VS Code or Python.
+The [Rotorflight Radio Updater](https://radio-updater.rotorflight.org/) installs and updates RFSuite on the radio and keeps your settings. On its **Ethos** tab, switch the radio to storage mode, choose its drive and install. If several drives appear, take the first with a `scripts` folder in this order: SD card, internal storage, flash storage.
 
-- **Download:** https://github.com/rotorflight/rotorflight-lua-ethos-suite-updater/releases
-- Standalone Windows executable (plus macOS/Linux builds)
-- Intended for end users or quick updates
-
-<img src="https://raw.githubusercontent.com/rotorflight/rotorflight-lua-ethos-suite-updater/master/src/README.png" alt="Updater" width="600">
-
+It runs in Chrome, Edge or Opera. A desktop app for Windows, macOS and Linux is on its [releases page](https://github.com/rotorflight/radio-updater/releases).
 
 ### Alternative: Manual Installation via FrSky Suite
 
