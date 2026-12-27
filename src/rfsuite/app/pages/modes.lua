@@ -236,7 +236,10 @@ local function open(opts)
   -- lib/board_id.lua): the ranges are saved only to the board they came from.
   local mcuId = nil
   local loadedMcuId = nil
-  local function sameBoard() return boardId.same(loadedMcuId, mcuId) end
+  -- The page's board must be the one it loaded, and the session must have identified the
+  -- controller on the link now. Between a link change and the next session update the page
+  -- still holds the old board, so the second test is what stops a save in that window.
+  local function sameBoard() return boardId.same(loadedMcuId, mcuId) and armingDisabled.identified() end
   local sessionHandler = nil
 
   local function closeDialog(focusFn)

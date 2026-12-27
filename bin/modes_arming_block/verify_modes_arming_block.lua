@@ -588,6 +588,22 @@ local function runTests()
     seqOf(queue) == "ARM_BLOCK 1", "queued: " .. seqOf(queue))
   queue = {}
 
+  -- 18b. The save's own block is on the link, the link drops, and its release is owed under the
+  -- controller's id. The wizard then blocks before the id is read. The wizard's block is the
+  -- newer one: the release owed for the earlier block must not go out behind it.
+  openPage()
+  now = 5.0
+  local _, save18b = realArming.hold(nil, nil)
+  realArming.setLink("sport", 0, nil)
+  realArming.release(function() end, save18b)
+  queue[#queue + 1] = realArming.buildWriteMessage(true, nil, nil)
+  realArming.setLink("sport", 0, "A")
+  now = 7.0
+  sessionTick()
+  check("18b. a release owed for an earlier block does not go out behind the wizard's block",
+    seqOf(queue) == "ARM_BLOCK 1", "queued: " .. seqOf(queue))
+  queue = {}
+
   -- 19. The Setup Wizard holds the block as a save does: a save that ends while the wizard is
   -- open does not release it, and only the wizard's own release does.
   openPage()
@@ -632,6 +648,21 @@ local function runTests()
   sessionTick()
   check("21b. the owed release goes out once the controller is identified",
     seqOf(queue) == "ARM_BLOCK 0", "queued: " .. seqOf(queue))
+  queue = {}
+
+  -- 22. A save needs the controller the session has identified on the link. Between a link
+  -- change and the next session update the page still holds the old board: no block is sent.
+  readyPage({isArmed = false, armedUnconfirmed = false})
+  realArming.setLink("sport", 0, nil)
+  pressSave()
+  pump(nil)
+  check("22a. no identified controller on the link: no block and no write is sent",
+    seqOf(log) == "" and seqOf(queue) == "", "queued: " .. seqOf(queue) .. " log: " .. seqOf(log))
+  realArming.setLink("sport", 0, "A")
+  pressSave()
+  check("22b. once the controller is identified again, the save sends its block",
+    seqOf(queue) == "ARM_BLOCK 1", "queued: " .. seqOf(queue))
+  pump(nil)
   queue = {}
 end
 
@@ -679,6 +710,9 @@ if SELF_TEST then
       lib = mutate(armingSource, STALE_EPOCH, "    owed[key] = true\n")},
     {name = "a block sent before the id was read does not supersede the owed release", page = pageSource,
       lib = mutate(armingSource, "  if p.blocked then\n    owed[to] = nil\n", "  if false then\n    owed[to] = nil\n")},
+    {name = "a save does not need the identified controller", page = mutate(pageSource,
+      "boardId.same(loadedMcuId, mcuId) and armingDisabled.identified() end", "boardId.same(loadedMcuId, mcuId) end"),
+      lib = armingSource},
   }
   for _, mutant in ipairs(mutants) do
     silent = true

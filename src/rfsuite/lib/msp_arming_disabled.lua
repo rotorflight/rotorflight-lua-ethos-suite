@@ -118,6 +118,12 @@ function M.setLink(protocol, moduleNumber, mcuId)
   if mcuId ~= nil and next(pending) ~= nil then attribute(linkOf(protocol, moduleNumber), mcuId) end
 end
 
+-- True while the session has identified the controller on the current link. A save needs it:
+-- without it a block would go to whichever board answers, not to the one the page loaded.
+function M.identified()
+  return curBoard ~= nil
+end
+
 local function onLink(key)
   return curProtocol ~= nil and curBoard ~= nil and key == linkKey(curProtocol, curModule, curBoard)
 end

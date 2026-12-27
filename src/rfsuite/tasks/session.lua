@@ -2220,6 +2220,9 @@ local function wakeup(mspQueue, protocol, transport, simSensors, moduleNumber)
   end
 
   if telemetryActive ~= session.connected then
+    -- Before the disconnect clears the queue: a save's failure callback runs during that clear
+    -- and must find no identified controller, so its release is owed on the link, not queued.
+    if telemetryActive ~= true then armingDisabled.setLink(protocol, moduleNumber, nil) end
     setConnected(telemetryActive == true, mspQueue, protocol)
   end
 
