@@ -43,6 +43,7 @@ end
 local ROOT = scriptDir() .. "/../.."
 local PAGE = ROOT .. "/src/rfsuite/app/pages/modes.lua"
 local ARMING = ROOT .. "/src/rfsuite/lib/msp_arming_disabled.lua"
+local HOLD = ROOT .. "/src/rfsuite/lib/msp_arming_hold.lua"
 
 local SELF_TEST = false
 for _, a in ipairs(arg or {}) do if a == "--self-test" then SELF_TEST = true end end
@@ -169,7 +170,7 @@ local mspStatusFake = {
 }
 
 -- The modules the page requires. The arming lib is the real one, loaded fresh per test.
-local armingSource, pageSource
+local armingSource, pageSource, holdSource
 local realArming
 local modules = {
   ["lib/bus.lua"] = bus,
@@ -257,8 +258,11 @@ local pageModule
 -- answers everything.
 local function openPage()
   package.loaded["rfsuite.lib.msp_arming_disabled"] = nil
-  realArming = assert(load(armingSource, "@msp_arming_disabled.lua", "t"))()
-  modules["lib/msp_arming_disabled.lua"] = realArming
+  package.loaded["rfsuite.lib.msp_arming_hold"] = nil
+  modules["lib/msp_arming_disabled.lua"] = assert(load(armingSource, "@msp_arming_disabled.lua", "t"))()
+  -- The pages' half. It reaches the core through require, and the core's functions through it.
+  realArming = assert(load(holdSource, "@msp_arming_hold.lua", "t"))()
+  modules["lib/msp_arming_hold.lua"] = realArming
   realArming.setLink("sport", 0, "A")
   pageModule = loadPage(pageSource)
 
@@ -781,11 +785,12 @@ local KEY_BOARD = " .. \"/\" .. tostring(mcuId)\nend\n"
 local SHARED_BIT = "  if n > 0 then\n"
 local STALE_EPOCH = "    if (epochs[key] or 0) == myEpoch then owed[key] = nextSeq() end\n"
 local ORDER_SUPERSEDES = "    if (owed[to] or 0) < p.blockSeq then owed[to] = nil end\n"
-local BLOCK_KEEPS_OLD_HOLD = "  if token == nil or token.key == linkKey(curProtocol, curModule, curBoard) then\n"
+local BLOCK_KEEPS_OLD_HOLD = "  if token == nil or token.key == I.linkKey(I.current()) then\n"
 local READBACK_FLAG = "          if (flags & ARMING_BLOCK_MSP_BIT) ~= 0 then\n"
 local READBACK_HEAD = "      if not confirmed then\n        confirmed = true\n"
 
 armingSource = readFile(ARMING)
+holdSource = readFile(HOLD)
 pageSource = readFile(PAGE)
 
 if SELF_TEST then
@@ -805,7 +810,7 @@ if SELF_TEST then
     {name = "the link key ignores the flight controller", page = pageSource,
       lib = mutate(armingSource, KEY_BOARD, "\nend\n")},
     {name = "the first of two saves releases the shared bit", page = pageSource,
-      lib = mutate(armingSource, SHARED_BIT, "  if false then\n")},
+      lib = armingSource, hold = mutate(holdSource, SHARED_BIT, "  if false then\n")},
     {name = "a refusal from before a newer block reopens arming", page = pageSource,
       lib = mutate(armingSource, STALE_EPOCH, "    owed[key] = nextSeq()\n")},
     {name = "a block sent before the id was read does not supersede the owed release", page = pageSource,
@@ -813,7 +818,7 @@ if SELF_TEST then
     {name = "a release owed after a block sent before the id is erased on attribution", page = pageSource,
       lib = mutate(armingSource, ORDER_SUPERSEDES, "    owed[to] = nil\n")},
     {name = "a wizard block on another controller keeps the old hold", page = pageSource,
-      lib = mutate(armingSource, BLOCK_KEEPS_OLD_HOLD, "  if true then\n")},
+      lib = armingSource, hold = mutate(holdSource, BLOCK_KEEPS_OLD_HOLD, "  if true then\n")},
     {name = "the block is not read back before the first range", page = mutate(pageSource,
       READBACK_FLAG, "          if true then\n"), lib = armingSource},
     {name = "the status read is skipped before the first range", page = mutate(pageSource,
@@ -822,10 +827,11 @@ if SELF_TEST then
       "boardId.same(loadedMcuId, mcuId) and armingDisabled.identified() end", "boardId.same(loadedMcuId, mcuId) end"),
       lib = armingSource},
   }
+  local holdDefault = holdSource
   for _, mutant in ipairs(mutants) do
     silent = true
     local before = failures
-    armingSource, pageSource = mutant.lib, mutant.page
+    armingSource, pageSource, holdSource = mutant.lib, mutant.page, mutant.hold or holdDefault
     runTests()
     local caught = failures - before
     silent = false

@@ -14,7 +14,7 @@ local eeprom = requireModule("lib/msp_eeprom.lua")
 local progressDialog = requireModule("app/progress_dialog.lua")
 local mspModes = requireModule("lib/msp_modes.lua")
 local leaveConfirm = requireModule("app/leave_confirm.lua")
-local armingDisabled = requireModule("lib/msp_arming_disabled.lua")
+local armingDisabled = requireModule("lib/msp_arming_hold.lua")
 local mspStatus = requireModule("lib/msp_status.lua")
 -- The arming-disable flag 16 is MSP: the bit an MSP_SET_ARMING_DISABLED block sets.
 local ARMING_BLOCK_MSP_BIT = 1 << 16

@@ -32,6 +32,10 @@
 -- The session task calls M.setLink on every wakeup. The background task also calls it
 -- before it clears the queue on a transport change, so the callbacks that run in that
 -- clear see the new link and never queue a release for it (#2949).
+--
+-- This file is the half the background task needs: the state, setLink, the attribution
+-- and the retry. hold(), release(), reblock() and identified() are in
+-- lib/msp_arming_hold.lua, which the pages load (Modes, Setup Wizard).
 
 if package.loaded["rfsuite.lib.msp_arming_disabled"] then
   return package.loaded["rfsuite.lib.msp_arming_disabled"]
@@ -70,11 +74,6 @@ end
 -- Whether the last block or release the link answered was a block. The Ethos simulator answers
 -- a read-back of the flags from this (app/pages/modes.lua).
 local blockAcknowledged = false
-
--- True when the last answered block write set the bit (no link is taken into account).
-function M.blockAcknowledged()
-  return blockAcknowledged
-end
 
 local function linkKey(protocol, moduleNumber, mcuId)
   return tostring(protocol) .. "/" .. tostring(moduleNumber) .. "/" .. tostring(mcuId)
@@ -117,29 +116,12 @@ local function attribute(link, id)
   for _, token in ipairs(p.holds) do token.key = to end
 end
 
-local function removeHold(token)
-  local p = pending[token.link]
-  if p == nil then return end
-  for i, t in ipairs(p.holds) do
-    if t == token then
-      table.remove(p.holds, i)
-      return
-    end
-  end
-end
-
 -- Called by the session task on every wakeup: three assignments, no allocation while no
 -- block is waiting for an id. mcuId is nil while the board is not identified on this
 -- connection, and then no release is sent.
 function M.setLink(protocol, moduleNumber, mcuId)
   curProtocol, curModule, curBoard = protocol, moduleNumber, mcuId
   if mcuId ~= nil and next(pending) ~= nil then attribute(linkOf(protocol, moduleNumber), mcuId) end
-end
-
--- True while the session has identified the controller on the current link. A save needs it:
--- without it a block would go to whichever board answers, not to the one the page loaded.
-function M.identified()
-  return curBoard ~= nil
 end
 
 local function onLink(key)
@@ -171,19 +153,6 @@ function M.buildWriteMessage(disabled, onWritten, onError)
   }
 end
 
--- Takes the block on the current link for one save or for the Setup Wizard. Returns the
--- write and a hold token; the holder hands the token back to M.release when it is over.
-function M.hold(onWritten, onError)
-  local key = linkKey(curProtocol, curModule, curBoard)
-  local link = linkOf(curProtocol, curModule)
-  local token = {key = key, link = link}
-  holders[key] = (holders[key] or 0) + 1
-  if curBoard == nil and curProtocol ~= nil then
-    table.insert(markPending(link).holds, token)
-  end
-  return M.buildWriteMessage(true, onWritten, onError), token
-end
-
 -- Sends a release for key through publish(message). Only called on the link of key.
 local function sendRelease(publish, key)
   local myEpoch = epochs[key] or 0
@@ -195,39 +164,6 @@ local function sendRelease(publish, key)
   end))
 end
 
--- Ends one hold (a save's or the wizard's). The bit is released when the last holder is
--- done. On any other link the release is owed until that link is the session's link again.
-function M.release(publish, token)
-  if token.released then return end
-  token.released = true
-  removeHold(token)
-  local key = token.key
-  local n = (holders[key] or 0) - 1
-  if n > 0 then
-    holders[key] = n
-    return
-  end
-  holders[key] = nil
-  if onLink(key) then
-    sendRelease(publish, key)
-  else
-    owed[key] = nextSeq()
-  end
-end
-
--- Sends the block again for a hold the caller still has: the Setup Wizard, after a reconnect.
--- While the controller on the link is the one the hold was taken on, the same hold stands. Once
--- it is another controller (or none identified yet), the old hold is given back, its release
--- stays owed on its own controller, and a new hold is taken on the current one. Without that,
--- the release of the hold would go to the controller it was taken on and never to this one.
-function M.reblock(token, onWritten, onError)
-  if token == nil or token.key == linkKey(curProtocol, curModule, curBoard) then
-    return M.buildWriteMessage(true, onWritten, onError), token
-  end
-  M.release(function() end, token)
-  return M.hold(onWritten, onError)
-end
-
 -- Resends the release owed on the session's link, at most once RETRY_SECONDS apart. The
 -- session task calls it on every wakeup. With nothing owed it costs one table test.
 function M.retryOwed(publish)
@@ -236,6 +172,18 @@ function M.retryOwed(publish)
   local key = linkKey(curProtocol, curModule, curBoard)
   if owed[key] then sendRelease(publish, key) end
 end
+
+-- What lib/msp_arming_hold.lua needs of the state kept here. The pages' half (hold, release,
+-- reblock) lives there, so the background task loads only what it calls itself: setLink, the
+-- attribution and the retry (#2967, CI heap budget). The state stays here, in the module the
+-- background task keeps loaded, so a page module that is unloaded loses nothing.
+M.internal = {
+  holders = holders, owed = owed, pending = pending,
+  linkKey = linkKey, linkOf = linkOf, markPending = markPending, onLink = onLink,
+  sendRelease = sendRelease, nextSeq = nextSeq,
+  current = function() return curProtocol, curModule, curBoard end,
+  acknowledged = function() return blockAcknowledged end,
+}
 
 package.loaded["rfsuite.lib.msp_arming_disabled"] = M
 return M
