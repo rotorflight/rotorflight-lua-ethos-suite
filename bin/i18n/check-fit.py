@@ -26,7 +26,9 @@ from its source line:
          at x=225)
   choice an entry in a choice list (200px, FONT_STD)
   note   a line with nothing beside it: a bare form.addLine(), addTextLine(),
-         an expansion panel or group heading (460px, FONT_STD)
+         an expansion panel or group heading (460px, FONT_STD). Every tag in a
+         file of FULL_LINE_FILES counts as one too: those tables hold names drawn
+         on a line of their own, not labels beside a field
 
 Anything else (dialog text, which wraps; formatted messages; audio) is not
 checked. A key used in several places must fit the tightest of them.
@@ -73,6 +75,14 @@ BUDGETS = OrderedDict([
 # listed, but not a failure.
 SOFT_CONTEXTS = ("tile",)
 SKIP_DIRS = ("widgets/", "i18n/", "sim/")
+# Files whose tags are names shown on a full-width line, checked as "note". Their tables
+# spell the name as `name = "@i18n(...)@"`, which the line classifier below would take
+# for a form label with a field beside it (215px).
+#   lib/inflight_functions.lua  the in-flight tuning function and group names (#2939).
+#       They are the Configurator's adjustment-function names, kept so the pilot reads
+#       the same words as in the Configurator. The tuning list draws each on a row of its
+#       own, as the EdgeTX suite's overlay does; the row layout itself is #2945's.
+FULL_LINE_FILES = ("lib/inflight_functions.lua",)
 
 PLACEHOLDER = "@T@"
 FIELD_RE = re.compile(r"(\w+)\s*=\s*\"$")
@@ -120,6 +130,8 @@ def text_width(text, font, glyphs, unknown=None):
 
 def classify(rel, bare):
     """Context of the tags on one tag-stripped source line, or None to skip it."""
+    if rel in FULL_LINE_FILES:
+        return "note"
     if TITLE_RE.search(bare):
         return "title"
     if rel == "app/menu_data.lua" and TOOL_TILE_RE.search(bare):
@@ -214,6 +226,10 @@ def self_test(resolver, glyphs):
     green = find_overflows(uses, narrow, glyphs, set())
     probe = classify("app/pages/x.lua", 'form.addBooleanField(form.addLine("@T@"), nil, get, set)')
     note = classify("app/pages/x.lua", '  form.addLine("@T@")')
+    # A full-line file counts as a note; the same line elsewhere stays a label.
+    full_line = (classify(FULL_LINE_FILES[0], '  {id = 1, name = "@T@", min = 1},') == "note"
+                 and classify("lib/x.lua", '  {id = 1, name = "@T@", min = 1},') == "label")
+    note = note if full_line else "full_line_broken"
     # A tile title too wide is only listed; the same key as a label still fails.
     tile = find_overflows({"t.k": {"tile": [("src/x.lua", 1)]}}, wide, glyphs, set())
     both = find_overflows({"t.k": {"tile": [("src/x.lua", 1)], "label": [("src/x.lua", 2)]}},
