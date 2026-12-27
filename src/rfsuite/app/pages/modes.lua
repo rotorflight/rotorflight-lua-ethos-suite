@@ -15,6 +15,9 @@ local progressDialog = requireModule("app/progress_dialog.lua")
 local mspModes = requireModule("lib/msp_modes.lua")
 local leaveConfirm = requireModule("app/leave_confirm.lua")
 local armingDisabled = requireModule("lib/msp_arming_disabled.lua")
+local mspStatus = requireModule("lib/msp_status.lua")
+-- The arming-disable flag 16 is MSP: the bit an MSP_SET_ARMING_DISABLED block sets.
+local ARMING_BLOCK_MSP_BIT = 1 << 16
 
 -- Queues an MSP request. Module level, so a release does not allocate a closure.
 local function publishMspRequest(message)
@@ -646,7 +649,24 @@ local function open(opts)
     -- A page closed mid-save does not stop the sequence: a stop here would leave the ranges
     -- already written in the flight controller's RAM, neither saved nor reverted. The writes
     -- and the EEPROM write run to the end; only the page's own UI is skipped (see disposed).
+    -- The block's answer is not proof that the flight controller holds it: an answer that comes
+    -- late from an earlier release has the same command (99), and the queue cannot tell them
+    -- apart. So the flag is read back before the first range goes out (#2967 review). A read
+    -- without the flag fails the save, and the release then goes out as for any failure.
+    local confirmed = false
     local function writeNext()
+      if not confirmed then
+        confirmed = true
+        bus.publish("msp.request", mspStatus.buildReadMessage(function(data)
+          local flags = data and data.arming_disable_flags or 0
+          if (flags & ARMING_BLOCK_MSP_BIT) ~= 0 then
+            writeNext()
+          else
+            fail("the flight controller does not hold the arming block")
+          end
+        end, function() fail("STATUS failed") end))
+        return
+      end
       if slot > total then
         bus.publish("msp.request", eeprom.buildWriteMessage(function()
           releaseArmingBlock()

@@ -408,7 +408,10 @@ local function open(opts)
       return
     end
     if wizardHold ~= nil then
-      send(armingDisabled.buildWriteMessage(true))
+      -- Another controller on the link takes a new hold; the old one's release stays owed to it.
+      local message, token = armingDisabled.reblock(wizardHold)
+      wizardHold = token
+      send(message)
     else
       local message, token = armingDisabled.hold()
       wizardHold = token

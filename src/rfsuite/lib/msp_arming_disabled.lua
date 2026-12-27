@@ -58,6 +58,18 @@ local sentAt = 0
 --   pending[link].blocked is true when a block went out; pending[link].holds lists the
 --   holds taken then. attribute() moves both to the key of the id read next.
 local pending = {}
+-- Order of the events the attribution needs: every block and every owed release takes the next
+-- number. A debt owed after the block that a pending attribution is about is not superseded by it.
+local seq = 0
+local owedSeq = {}
+local function nextSeq()
+  seq = seq + 1
+  return seq
+end
+local function setOwed(key)
+  owed[key] = true
+  owedSeq[key] = nextSeq()
+end
 
 local function linkKey(protocol, moduleNumber, mcuId)
   return tostring(protocol) .. "/" .. tostring(moduleNumber) .. "/" .. tostring(mcuId)
@@ -85,11 +97,13 @@ local function attribute(link, id)
   pending[link] = nil
   local from, to = link .. "/nil", link .. "/" .. tostring(id)
   if p.blocked then
-    owed[to] = nil
+    -- Only a debt from before that block is superseded by it: one owed after it stands.
+    if (owedSeq[to] or 0) < p.blockSeq then owed[to] = nil end
     epochs[to] = (epochs[to] or 0) + 1
   end
   if owed[from] then
     owed[to] = true
+    owedSeq[to] = owedSeq[from]
     owed[from] = nil
   end
   if holders[from] then
@@ -136,7 +150,8 @@ function M.buildWriteMessage(disabled, onWritten, onError)
     epochs[key] = (epochs[key] or 0) + 1
     owed[key] = nil
     if curBoard == nil and curProtocol ~= nil then
-      markPending(linkOf(curProtocol, curModule)).blocked = true
+      local p = markPending(linkOf(curProtocol, curModule))
+      p.blocked, p.blockSeq = true, nextSeq()
     end
   end
   return {
@@ -171,7 +186,7 @@ local function sendRelease(publish, key)
   sentAt = os.clock()
   publish(M.buildWriteMessage(false, nil, function()
     -- A block sent on this link since then holds the bit now: do not reopen arming under it.
-    if (epochs[key] or 0) == myEpoch then owed[key] = true end
+    if (epochs[key] or 0) == myEpoch then setOwed(key) end
   end))
 end
 
@@ -191,8 +206,21 @@ function M.release(publish, token)
   if onLink(key) then
     sendRelease(publish, key)
   else
-    owed[key] = true
+    setOwed(key)
   end
+end
+
+-- Sends the block again for a hold the caller still has: the Setup Wizard, after a reconnect.
+-- While the controller on the link is the one the hold was taken on, the same hold stands. Once
+-- it is another controller (or none identified yet), the old hold is given back, its release
+-- stays owed on its own controller, and a new hold is taken on the current one. Without that,
+-- the release of the hold would go to the controller it was taken on and never to this one.
+function M.reblock(token, onWritten, onError)
+  if token == nil or token.key == linkKey(curProtocol, curModule, curBoard) then
+    return M.buildWriteMessage(true, onWritten, onError), token
+  end
+  M.release(function() end, token)
+  return M.hold(onWritten, onError)
 end
 
 -- Resends the release owed on the session's link, at most once RETRY_SECONDS apart. The

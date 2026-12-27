@@ -155,6 +155,18 @@ local mspModes = {
   end,
 }
 
+-- The flight controller's arming state, as the status read reports it. The MSP block sets bit 16
+-- (arming-disable flag 16, "MSP"). A block the link answers with OK is applied, unless the test
+-- says it is lost on the way: the answer then comes back without the bit ever being set.
+local fcBlocked, blockApplied = false, true
+local mspStatusFake = {
+  buildReadMessage = function(onData, onErr)
+    return {command = 101, processReply = function()
+      onData({arming_disable_flags = fcBlocked and (1 << 16) or 0})
+    end, errorHandler = onErr}
+  end,
+}
+
 -- The modules the page requires. The arming lib is the real one, loaded fresh per test.
 local armingSource, pageSource
 local realArming
@@ -166,6 +178,7 @@ local modules = {
   ["lib/msp_eeprom.lua"] = eeprom,
   ["app/progress_dialog.lua"] = progressDialog,
   ["lib/msp_modes.lua"] = mspModes,
+  ["lib/msp_status.lua"] = mspStatusFake,
   ["app/leave_confirm.lua"] = leaveConfirm,
 }
 package.loaded["rfsuite.lib.require"] = function(name)
@@ -205,6 +218,7 @@ local function pump(answer)
     if answer and answer(m) == "fail" then
       m.errorHandler()
     else
+      if m.command == 99 and blockApplied then fcBlocked = m.payload[1] == 1 end
       m.processReply()
     end
   end
@@ -247,6 +261,7 @@ local function openPage()
   pageModule = loadPage(pageSource)
 
   queue, log, lines, dialogs, numberSetters, subscribers = {}, {}, {}, {}, {}, {}
+  fcBlocked, blockApplied = false, true
   now = 0
   pageModule.open({
     onBack = function() end,
@@ -274,7 +289,7 @@ local function pressSave()
   if dlg and dlg.buttons and dlg.buttons[1] then dlg.buttons[1].action() end
 end
 
-local FULL_SAVE = "ARM_BLOCK 1 > SET_MODE_RANGE#1 > SET_MODE_RANGE#2 > EEPROM_WRITE > ARM_BLOCK 0"
+local FULL_SAVE = "ARM_BLOCK 1 > 101 > SET_MODE_RANGE#1 > SET_MODE_RANGE#2 > EEPROM_WRITE > ARM_BLOCK 0"
 
 local function runTests()
   -- 1. The block goes first, the writes and the EEPROM write run behind it, and the release comes last.
@@ -332,12 +347,32 @@ local function runTests()
   check("4c. a refused block: Save is on again, the changes are still there", headerHandle.saveEnabled == true,
     "saveEnabled=" .. tostring(headerHandle.saveEnabled))
 
+  -- 4d. The block is answered OK, but the flight controller does not hold it: a block lost on the
+  -- way, or an answer that came late from an earlier release (both are command 99). The status
+  -- read shows no block, so no range is written, and the release goes out.
+  readyPage({isArmed = false})
+  blockApplied = false
+  pressSave()
+  pump(nil)
+  check("4d. a block the flight controller does not hold: no range is written, and it is released",
+    seqOf(log) == "ARM_BLOCK 1 > 101 > ARM_BLOCK 0", "got: " .. seqOf(log))
+  wakeupFn()
+  check("4e. a block the flight controller does not hold: the page says so", hasLine("does not hold the arming block"))
+  blockApplied = true
+
+  -- 4f. The status read is refused: the same as a block that is not held, nothing is written.
+  readyPage({isArmed = false})
+  pressSave()
+  pump(failing(function(m) return m.command == 101 end))
+  check("4f. a refused status read: no range is written, and the block is released",
+    seqOf(log) == "ARM_BLOCK 1 > 101 > ARM_BLOCK 0", "got: " .. seqOf(log))
+
   -- 5. A refused range write: the writes stop, the EEPROM write is not sent, the block is released.
   readyPage({isArmed = false})
   pressSave()
   pump(failing(function(m) return m.command == "SET_MODE_RANGE" and m.slot == 2 end))
   check("5a. a refused range write: the EEPROM write is not sent, and the block is released",
-    seqOf(log) == "ARM_BLOCK 1 > SET_MODE_RANGE#1 > SET_MODE_RANGE#2 > ARM_BLOCK 0", "got: " .. seqOf(log))
+    seqOf(log) == "ARM_BLOCK 1 > 101 > SET_MODE_RANGE#1 > SET_MODE_RANGE#2 > ARM_BLOCK 0", "got: " .. seqOf(log))
   wakeupFn()
   check("5b. a refused range write: the page names the slot", hasLine("SET_MODE_RANGE failed at slot 2"))
 
@@ -346,7 +381,7 @@ local function runTests()
   pressSave()
   pump(failing(function(m) return m.command == "EEPROM_WRITE" end))
   check("6a. a refused EEPROM write: the block is released behind it",
-    seqOf(log) == "ARM_BLOCK 1 > SET_MODE_RANGE#1 > SET_MODE_RANGE#2 > EEPROM_WRITE > ARM_BLOCK 0", "got: " .. seqOf(log))
+    seqOf(log) == "ARM_BLOCK 1 > 101 > SET_MODE_RANGE#1 > SET_MODE_RANGE#2 > EEPROM_WRITE > ARM_BLOCK 0", "got: " .. seqOf(log))
   wakeupFn()
   check("6b. a refused EEPROM write: the page shows the failure", hasLine("Save failed"))
 
@@ -447,7 +482,7 @@ local function runTests()
   realArming.setLink("crsf", 1, "A")
   pump(nil)
   check("11a. a release due off the owner link is not sent there",
-    seqOf(log) == "ARM_BLOCK 1 > SET_MODE_RANGE#1 > SET_MODE_RANGE#2 > EEPROM_WRITE" and seqOf(queue) == "",
+    seqOf(log) == "ARM_BLOCK 1 > 101 > SET_MODE_RANGE#1 > SET_MODE_RANGE#2 > EEPROM_WRITE" and seqOf(queue) == "",
     "log: " .. seqOf(log) .. " queued: " .. seqOf(queue))
   now = 1.0
   sessionTick()
@@ -664,6 +699,50 @@ local function runTests()
     seqOf(queue) == "ARM_BLOCK 1", "queued: " .. seqOf(queue))
   pump(nil)
   queue = {}
+  -- 23. The wizard is open, the link drops and comes back. The wizard sends its block again and
+  -- is closed, both before the MCU id is read. The release must still go out, and a debt that is
+  -- owed after that block is not erased when the id is read.
+  openPage()
+  now = 5.0
+  local _, wizard23 = realArming.hold(nil, nil)
+  realArming.setLink("sport", 0, nil)
+  realArming.buildWriteMessage(true)
+  realArming.release(function() end, wizard23)
+  realArming.setLink("sport", 0, "A")
+  now = 7.0
+  sessionTick()
+  check("23a. a wizard closed before the id is read again is still released",
+    seqOf(queue) == "ARM_BLOCK 0", "queued: " .. seqOf(queue))
+  queue = {}
+
+  -- 23b. The same through the Setup Wizard's own call, reblock: its block is sent again before the
+  -- id is read, and the wizard is closed after that.
+  openPage()
+  now = 5.0
+  local _, wizard23x = realArming.hold(nil, nil)
+  realArming.setLink("sport", 0, nil)
+  local _, wizard23b = realArming.reblock(wizard23x)
+  realArming.release(function() end, wizard23b)
+  realArming.setLink("sport", 0, "A")
+  now = 7.0
+  sessionTick()
+  check("23b. a reblock before the id is read, then a close: the release still goes out",
+    seqOf(queue) == "ARM_BLOCK 0", "queued: " .. seqOf(queue))
+  queue = {}
+
+  -- 24. The wizard is open on A, B answers on the same link and takes the block sent again.
+  -- Closing the wizard must release B.
+  openPage()
+  now = 5.0
+  local _, wizard24 = realArming.hold(nil, nil)
+  realArming.setLink("sport", 0, nil)
+  local _, wizard24b = realArming.reblock(wizard24)
+  realArming.setLink("sport", 0, "B")
+  local sent24 = {}
+  realArming.release(function(m) sent24[#sent24 + 1] = m end, wizard24b)
+  check("24a. the controller that took the block sent again is released", #sent24 == 1, "sent: " .. #sent24)
+  realArming.setLink("sport", 0, "A")
+  queue = {}
 end
 
 -- Run ------------------------------------------------------------------------------------------
@@ -677,13 +756,17 @@ end
 
 local BLOCK_CALL = "    local blockMessage\n    blockMessage, armingBlockKey = armingDisabled.hold(writeNext,\n      function() fail(\"SET_ARMING_DISABLED failed\") end)\n    bus.publish(\"msp.request\", blockMessage)\n"
 local FAIL_RELEASE = "    local function fail(reason)\n      releaseArmingBlock()\n"
-local WRITE_NEXT_HEAD = "    local function writeNext()\n      if slot > total then\n"
+local WRITE_NEXT_HEAD = "    local function writeNext()\n      if not confirmed then\n"
 local RETRY_GUARD = "  if next(owed) == nil or os.clock() - sentAt < RETRY_SECONDS then return end\n"
 local BLOCK_CLEARS_OWED = "    epochs[key] = (epochs[key] or 0) + 1\n    owed[key] = nil\n"
 local OWN_LINK = "local function onLink(key)\n  return curProtocol ~= nil and curBoard ~= nil and key == linkKey(curProtocol, curModule, curBoard)\nend\n"
 local KEY_BOARD = " .. \"/\" .. tostring(mcuId)\nend\n"
 local SHARED_BIT = "  if n > 0 then\n"
-local STALE_EPOCH = "    if (epochs[key] or 0) == myEpoch then owed[key] = true end\n"
+local STALE_EPOCH = "    if (epochs[key] or 0) == myEpoch then setOwed(key) end\n"
+local ORDER_SUPERSEDES = "    if (owedSeq[to] or 0) < p.blockSeq then owed[to] = nil end\n"
+local BLOCK_KEEPS_OLD_HOLD = "  if token == nil or token.key == linkKey(curProtocol, curModule, curBoard) then\n"
+local READBACK_FLAG = "          if (flags & ARMING_BLOCK_MSP_BIT) ~= 0 then\n"
+local READBACK_HEAD = "      if not confirmed then\n        confirmed = true\n"
 
 armingSource = readFile(ARMING)
 pageSource = readFile(PAGE)
@@ -693,7 +776,7 @@ if SELF_TEST then
     {name = "the block is not sent", page = mutate(pageSource, BLOCK_CALL, "    writeNext()\n"), lib = armingSource},
     {name = "a failure does not release the block", page = mutate(pageSource, FAIL_RELEASE, "    local function fail(reason)\n"), lib = armingSource},
     {name = "a page closed mid-save stops the save", page = mutate(pageSource, WRITE_NEXT_HEAD,
-      "    local function writeNext()\n      if disposed then\n        releaseArmingBlock()\n        return\n      end\n      if slot > total then\n"), lib = armingSource},
+      "    local function writeNext()\n      if disposed then\n        releaseArmingBlock()\n        return\n      end\n      if not confirmed then\n"), lib = armingSource},
     {name = "the session tick does not resend an owed release", page = pageSource,
       lib = mutate(armingSource, RETRY_GUARD, "  do return end\n")},
     {name = "a new block does not clear the owed release of its link", page = pageSource,
@@ -707,9 +790,17 @@ if SELF_TEST then
     {name = "the first of two saves releases the shared bit", page = pageSource,
       lib = mutate(armingSource, SHARED_BIT, "  if false then\n")},
     {name = "a refusal from before a newer block reopens arming", page = pageSource,
-      lib = mutate(armingSource, STALE_EPOCH, "    owed[key] = true\n")},
+      lib = mutate(armingSource, STALE_EPOCH, "    setOwed(key)\n")},
     {name = "a block sent before the id was read does not supersede the owed release", page = pageSource,
-      lib = mutate(armingSource, "  if p.blocked then\n    owed[to] = nil\n", "  if false then\n    owed[to] = nil\n")},
+      lib = mutate(armingSource, ORDER_SUPERSEDES, "    if false then owed[to] = nil end\n")},
+    {name = "a release owed after a block sent before the id is erased on attribution", page = pageSource,
+      lib = mutate(armingSource, ORDER_SUPERSEDES, "    owed[to] = nil\n")},
+    {name = "a wizard block on another controller keeps the old hold", page = pageSource,
+      lib = mutate(armingSource, BLOCK_KEEPS_OLD_HOLD, "  if true then\n")},
+    {name = "the block is not read back before the first range", page = mutate(pageSource,
+      READBACK_FLAG, "          if true then\n"), lib = armingSource},
+    {name = "the status read is skipped before the first range", page = mutate(pageSource,
+      READBACK_HEAD, "      if false then\n        confirmed = true\n"), lib = armingSource},
     {name = "a save does not need the identified controller", page = mutate(pageSource,
       "boardId.same(loadedMcuId, mcuId) and armingDisabled.identified() end", "boardId.same(loadedMcuId, mcuId) end"),
       lib = armingSource},
