@@ -161,8 +161,11 @@ check("a controller whose protocol fills no status word shows its name, not NO S
 check("and names its protocol", hw4 and hw4.family == "Hobbywing V4")
 
 -- BLHeli32, Hobbywing V4 and Castle never send a status word (#2912): the name is the answer, with
--- or without a word, and at the OK level, so no alarm follows from it.
-for _, c in ipairs({{0xC8, "BLHeli32"}, {0x9B, "Hobbywing V4"}, {0xCC, "Castle"}}) do
+-- or without a word, and at the OK level, so no alarm follows from it. BLHeli_S and AM32 are listed
+-- the same way (noWord in lib/esc_status.lua): the firmware writes their signatures only while it
+-- programs a controller, so they are never a telemetry word to read.
+for _, c in ipairs({{0xC8, "BLHeli32"}, {0x9B, "Hobbywing V4"}, {0xCC, "Castle"},
+    {0xC1, "BLHeli_S"}, {0xC2, "AM32"}}) do
   local noWord = ESC.decode(c[1], nil)
   check(c[2] .. " with no word shows its name at OK", noWord and noWord.text == c[2] and noWord.level == OK,
     describe(noWord))

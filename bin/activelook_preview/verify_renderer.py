@@ -60,7 +60,8 @@ class WidgetTests(unittest.TestCase):
             data = request("esc_status")
             data["language"] = language
             now = 0
-            for signature in (0x4B, 0xA0, 0xFD, 0x53, 0xA5, 0xC0, 0xD0):
+            # 0xC8, 0x9B, 0xCC, 0xC1 and 0xC2 fill no status word: their protocol name is the text.
+            for signature in (0x4B, 0xA0, 0xFD, 0x53, 0xA5, 0xC0, 0xD0, 0xC8, 0x9B, 0xCC, 0xC1, 0xC2):
                 for bit in range(32):
                     data["sensors"].update(escSignature=signature, escStatusWord=1 << bit)
                     now += 0.1

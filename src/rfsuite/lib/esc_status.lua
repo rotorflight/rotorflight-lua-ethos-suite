@@ -27,13 +27,18 @@ local SIG_RESTART = 0xFF
 
 local FAMILY_DIR = "lib/esc_status_families/"
 
--- signature -> protocol. `file` names the layout module; a protocol without one either fills no
--- status word (its word is zero and means nothing, so its name is shown instead of a verdict, #2912)
--- or fills one whose layout the firmware does not document (`opaque`: all that can be said is
--- whether it reports something).
+-- signature -> protocol. `file` names the layout module. `noWord` marks a protocol that fills no
+-- status word: its word is zero and means nothing, so its name is shown instead of a verdict
+-- (#2912). Every entry names one of the three, so the table says what each protocol does.
+-- `opaque` fills a word whose layout the firmware does not document: all that can be said is
+-- whether it reports something.
+--
+-- BLHeli_S (0xC1) and AM32 (0xC2) are listed as noWord because the firmware writes those two
+-- signatures only while it programs a controller (src/main/sensors/esc_sensor.c, detectedSig),
+-- never into the telemetry it sends. Their name is shown the same way if they ever do arrive.
 local FAMILIES = {
-  [0xC8] = {name = "BLHeli32"},
-  [0x9B] = {name = "Hobbywing V4"},
+  [0xC8] = {name = "BLHeli32", noWord = true},
+  [0x9B] = {name = "Hobbywing V4", noWord = true},
   [0x4B] = {name = "Kontronik", file = FAMILY_DIR .. "kontronik.lua"},
   [0xD0] = {name = "OMP Hobby", opaque = true},
   [0xDD] = {name = "ZTW", opaque = true},
@@ -44,9 +49,9 @@ local FAMILIES = {
   [0xA6] = {name = "XDFly", opaque = true},
   [0x73] = {name = "FlyRotor", opaque = true},
   [0xC0] = {name = "Graupner", file = FAMILY_DIR .. "graupner.lua"},
-  [0xC1] = {name = "BLHeli_S"},
-  [0xC2] = {name = "AM32"},
-  [0xCC] = {name = "Castle"},
+  [0xC1] = {name = "BLHeli_S", noWord = true},
+  [0xC2] = {name = "AM32", noWord = true},
+  [0xCC] = {name = "Castle", noWord = true},
 }
 
 -- The status word arrives as a signed integer; a 32-bit word with its top bit set comes back
@@ -123,10 +128,10 @@ function M.decode(signature, word)
 
   local raw = toWord(word)
   local layout = layoutOf(family)
-  local hasLayout = (layout ~= nil) or (family.opaque == true)
   -- A protocol with no status word never sends one, so NO STATUS would read as a fault on a
-  -- healthy controller (#2912). The protocol's name is the whole answer, at the same level.
-  if not hasLayout then
+  -- healthy controller (#2912). The protocol's name is the whole answer, at the same level. A
+  -- protocol with neither a layout nor `opaque` is answered the same way rather than crashing below.
+  if family.noWord or (layout == nil and family.opaque ~= true) then
     return {text = family.name, level = M.LEVEL_OK, word = raw, family = family.name, transient = false}
   end
   -- A protocol that has a word, which has not arrived yet: NO STATUS is right here.
