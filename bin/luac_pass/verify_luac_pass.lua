@@ -160,6 +160,19 @@ do
   loadfile = saved
 end
 
+-- When the pass may compile: known disarmed, or unknown without a link and never seen armed (27.12.).
+do
+  local function st(isArmed, connected, seenArmed) return {isArmed = isArmed, connected = connected, seenArmed = seenArmed} end
+  check("idle: known disarmed, linked", pass.idle(st(false, true, false)) == true)
+  check("idle: known disarmed, no link", pass.idle(st(false, false, false)) == true)
+  check("idle: known armed", pass.idle(st(true, true, true)) == false)
+  check("idle: unknown without a link, never armed", pass.idle(st(nil, false, false)) == true)
+  check("idle: unknown while linked (not read yet)", pass.idle(st(nil, true, false)) == false)
+  check("idle: seen armed earlier, now unknown without a link", pass.idle(st(nil, false, true)) == false)
+  check("idle: seen armed earlier, now disarmed", pass.idle(st(false, true, true)) == false)
+  check("idle: nothing known at all", pass.idle(st(nil, nil, false)) == true)
+end
+
 print(string.format("%d checks, %d failed", checks, failures))
 if failures > 0 then os.exit(1) end
 print("ALL CHECKS PASSED")

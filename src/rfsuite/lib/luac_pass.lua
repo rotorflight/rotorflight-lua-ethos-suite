@@ -20,6 +20,20 @@ local M = {}
 --   compile(path) -> boolean           compile one source, true on success
 --   writeStored(identity, failed)      store the identity and the failed sources
 --   isIdle() -> boolean                nothing that must not be disturbed is running
+-- Whether the pass may compile now. state: isArmed (true, false or nil), connected (the link to the
+-- flight controller), seenArmed (the model was armed at some point since boot).
+--
+-- A model known to be disarmed is idle. A model whose state is unknown is idle only without a link,
+-- and only while it has never been seen armed. This was accepted on 27.12. (Björn): with no link
+-- the armed state cannot be read, and the failsafe keeps an armed model from losing its link
+-- unnoticed, so the pass runs then too. Once seen armed, the pass waits until the next boot.
+function M.idle(state)
+  if state.seenArmed then return false end
+  if state.isArmed == false then return true end
+  if state.isArmed == nil and state.connected ~= true then return true end
+  return false
+end
+
 function M.new(deps)
   cache = deps.cache
   local self = {index = 1, done = false, compiled = 0, failed = {}}

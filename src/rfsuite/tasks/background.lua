@@ -159,10 +159,15 @@ local function runSimSensors() simSensors.wakeup() end
 -- Background bytecode pass (#2977): one source per step, and only while the model is known to be
 -- disarmed. The session tells us through session.update.
 local luacPass = nil
-local luacDisarmed = false
-local function luacIdle() return luacDisarmed end
+local luacState = {isArmed = nil, connected = false, seenArmed = false}
+local function luacIdle()
+  return requireModule("lib/luac_pass.lua").idle(luacState)
+end
 local function onSessionForLuac(snapshot)
-  luacDisarmed = type(snapshot) == "table" and snapshot.isArmed == false
+  if type(snapshot) ~= "table" then return end
+  luacState.isArmed = snapshot.isArmed
+  luacState.connected = snapshot.connected == true
+  if snapshot.isArmed == true or snapshot.armedUnconfirmed == true then luacState.seenArmed = true end
 end
 local function runLuacPass()
   if luacPass == nil then luacPass = requireModule("lib/luac_precompile.lua").new(luacIdle) end
@@ -401,7 +406,8 @@ local function unloadTask()
   bus.unsubscribe("msp.request", onMspRequest)
   bus.unsubscribe("app.state", onAppState)
   bus.unsubscribe("session.update", onSessionForLuac)
-  luacPass, luacDisarmed = nil, false
+  luacPass = nil
+  luacState = {isArmed = nil, connected = false, seenArmed = false}
   -- A module the tool or the dashboard asked for too stays, with its
   -- subscriptions; it is not loaded again, so nothing is added twice.
   for i = 1, #capturedSubscriptions, 3 do
