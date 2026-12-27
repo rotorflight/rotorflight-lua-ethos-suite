@@ -657,14 +657,18 @@ local function open(opts)
     local function writeNext()
       if not confirmed then
         confirmed = true
-        bus.publish("msp.request", mspStatus.buildReadMessage(function(data)
+        local readBack = mspStatus.buildReadMessage(function(data)
           local flags = data and data.arming_disable_flags or 0
           if (flags & ARMING_BLOCK_MSP_BIT) ~= 0 then
             writeNext()
           else
             fail("the flight controller does not hold the arming block")
           end
-        end, function() fail("STATUS failed") end))
+        end, function() fail("STATUS failed") end)
+        -- The Ethos simulator answers from a fixture: it shows the block the link acknowledged.
+        readBack.simulatorResponse = mspStatus.simulatorResponse(
+          armingDisabled.blockAcknowledged() and ARMING_BLOCK_MSP_BIT or 0)
+        bus.publish("msp.request", readBack)
         return
       end
       if slot > total then

@@ -71,6 +71,15 @@ local function setOwed(key)
   owedSeq[key] = nextSeq()
 end
 
+-- Whether the last block or release the link answered was a block. The Ethos simulator answers
+-- a read-back of the flags from this (app/pages/modes.lua).
+local blockAcknowledged = false
+
+-- True when the last answered block write set the bit (no link is taken into account).
+function M.blockAcknowledged()
+  return blockAcknowledged
+end
+
 local function linkKey(protocol, moduleNumber, mcuId)
   return tostring(protocol) .. "/" .. tostring(moduleNumber) .. "/" .. tostring(mcuId)
 end
@@ -159,6 +168,7 @@ function M.buildWriteMessage(disabled, onWritten, onError)
     payload = {disabled and 1 or 0},
     isWrite = true,
     processReply = function()
+      blockAcknowledged = disabled == true
       if onWritten then onWritten() end
     end,
     errorHandler = onError,

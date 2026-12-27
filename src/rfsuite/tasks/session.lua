@@ -973,8 +973,11 @@ local function runHandshake(mspQueue, protocol)
 
   if not session.handshake.mcuId and not handshakeInFlight.mcuId then
     handshakeInFlight.mcuId = true
+    local askedRoute = session.mspRoute
     local queued = mspQueue:add(ensureHandshake().buildUidReadMessage(function(mcuId)
       handshakeInFlight.mcuId = false
+      -- An answer from a route that has been left since is another controller's: it is not taken.
+      if askedRoute ~= session.mspRoute then return end
       session.handshake.mcuId = true
       session.mcuId = mcuId
       loadModelPreferences()
@@ -2217,6 +2220,17 @@ local function wakeup(mspQueue, protocol, transport, simSensors, moduleNumber)
   if protocol ~= session.mspTransport then
     session.mspTransport = protocol
     publish()
+  end
+
+  -- A route (protocol and RF module bay) that changes while telemetry stays up is a new route to a
+  -- possibly new controller. The MCU id read on the old route is not this route's: the id is read
+  -- again here, so the arming lib never pairs the old id with the new route (#2967 review).
+  local route = tostring(protocol) .. "/" .. tostring(moduleNumber)
+  if route ~= session.mspRoute then
+    session.mspRoute = route
+    if session.handshake then session.handshake.mcuId = nil end
+    -- A read still out on the old route is not waited for: its answer is not taken (see below).
+    handshakeInFlight.mcuId = false
   end
 
   if telemetryActive ~= session.connected then

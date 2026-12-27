@@ -165,6 +165,7 @@ local mspStatusFake = {
       onData({arming_disable_flags = fcBlocked and (1 << 16) or 0})
     end, errorHandler = onErr}
   end,
+  simulatorResponse = function() return {} end,
 }
 
 -- The modules the page requires. The arming lib is the real one, loaded fresh per test.
@@ -179,6 +180,7 @@ local modules = {
   ["app/progress_dialog.lua"] = progressDialog,
   ["lib/msp_modes.lua"] = mspModes,
   ["lib/msp_status.lua"] = mspStatusFake,
+  ["lib/mspcodec.lua"] = assert(loadfile(ROOT .. "/src/rfsuite/lib/mspcodec.lua", "t"))(),
   ["app/leave_confirm.lua"] = leaveConfirm,
 }
 package.loaded["rfsuite.lib.require"] = function(name)
@@ -359,6 +361,21 @@ local function runTests()
   wakeupFn()
   check("4e. a block the flight controller does not hold: the page says so", hasLine("does not hold the arming block"))
   blockApplied = true
+
+  -- 4g. The Ethos simulator answers the read-back from the real status fixture: after an acknowledged
+  -- block it reports the bit, and after the release it does not. Uses the real lib/msp_status.lua.
+  openPage()
+  queue[#queue + 1] = realArming.buildWriteMessage(true)
+  pump(nil)
+  local statusReal = assert(load(readFile(ROOT .. "/src/rfsuite/lib/msp_status.lua"), "@msp_status.lua", "t"))()
+  local afterBlock = statusReal.decode(statusReal.simulatorResponse(realArming.blockAcknowledged() and (1 << 16) or 0))
+  check("4g. the simulator's read-back shows the block after an acknowledged block",
+    (afterBlock.arming_disable_flags & (1 << 16)) ~= 0, "flags: " .. tostring(afterBlock.arming_disable_flags))
+  queue[#queue + 1] = realArming.buildWriteMessage(false)
+  pump(nil)
+  local afterRelease = statusReal.decode(statusReal.simulatorResponse(realArming.blockAcknowledged() and (1 << 16) or 0))
+  check("4h. the simulator's read-back shows no block after the release",
+    (afterRelease.arming_disable_flags & (1 << 16)) == 0, "flags: " .. tostring(afterRelease.arming_disable_flags))
 
   -- 4f. The status read is refused: the same as a block that is not held, nothing is written.
   readyPage({isArmed = false})
