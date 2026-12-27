@@ -1,0 +1,165 @@
+-- Gate for the background bytecode pass and its loader (issue #2977):
+-- src/rfsuite/lib/luac_pass.lua and src/rfsuite/lib/luac_loader.lua.
+--
+-- Run it from the repository root:
+--     lua5.4 bin/luac_pass/verify_luac_pass.lua
+--
+-- Everything the radio touches is replaced by an in-memory card. The checks cover: a finished pass
+-- compiles nothing, a new build identity compiles every source, a missing bytecode compiles only
+-- that source, the pass waits while the model is not known to be disarmed, a failed compile is
+-- recorded and left on text, an unfinished pass resumes where it stopped, and the loader uses
+-- bytecode only for a matching identity and never for a failed source.
+
+local cache = dofile("./src/rfsuite/lib/luac_cache.lua")
+local pass = dofile("./src/rfsuite/lib/luac_pass.lua")
+local loader = dofile("./src/rfsuite/lib/luac_loader.lua")
+
+local checks, failures = 0, 0
+local function check(label, ok, detail)
+  checks = checks + 1
+  if not ok then failures = failures + 1 end
+  print(string.format("  %s  %-58s %s", ok and "ok  " or "FAIL", label, detail or ""))
+end
+
+-- A fake card: a set of bytecode paths that exist, a record of what was compiled and stored.
+local function card(opts)
+  local c = {bytecode = {}, compiled = {}, stored = nil, storedFailed = nil, failOn = opts.failOn or {}}
+  for _, p in ipairs(opts.bytecode or {}) do c.bytecode[p] = true end
+  c.deps = {
+    cache = cache,
+    files = opts.files,
+    installed = opts.installed,
+    stored = opts.stored,
+    exists = function(path) return c.bytecode[path] == true end,
+    compile = function(path)
+      c.compiled[#c.compiled + 1] = path
+      if c.failOn[path] then return false end
+      c.bytecode[cache.bytecodePath(path)] = true
+      return true
+    end,
+    writeStored = function(identity, failed)
+      c.stored = identity
+      c.storedFailed = failed
+    end,
+    isIdle = opts.isIdle or function() return true end,
+  }
+  return c
+end
+
+local FILES = {"lib/bus.lua", "lib/require.lua", "tasks/background.lua"}
+local ALL_BYTECODE = {"lib/bus.luac", "lib/require.luac", "tasks/background.luac"}
+
+-- A finished pass compiles nothing.
+do
+  local c = card({files = FILES, installed = "B2", stored = "B2", bytecode = ALL_BYTECODE})
+  local p = pass.new(c.deps)
+  check("finished pass: first step reports done", p.step() == "done" and p.isDone())
+  check("finished pass: compiles nothing", #c.compiled == 0)
+  check("finished pass: stores nothing new", c.stored == nil)
+end
+
+-- A new build identity compiles every source, then stores the identity.
+do
+  local c = card({files = FILES, installed = "B2", stored = "B1", bytecode = ALL_BYTECODE})
+  local p = pass.new(c.deps)
+  local steps = 0
+  while p.step() ~= "done" do steps = steps + 1 end
+  check("new identity: compiles every source", #c.compiled == #FILES, tostring(#c.compiled))
+  check("new identity: one source per step", steps == #FILES, tostring(steps))
+  check("new identity: stores the installed identity", c.stored == "B2")
+  check("new identity: no failures stored", #c.storedFailed == 0)
+end
+
+-- Missing bytecode compiles only the missing source, even with a matching identity.
+do
+  local c = card({files = FILES, installed = "B2", stored = "B2", bytecode = {"lib/bus.luac", "lib/require.luac"}})
+  local p = pass.new(c.deps)
+  while p.step() ~= "done" do end
+  check("missing bytecode: compiles only that source", #c.compiled == 1 and c.compiled[1] == "tasks/background.lua")
+end
+
+-- A development install (no identity) does nothing.
+do
+  local c = card({files = FILES, installed = nil, stored = nil, bytecode = {}})
+  local p = pass.new(c.deps)
+  check("no installed identity: done at once", p.step() == "done")
+  check("no installed identity: compiles nothing", #c.compiled == 0)
+end
+
+-- The pass waits while the model is not known to be disarmed.
+do
+  local idle = false
+  local c = card({files = FILES, installed = "B2", stored = "B1", bytecode = {}, isIdle = function() return idle end})
+  local p = pass.new(c.deps)
+  check("not idle: reports idle", p.step() == "idle" and not p.isDone())
+  check("not idle: compiles nothing", #c.compiled == 0)
+  idle = true
+  check("idle again: compiles", p.step() == "compiled")
+end
+
+-- A failed compile is recorded, and the identity is stored with it.
+do
+  local c = card({files = FILES, installed = "B2", stored = "B1", bytecode = {}, failOn = {["lib/bus.lua"] = true}})
+  local p = pass.new(c.deps)
+  while p.step() ~= "done" do end
+  check("failure: the failed source is recorded", #c.storedFailed == 1 and c.storedFailed[1] == "lib/bus.lua")
+  check("failure: the identity is still stored", c.stored == "B2")
+  check("failure: the others still compile", #c.compiled == #FILES)
+end
+
+-- A pass that stops halfway starts over: the identity is stored only at the end, so a new run
+-- compiles every source again. That costs time, never correctness.
+do
+  local c = card({files = FILES, installed = "B2", stored = "B1", bytecode = {}})
+  local p = pass.new(c.deps)
+  p.step()
+  local c2 = card({files = FILES, installed = "B2", stored = "B1", bytecode = c.bytecode})
+  local p2 = pass.new(c2.deps)
+  while p2.step() ~= "done" do end
+  check("interrupted pass: the new run compiles every source", #c2.compiled == #FILES, tostring(#c2.compiled))
+  check("interrupted pass: the identity is stored once, at the end", c2.stored == "B2")
+end
+
+-- The loader: the stored file.
+do
+  local st = loader.parseStored("B2\nlib/bus.lua\n\n  tasks/background.lua  \n")
+  check("stored: identity is the first line", st and st.identity == "B2")
+  check("stored: later lines are the sources on text", st and st.skip["lib/bus.lua"] and st.skip["tasks/background.lua"])
+  check("stored: an empty line is not a source", st and st.skip[""] == nil)
+  check("stored: an empty file is no identity", loader.parseStored("") == nil)
+  check("stored: no file is no identity", loader.parseStored(nil) == nil)
+  check("stored: CRLF is read", loader.parseStored("B2\r\nlib/bus.lua\r\n").skip["lib/bus.lua"] == true)
+end
+
+-- The loader: which chunk each load gets.
+do
+  local fakeFs = {["lib/bus.luac"] = "BYTE", ["lib/bus.lua"] = "TEXT", ["lib/only.lua"] = "TEXT"}
+  local function realLoadfile(path)
+    local v = fakeFs[path]
+    if v == nil then return nil, "missing " .. path end
+    return v
+  end
+  local saved = loadfile
+  -- The wrapper replaces the global loadfile, so each case installs it afresh.
+  local function installed(identity, stored)
+    loadfile = saved
+    return loader.install(realLoadfile, stored, identity)
+  end
+
+  check("loader: a matching identity is installed", installed("B2", loader.parseStored("B2\n")) == true)
+  check("loader: bytecode is used when it exists", loadfile("lib/bus.lua") == "BYTE")
+  check("loader: a missing bytecode falls back to source", loadfile("lib/only.lua") == "TEXT")
+  check("loader: a non-Lua path is passed on", loadfile("lib/bus.txt") == nil)
+
+  check("loader: a source on the skip list stays text", installed("B2", loader.parseStored("B2\nlib/bus.lua\n")) == true and loadfile("lib/bus.lua") == "TEXT")
+
+  check("loader: a different identity installs nothing", installed("B2", loader.parseStored("B1\n")) == false)
+  check("loader: a different identity leaves loadfile alone", loadfile == saved)
+  check("loader: no stored file installs nothing", installed("B2", nil) == false)
+  check("loader: no installed identity installs nothing", installed(nil, loader.parseStored("B2\n")) == false)
+  loadfile = saved
+end
+
+print(string.format("%d checks, %d failed", checks, failures))
+if failures > 0 then os.exit(1) end
+print("ALL CHECKS PASSED")

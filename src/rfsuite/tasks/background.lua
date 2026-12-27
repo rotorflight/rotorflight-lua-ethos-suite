@@ -156,6 +156,19 @@ local function runAudioSwitches() audioSwitches.wakeup(protocol) end
 local function runStatusToasts() statusToasts.wakeup() end
 local function runSimSensors() simSensors.wakeup() end
 
+-- Background bytecode pass (#2977): one source per step, and only while the model is known to be
+-- disarmed. The session tells us through session.update.
+local luacPass = nil
+local luacDisarmed = false
+local function luacIdle() return luacDisarmed end
+local function onSessionForLuac(snapshot)
+  luacDisarmed = type(snapshot) == "table" and snapshot.isArmed == false
+end
+local function runLuacPass()
+  if luacPass == nil then luacPass = requireModule("lib/luac_precompile.lua").new(luacIdle) end
+  if not luacPass.isDone() then luacPass.step() end
+end
+
 local function registerSubtasks()
   scheduler:clear()
   scheduler:add("transport_recheck", TRANSPORT_RECHECK_INTERVAL, checkTransportChange)
@@ -166,6 +179,7 @@ local function registerSubtasks()
   scheduler:add("audio_events", 0.25, runAudioEvents)
   scheduler:add("audio_switches", 0.25, runAudioSwitches)
   scheduler:add("status_toasts", 0.25, runStatusToasts)
+  scheduler:add("luac_pass", 0.25, runLuacPass)
   -- Only ever loadfile'd in taskInit, behind its own simulation check -- see
   -- tasks/sim_sensors.lua's own header for why it costs nothing otherwise.
   if simSensors then
@@ -373,6 +387,7 @@ local function startTask()
   bus.subscribe("settings.update", onSettingsUpdate)
   bus.subscribe("msp.request", onMspRequest)
   bus.subscribe("app.state", onAppState)
+  bus.subscribe("session.update", onSessionForLuac)
 end
 
 -- Called by another suite's task once this one's tick is stale. Lets go of
@@ -385,6 +400,8 @@ local function unloadTask()
   bus.unsubscribe("settings.update", onSettingsUpdate)
   bus.unsubscribe("msp.request", onMspRequest)
   bus.unsubscribe("app.state", onAppState)
+  bus.unsubscribe("session.update", onSessionForLuac)
+  luacPass, luacDisarmed = nil, false
   -- A module the tool or the dashboard asked for too stays, with its
   -- subscriptions; it is not loaded again, so nothing is added twice.
   for i = 1, #capturedSubscriptions, 3 do

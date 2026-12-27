@@ -1,0 +1,66 @@
+-- Loads the background bytecode (issue #2977) in place of the sources, once the pass has finished
+-- for the installed build. Until then, and for any build without a matching stored identity, every
+-- load goes to the source as before. Sources the pass could not compile are never replaced.
+--
+-- The stored file lives with the pilot's settings (SCRIPTS:/rfsuite.user): its first line is the
+-- identity of the build the bytecode was compiled for, each following line a source that stays text.
+
+local M = {}
+
+M.SUITE_DIR = "SCRIPTS:/rfsuite/"
+M.STORED_PATH = "SCRIPTS:/rfsuite.user/luac_identity.txt"
+
+-- The whole file as one string, or nil when it cannot be read.
+function M.readText(path)
+  local f = io.open(path, "r")
+  if not f then return nil end
+  local parts = {}
+  while true do
+    local line = f:read("L")
+    if not line then break end
+    parts[#parts + 1] = line
+  end
+  f:close()
+  return table.concat(parts)
+end
+
+-- Parse the text of the stored file. Returns {identity = string, skip = {[path] = true}} or nil.
+function M.parseStored(text)
+  if type(text) ~= "string" then return nil end
+  local lines = {}
+  for line in text:gmatch("[^\r\n]+") do
+    lines[#lines + 1] = line:match("^%s*(.-)%s*$")
+  end
+  local identity = lines[1]
+  if identity == nil or identity == "" then return nil end
+  local skip = {}
+  for i = 2, #lines do
+    if lines[i] ~= "" then skip[lines[i]] = true end
+  end
+  return {identity = identity, skip = skip}
+end
+
+-- Replace loadfile so a source loads its bytecode when the stored identity names the installed
+-- build. Returns true when the replacement is in place. realLoadfile is the loadfile it wraps.
+function M.install(realLoadfile, stored, installed)
+  if type(stored) ~= "table" or installed == nil or stored.identity ~= installed then return false end
+  local skip = stored.skip
+  loadfile = function(path, ...)
+    if type(path) == "string" and path:sub(-4) == ".lua" and not skip[path] then
+      local chunk = realLoadfile(path:sub(1, -5) .. ".luac", ...)
+      if chunk then return chunk end
+    end
+    return realLoadfile(path, ...)
+  end
+  return true
+end
+
+-- Read the installed identity and the stored one from the card, then install the wrapper.
+function M.installFromCard(realLoadfile)
+  local build = M.readText(M.SUITE_DIR .. "build.txt")
+  local installed = build and build:match("^%s*(.-)%s*$") or nil
+  local stored = M.parseStored(M.readText(M.STORED_PATH))
+  return M.install(realLoadfile, stored, installed)
+end
+
+return M

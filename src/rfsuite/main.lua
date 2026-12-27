@@ -51,6 +51,9 @@ local version = {major = 2, minor = 3, revision = 1, suffix = ""}
 
 local t0 = os.clock()
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+-- Bytecode from the background pass (#2977) replaces the source only once the pass has finished for
+-- this build. Before that, and on a development install, nothing changes.
+requireModule("lib/luac_loader.lua").installFromCard(loadfile)
 local background_task = requireModule("tasks/background.lua")
 mark("tasks/background.lua load", t0)
 

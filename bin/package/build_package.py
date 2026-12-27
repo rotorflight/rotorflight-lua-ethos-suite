@@ -244,6 +244,21 @@ def copy_sound_pack(stage_scripts_dir: Path, lang: str) -> None:
 BUILD_IDENTITY_FILE = "build.txt"
 
 
+# The sources the background bytecode pass compiles (#2977), one relative path per line.
+LUAC_FILES = "luac_files.txt"
+
+
+def write_luac_file_list(folder_root: Path) -> int:
+    """Write luac_files.txt: every .lua of the suite folder, as lib/bus.lua style paths."""
+    paths = sorted(
+        p.relative_to(folder_root).as_posix()
+        for p in folder_root.rglob("*.lua")
+        if p.is_file()
+    )
+    (folder_root / LUAC_FILES).write_bytes(("\n".join(paths) + "\n").encode("utf-8"))
+    return len(paths)
+
+
 def write_build_identity(folder_root: Path, version: str) -> str:
     """Write build.txt: a digest over the version and every file of the suite folder."""
     digest = hashlib.sha256()
@@ -409,6 +424,8 @@ def main() -> int:
             args.artifact_version,
         )
         build_package_root(stage_scripts_dir, package_root, args.package_dir, args.folder)
+        count = write_luac_file_list(package_root / args.folder)
+        print(f"[package] Bytecode source list: {count} files")
         identity = write_build_identity(package_root / args.folder, args.artifact_version)
         print(f"[package] Build identity {identity}")
 

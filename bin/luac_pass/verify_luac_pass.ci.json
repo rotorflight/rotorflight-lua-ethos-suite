@@ -1,0 +1,7 @@
+{
+  "id": "luac-pass",
+  "name": "The background bytecode pass compiles what is missing and the loader uses only matching bytecode",
+  "step": "Check the background bytecode pass and its loader",
+  "script": "bin/luac_pass/verify_luac_pass.lua",
+  "rationale": "The background bytecode pass (#2977) compiles one source per step when the build identity changes or bytecode is missing, waits while the model is not known to be disarmed, records failed sources, and starts over when interrupted. The loader replaces loadfile so a source loads its bytecode only when the stored identity names the installed build, and never for a source the pass could not compile. Everything the radio touches is replaced by an in-memory card."
+}

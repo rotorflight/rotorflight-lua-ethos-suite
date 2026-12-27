@@ -146,6 +146,8 @@ local function loadMainAndInit(path)
     if name == "tasks/background.lua" then return stub("background") end
     if name == "app/tool.lua" then return stub("tool") end
     if name == "widgets/dashboard.lua" then return stub("dashboard") end
+    -- main.lua loads the bytecode loader at boot (#2977). Nothing to replace here.
+    if name == "lib/luac_loader.lua" then return {installFromCard = function() return false end} end
     return {}
   end
 
