@@ -570,6 +570,69 @@ local function runTests()
   check("17c. back on the original controller, the owed release goes out", seqOf(queue) == "ARM_BLOCK 0",
     "queued: " .. seqOf(queue))
   queue = {}
+
+  -- 18. The Setup Wizard blocks right after a reconnect, before the flight controller has told
+  -- its MCU id. A release still owed for that controller must not go out behind the block: the
+  -- block is the newer one, and it is sent on the same link (the wizard's block is attributed to
+  -- the controller whose id is read next).
+  openPage()
+  now = 5.0
+  local _, key18 = realArming.hold(nil, nil)
+  realArming.setLink("sport", 0, nil)
+  realArming.release(function() end, key18)
+  queue[#queue + 1] = realArming.buildWriteMessage(true, nil, nil)
+  realArming.setLink("sport", 0, "A")
+  now = 7.0
+  sessionTick()
+  check("18a. an owed release does not go out behind a block sent before the id was read",
+    seqOf(queue) == "ARM_BLOCK 1", "queued: " .. seqOf(queue))
+  queue = {}
+
+  -- 19. The Setup Wizard holds the block as a save does: a save that ends while the wizard is
+  -- open does not release it, and only the wizard's own release does.
+  openPage()
+  now = 5.0
+  local sent19 = {}
+  local _, wizard19 = realArming.hold(nil, nil)
+  local _, save19 = realArming.hold(nil, nil)
+  realArming.release(function(m) sent19[#sent19 + 1] = m end, save19)
+  check("19a. a save ending while the wizard holds the block releases nothing", #sent19 == 0,
+    "sent: " .. #sent19)
+  realArming.release(function(m) sent19[#sent19 + 1] = m end, wizard19)
+  check("19b. the wizard's own release goes out once it lets go", #sent19 == 1 and sent19[1].payload[1] == 0,
+    "sent: " .. #sent19)
+
+  -- 20. The wizard blocks before the id is read; the id read next is its controller. A save on
+  -- that controller ending afterwards does not release the wizard's block.
+  openPage()
+  now = 5.0
+  realArming.setLink("sport", 0, nil)
+  local _, wizard20 = realArming.hold(nil, nil)
+  realArming.setLink("sport", 0, "A")
+  local sent20 = {}
+  local _, save20 = realArming.hold(nil, nil)
+  realArming.release(function(m) sent20[#sent20 + 1] = m end, save20)
+  check("20a. after the id is read, a save ending does not release the wizard's early block",
+    #sent20 == 0, "sent: " .. #sent20)
+  realArming.release(function(m) sent20[#sent20 + 1] = m end, wizard20)
+  check("20b. the wizard's release of the early block goes out", #sent20 == 1 and sent20[1].payload[1] == 0,
+    "sent: " .. #sent20)
+
+  -- 21. The wizard closes while no id is known: its release is owed on the link, and it goes out
+  -- once the controller on the link is identified again.
+  openPage()
+  now = 5.0
+  realArming.setLink("sport", 0, nil)
+  local _, wizard21 = realArming.hold(nil, nil)
+  local sent21 = {}
+  realArming.release(function(m) sent21[#sent21 + 1] = m end, wizard21)
+  check("21a. a wizard closing before the id is read sends nothing yet", #sent21 == 0, "sent: " .. #sent21)
+  realArming.setLink("sport", 0, "A")
+  now = 7.0
+  sessionTick()
+  check("21b. the owed release goes out once the controller is identified",
+    seqOf(queue) == "ARM_BLOCK 0", "queued: " .. seqOf(queue))
+  queue = {}
 end
 
 -- Run ------------------------------------------------------------------------------------------
@@ -614,6 +677,8 @@ if SELF_TEST then
       lib = mutate(armingSource, SHARED_BIT, "  if false then\n")},
     {name = "a refusal from before a newer block reopens arming", page = pageSource,
       lib = mutate(armingSource, STALE_EPOCH, "    owed[key] = true\n")},
+    {name = "a block sent before the id was read does not supersede the owed release", page = pageSource,
+      lib = mutate(armingSource, "  if p.blocked then\n    owed[to] = nil\n", "  if false then\n    owed[to] = nil\n")},
   }
   for _, mutant in ipairs(mutants) do
     silent = true

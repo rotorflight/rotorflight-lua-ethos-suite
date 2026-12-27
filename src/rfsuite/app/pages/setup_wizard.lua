@@ -302,6 +302,7 @@ local function open(opts)
   local function mayBlockArming() return armed ~= true and armedUnconfirmed ~= true end
   local handshakeDone = nil
   local armingBlocked = false
+  local wizardHold = nil   -- the arming hold token of this wizard, while it holds the block
 
   local stepIndex = 1
   local step = nil         -- instance of STEPS[stepIndex]
@@ -388,10 +389,31 @@ local function open(opts)
     send(servoOverride.buildWriteAllMessage(heli.SERVO_OFF))
   end
 
+  -- The wizard holds the arming block as a save does (lib/msp_arming_disabled.lua hold), so a
+  -- save that ends while the wizard is open does not release it. The hold is taken once and
+  -- given back once; a block sent again after a restart does not take another.
+  local function releaseWizardBlock()
+    armingBlocked = false
+    local token = wizardHold
+    if token == nil then return end
+    wizardHold = nil
+    armingDisabled.release(send, token)
+  end
+
   local function blockArming(blocked)
     if armingBlocked == blocked then return end
     armingBlocked = blocked
-    send(armingDisabled.buildWriteMessage(blocked))
+    if not blocked then
+      releaseWizardBlock()
+      return
+    end
+    if wizardHold ~= nil then
+      send(armingDisabled.buildWriteMessage(true))
+    else
+      local message, token = armingDisabled.hold()
+      wizardHold = token
+      send(message)
+    end
   end
 
   local function canMove()
@@ -1203,7 +1225,7 @@ local function open(opts)
     holds:clear()
     releaseMotor()
     if loaded then clearAllOverrides() end
-    blockArming(false)
+    releaseWizardBlock()
     closeProgress()
     closeMessage()
     if sessionHandler then

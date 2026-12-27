@@ -22,6 +22,13 @@
 --    and M.retryOwed resends it on its own link, so it goes out after the page closes.
 --  * A new block clears only the debt of its own link. A block on another link leaves
 --    the debt of the first link in place until the session is back on that link.
+--  * A block or hold taken before the flight controller has told its MCU id (the Setup
+--    Wizard, right after a reconnect) is kept under the link alone. The first id read on
+--    that link is the controller it went to: the block clears the debt owed on that
+--    controller, and the holds move to its key (attribute). A release of a hold taken
+--    while no id was known is owed like any other.
+--  * The Setup Wizard holds the bit the same way a save does (hold/release), so a save
+--    that ends while the wizard is open does not release the wizard's block.
 -- The session task calls M.setLink on every wakeup. The background task also calls it
 -- before it clears the queue on a transport change, so the callbacks that run in that
 -- clear see the new link and never queue a release for it (#2949).
@@ -47,15 +54,68 @@ local curProtocol, curModule, curBoard = nil, nil, nil
 local holders, owed, epochs = {}, {}, {}
 -- When the last release was sent. Retries are at most RETRY_SECONDS apart.
 local sentAt = 0
+-- Per link (protocol and RF module bay, no MCU id), while no board id has been read on it:
+--   pending[link].blocked is true when a block went out; pending[link].holds lists the
+--   holds taken then. attribute() moves both to the key of the id read next.
+local pending = {}
 
 local function linkKey(protocol, moduleNumber, mcuId)
   return tostring(protocol) .. "/" .. tostring(moduleNumber) .. "/" .. tostring(mcuId)
 end
 
--- Called by the session task on every wakeup: three assignments, no allocation. mcuId is
--- nil while the board is not identified on this connection, and then no release is sent.
+local function linkOf(protocol, moduleNumber)
+  return tostring(protocol) .. "/" .. tostring(moduleNumber)
+end
+
+local function markPending(link)
+  local p = pending[link]
+  if p == nil then
+    p = {blocked = false, holds = {}}
+    pending[link] = p
+  end
+  return p
+end
+
+-- The first MCU id read on a link is the controller that took a block sent while no id was
+-- known. That block supersedes the release owed on the controller, and the holds and debts
+-- kept under the nil id move to its key.
+local function attribute(link, id)
+  local p = pending[link]
+  if p == nil then return end
+  pending[link] = nil
+  local from, to = link .. "/nil", link .. "/" .. tostring(id)
+  if p.blocked then
+    owed[to] = nil
+    epochs[to] = (epochs[to] or 0) + 1
+  end
+  if owed[from] then
+    owed[to] = true
+    owed[from] = nil
+  end
+  if holders[from] then
+    holders[to] = (holders[to] or 0) + holders[from]
+    holders[from] = nil
+  end
+  for _, token in ipairs(p.holds) do token.key = to end
+end
+
+local function removeHold(token)
+  local p = pending[token.link]
+  if p == nil then return end
+  for i, t in ipairs(p.holds) do
+    if t == token then
+      table.remove(p.holds, i)
+      return
+    end
+  end
+end
+
+-- Called by the session task on every wakeup: three assignments, no allocation while no
+-- block is waiting for an id. mcuId is nil while the board is not identified on this
+-- connection, and then no release is sent.
 function M.setLink(protocol, moduleNumber, mcuId)
   curProtocol, curModule, curBoard = protocol, moduleNumber, mcuId
+  if mcuId ~= nil and next(pending) ~= nil then attribute(linkOf(protocol, moduleNumber), mcuId) end
 end
 
 local function onLink(key)
@@ -69,6 +129,9 @@ function M.buildWriteMessage(disabled, onWritten, onError)
   if disabled then
     epochs[key] = (epochs[key] or 0) + 1
     owed[key] = nil
+    if curBoard == nil and curProtocol ~= nil then
+      markPending(linkOf(curProtocol, curModule)).blocked = true
+    end
   end
   return {
     command = WRITE_COMMAND,
@@ -82,12 +145,17 @@ function M.buildWriteMessage(disabled, onWritten, onError)
   }
 end
 
--- Takes the block on the current link for one save. Returns the write and the link key;
--- the save hands the key back to M.release when it is over.
+-- Takes the block on the current link for one save or for the Setup Wizard. Returns the
+-- write and a hold token; the holder hands the token back to M.release when it is over.
 function M.hold(onWritten, onError)
   local key = linkKey(curProtocol, curModule, curBoard)
+  local link = linkOf(curProtocol, curModule)
+  local token = {key = key, link = link}
   holders[key] = (holders[key] or 0) + 1
-  return M.buildWriteMessage(true, onWritten, onError), key
+  if curBoard == nil and curProtocol ~= nil then
+    table.insert(markPending(link).holds, token)
+  end
+  return M.buildWriteMessage(true, onWritten, onError), token
 end
 
 -- Sends a release for key through publish(message). Only called on the link of key.
@@ -101,9 +169,13 @@ local function sendRelease(publish, key)
   end))
 end
 
--- Ends one save's hold on key. The bit is released when the last holder is done. On any
--- other link the release is owed until that link is the session's link again.
-function M.release(publish, key)
+-- Ends one hold (a save's or the wizard's). The bit is released when the last holder is
+-- done. On any other link the release is owed until that link is the session's link again.
+function M.release(publish, token)
+  if token.released then return end
+  token.released = true
+  removeHold(token)
+  local key = token.key
   local n = (holders[key] or 0) - 1
   if n > 0 then
     holders[key] = n
