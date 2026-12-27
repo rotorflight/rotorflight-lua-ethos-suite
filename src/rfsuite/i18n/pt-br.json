@@ -6024,7 +6024,7 @@
           "english": "Arm state unknown. Nothing was saved.",
           "max_length": 60,
           "needs_translation": true,
-          "translation": "Estado de armamento desconhecido. Nada foi salvo."
+          "translation": "Armamento desconhecido. Nada foi salvo."
         },
         "load_error": {
           "english": "Load error:",
