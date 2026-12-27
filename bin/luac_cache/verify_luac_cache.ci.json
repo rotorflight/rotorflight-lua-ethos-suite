@@ -1,0 +1,7 @@
+{
+  "id": "luac-cache-rules",
+  "name": "The bytecode cache rules pick the right bytecode and the right next file",
+  "step": "Check the bytecode cache rules",
+  "script": "bin/luac_cache/verify_luac_cache.lua",
+  "rationale": "The background bytecode cache (#2977) loads a .luac only when the stored build identity matches the installed build and the bytecode is not older than its source, and it compiles the next source that needs it. These rules are pure functions in src/rfsuite/lib/luac_cache.lua. The harness checks the boundaries: the two-second FAT tolerance, a missing bytecode, an older source, an identity that differs or is empty, calendar arithmetic across leap years and year ends, and the order of the next file."
+}

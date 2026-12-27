@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -238,6 +239,27 @@ def copy_sound_pack(stage_scripts_dir: Path, lang: str) -> None:
     print(f"[package] Copied audio {source} -> {dest}")
 
 
+# The build identity file, written beside the suite files. lib/luac_cache.lua compares it with the
+# identity stored next to the bytecode, so bytecode from another build is never loaded (#2977).
+BUILD_IDENTITY_FILE = "build.txt"
+
+
+def write_build_identity(folder_root: Path, version: str) -> str:
+    """Write build.txt: a digest over the version and every file of the suite folder."""
+    digest = hashlib.sha256()
+    digest.update(version.encode("utf-8") + b"\0")
+    for path in sorted(folder_root.rglob("*")):
+        if not path.is_file() or path.name == BUILD_IDENTITY_FILE:
+            continue
+        rel = path.relative_to(folder_root).as_posix()
+        digest.update(rel.encode("utf-8") + b"\0")
+        digest.update(path.read_bytes())
+        digest.update(b"\0")
+    identity = f"{digest.hexdigest()[:16]}-{version}"
+    (folder_root / BUILD_IDENTITY_FILE).write_bytes((identity + "\n").encode("utf-8"))
+    return identity
+
+
 def build_package_root(
     stage_scripts_dir: Path, package_root: Path, package_dir: str, folder: str
 ) -> None:
@@ -387,6 +409,8 @@ def main() -> int:
             args.artifact_version,
         )
         build_package_root(stage_scripts_dir, package_root, args.package_dir, args.folder)
+        identity = write_build_identity(package_root / args.folder, args.artifact_version)
+        print(f"[package] Build identity {identity}")
 
         files = collect_files(package_root)
         manifest_files = build_manifest_file_selectors(files, args.folder)
