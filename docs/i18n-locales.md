@@ -37,7 +37,7 @@ These workflows:
 
 ### 4) Radio Updater (locale selection + asset naming)
 The [Rotorflight Radio Updater](https://github.com/rotorflight/radio-updater) has no locale list to edit. It offers a
-locale for each release ZIP named `rotorflight-lua-ethos-suite-<version>-<locale>.zip` (the name is matched in its
+locale for each release ZIP named `rotorflight-lua-ethos-suite-lite-<version>-<locale>.zip`, the name the release workflow gives it (the name is matched in its
 `src/catalog.ts`). So a new locale appears once a release ships that ZIP. The `i18n/languages.json` in that repo
 lists the updater's own interface languages, not the suite's locales.
 
@@ -63,7 +63,7 @@ If you want demo links for the new locale:
 2. Run `bin/i18n/update-max-lengths.py` to refresh per-key `max_length` in `en.json`.
 3. Run `bin/i18n/build-single-json.py --only <locale>` to rebuild `src/rfsuite/i18n/<locale>.json`.
 3. Add `<locale>` to all workflow matrices.
-4. Nothing to add to the Radio Updater; a release ZIP named `rotorflight-lua-ethos-suite-<version>-<locale>.zip` lists the locale.
+4. Nothing to add to the Radio Updater; a release ZIP named `rotorflight-lua-ethos-suite-lite-<version>-<locale>.zip` lists the locale.
 5. Add or generate sound packs (if used).
 6. (Optional) Update demo/docs to mention the new locale.
 
