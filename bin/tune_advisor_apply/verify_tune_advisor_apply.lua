@@ -581,6 +581,33 @@ do
   check("Save comes back once the flights are read", saveEnabled == true)
 end
 
+print("A capture during the Apply record read keeps the advice marked applied")
+do
+  local function screen()
+    local shown = {}
+    lcd.drawText = function(_, _, text) shown[#shown + 1] = tostring(text) end
+    paintFn()
+    lcd.drawText = nil
+    return table.concat(shown, "\n")
+  end
+  resetFc()
+  openPage()
+  pump()
+  logged = {}
+  readerSteps = 3
+  applyNow()
+  check("(setup) the Apply's record read is still open", saveEnabled == false)
+  subs["tune_history.state"]("reading")
+  wakeup()
+  check("the capture stops the read while it is reading", toolEnabled == false)
+  readerSteps = 1
+  subs["tune_history.state"]("idle")
+  wakeup()
+  check("the advice is still marked applied once the capture ends",
+    screen():find("tune_advisor.applied)@", 1, true) ~= nil, screen())
+  check("Save stays off after the capture", saveEnabled == false)
+end
+
 -- The Apply's own read of the record replaces the read the save started: it
 -- must take over the flights too
 print("A flight saved during an Apply is still read when the Apply ends first")
