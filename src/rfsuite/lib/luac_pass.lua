@@ -28,15 +28,54 @@ local M = {}
 -- the armed state cannot be read, and the failsafe keeps an armed model from losing its link
 -- unnoticed, so the pass runs then too. Once seen armed, the pass waits until the next boot.
 function M.idle(state)
-  if state.seenArmed then return false end
   if state.isArmed == false then return true end
+  if state.seenArmed then return false end
   if state.isArmed == nil and state.connected ~= true then return true end
   return false
 end
 
+-- The progress file (rfsuite.user/luac_progress.txt): the build identity of the pass, the index of the
+-- next source, then the failed sources. Written when the pass waits and every SAVE_EVERY sources, so
+-- a pass cut short by an arming or a power-off resumes where it was, not from the first source.
+local SAVE_EVERY = 10
+
+-- Parse the progress text. Returns identity, next index, failed list; nil when there is none.
+function M.parseProgress(text)
+  if type(text) ~= "string" then return nil end
+  local lines = {}
+  for line in text:gmatch("[^\r\n]+") do
+    lines[#lines + 1] = line:match("^%s*(.-)%s*$")
+  end
+  local identity, index = lines[1], tonumber(lines[2] or "")
+  if identity == nil or identity == "" or index == nil then return nil end
+  local failed = {}
+  for i = 3, #lines do
+    if lines[i] ~= "" then failed[#failed + 1] = lines[i] end
+  end
+  return identity, math.floor(index), failed
+end
+
 function M.new(deps)
   cache = deps.cache
-  local self = {index = 1, done = false, compiled = 0, failed = {}}
+  local self = {index = 1, done = false, compiled = 0, failed = {}, savedIndex = 1}
+
+  -- Resume an earlier pass of this same build. Its files before the saved index are done, and the
+  -- failed ones it recorded stay failed. Another build's progress is ignored.
+  if deps.installed ~= nil and deps.loadProgress then
+    local identity, index, failed = deps.loadProgress()
+    if identity == deps.installed and index ~= nil then
+      self.index = math.max(1, math.min(index, #deps.files + 1))
+      self.savedIndex = self.index
+      self.failed = failed or {}
+    end
+  end
+
+  local function save()
+    if deps.saveProgress and deps.installed ~= nil then
+      deps.saveProgress(deps.installed, self.index, self.failed)
+      self.savedIndex = self.index
+    end
+  end
 
   function self.step()
     if self.done then return "done" end
@@ -44,7 +83,10 @@ function M.new(deps)
       self.done = true
       return "done"
     end
-    if not deps.isIdle() then return "idle" end
+    if not deps.isIdle() then
+      if self.index ~= self.savedIndex then save() end
+      return "idle"
+    end
     while self.index <= #deps.files do
       local path = deps.files[self.index]
       self.index = self.index + 1
@@ -55,12 +97,14 @@ function M.new(deps)
         else
           self.failed[#self.failed + 1] = path
         end
+        if self.index - self.savedIndex >= SAVE_EVERY then save() end
         return "compiled"
       end
     end
     if deps.stored ~= deps.installed or #self.failed > 0 then
       deps.writeStored(deps.installed, self.failed)
     end
+    if deps.saveProgress then deps.saveProgress(nil) end
     self.done = true
     return "done"
   end

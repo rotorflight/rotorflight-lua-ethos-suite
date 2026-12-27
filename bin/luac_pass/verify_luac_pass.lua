@@ -23,7 +23,7 @@ end
 
 -- A fake card: a set of bytecode paths that exist, a record of what was compiled and stored.
 local function card(opts)
-  local c = {bytecode = {}, compiled = {}, stored = nil, storedFailed = nil, failOn = opts.failOn or {}}
+  local c = {bytecode = {}, compiled = {}, stored = nil, storedFailed = nil, failOn = opts.failOn or {}, progressData = opts.progress}
   for _, p in ipairs(opts.bytecode or {}) do c.bytecode[p] = true end
   c.deps = {
     cache = cache,
@@ -42,6 +42,14 @@ local function card(opts)
       c.storedFailed = failed
     end,
     isIdle = opts.isIdle or function() return true end,
+    loadProgress = function()
+      local d = c.progressData
+      if d == nil then return nil end
+      return d[1], d[2], d[3]
+    end,
+    saveProgress = function(identity, index, failed)
+      if identity == nil then c.progressData = nil else c.progressData = {identity, index, failed} end
+    end,
   }
   return c
 end
@@ -169,7 +177,7 @@ do
   check("idle: unknown without a link, never armed", pass.idle(st(nil, false, false)) == true)
   check("idle: unknown while linked (not read yet)", pass.idle(st(nil, true, false)) == false)
   check("idle: seen armed earlier, now unknown without a link", pass.idle(st(nil, false, true)) == false)
-  check("idle: seen armed earlier, now disarmed", pass.idle(st(false, true, true)) == false)
+  check("idle: seen armed earlier, now disarmed again", pass.idle(st(false, true, true)) == true)
   check("idle: nothing known at all", pass.idle(st(nil, nil, false)) == true)
 end
 
@@ -197,6 +205,44 @@ do
   local p2 = pass.new(c2.deps)
   p2.step()
   check("restart: not needed when nothing was compiled", p2.restartNeeded() == false)
+end
+
+-- The progress file: an interrupted pass of the same build resumes; another build starts over.
+do
+  local idle = true
+  local c = card({files = FILES, installed = "B2", stored = "B1", bytecode = {}, isIdle = function() return idle end})
+  local p = pass.new(c.deps)
+  p.step()
+  idle = false
+  check("progress: waiting saves the next index", p.step() == "idle" and c.progressData ~= nil and c.progressData[2] == 2)
+  local c2 = card({files = FILES, installed = "B2", stored = "B1", bytecode = c.bytecode, progress = c.progressData})
+  local p2 = pass.new(c2.deps)
+  while p2.step() ~= "done" do end
+  check("resume: compiles only the sources after the saved index", #c2.compiled == #FILES - 1, tostring(#c2.compiled))
+  check("resume: the finished pass clears its progress", c2.progressData == nil)
+
+  -- A failure recorded before the interruption stays failed after it.
+  local c3 = card({files = FILES, installed = "B2", stored = "B1", bytecode = {}, failOn = {["lib/bus.lua"] = true}, isIdle = function() return idle end})
+  idle = true
+  local p3 = pass.new(c3.deps)
+  p3.step()
+  idle = false
+  p3.step()
+  local c4 = card({files = FILES, installed = "B2", stored = "B1", bytecode = c3.bytecode, progress = c3.progressData})
+  local p4 = pass.new(c4.deps)
+  while p4.step() ~= "done" do end
+  check("resume: a failure before the interruption stays failed", #c4.storedFailed == 1 and c4.storedFailed[1] == "lib/bus.lua")
+
+  -- Progress of another build is ignored.
+  local c5 = card({files = FILES, installed = "B2", stored = "B1", bytecode = {}, progress = {"B9", 3, {}}})
+  local p5 = pass.new(c5.deps)
+  while p5.step() ~= "done" do end
+  check("other build: the progress is ignored", #c5.compiled == #FILES)
+
+  local pid, pidx, pfailed = pass.parseProgress("B2\n3\nlib/bus.lua\n")
+  check("parse: identity, index and failed list", pid == "B2" and pidx == 3 and pfailed[1] == "lib/bus.lua")
+  check("parse: no index is no progress", pass.parseProgress("B2\nx\n") == nil)
+  check("parse: an empty file is no progress", pass.parseProgress("") == nil)
 end
 
 print(string.format("%d checks, %d failed", checks, failures))
