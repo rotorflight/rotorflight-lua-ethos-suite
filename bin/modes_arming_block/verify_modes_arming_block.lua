@@ -779,8 +779,8 @@ local BLOCK_CLEARS_OWED = "    epochs[key] = (epochs[key] or 0) + 1\n    owed[ke
 local OWN_LINK = "local function onLink(key)\n  return curProtocol ~= nil and curBoard ~= nil and key == linkKey(curProtocol, curModule, curBoard)\nend\n"
 local KEY_BOARD = " .. \"/\" .. tostring(mcuId)\nend\n"
 local SHARED_BIT = "  if n > 0 then\n"
-local STALE_EPOCH = "    if (epochs[key] or 0) == myEpoch then setOwed(key) end\n"
-local ORDER_SUPERSEDES = "    if (owedSeq[to] or 0) < p.blockSeq then owed[to] = nil end\n"
+local STALE_EPOCH = "    if (epochs[key] or 0) == myEpoch then owed[key] = nextSeq() end\n"
+local ORDER_SUPERSEDES = "    if (owed[to] or 0) < p.blockSeq then owed[to] = nil end\n"
 local BLOCK_KEEPS_OLD_HOLD = "  if token == nil or token.key == linkKey(curProtocol, curModule, curBoard) then\n"
 local READBACK_FLAG = "          if (flags & ARMING_BLOCK_MSP_BIT) ~= 0 then\n"
 local READBACK_HEAD = "      if not confirmed then\n        confirmed = true\n"
@@ -807,7 +807,7 @@ if SELF_TEST then
     {name = "the first of two saves releases the shared bit", page = pageSource,
       lib = mutate(armingSource, SHARED_BIT, "  if false then\n")},
     {name = "a refusal from before a newer block reopens arming", page = pageSource,
-      lib = mutate(armingSource, STALE_EPOCH, "    setOwed(key)\n")},
+      lib = mutate(armingSource, STALE_EPOCH, "    owed[key] = nextSeq()\n")},
     {name = "a block sent before the id was read does not supersede the owed release", page = pageSource,
       lib = mutate(armingSource, ORDER_SUPERSEDES, "    if false then owed[to] = nil end\n")},
     {name = "a release owed after a block sent before the id is erased on attribution", page = pageSource,

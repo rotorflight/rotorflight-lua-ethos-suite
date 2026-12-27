@@ -59,16 +59,12 @@ local sentAt = 0
 --   holds taken then. attribute() moves both to the key of the id read next.
 local pending = {}
 -- Order of the events the attribution needs: every block and every owed release takes the next
--- number. A debt owed after the block that a pending attribution is about is not superseded by it.
+-- number. owed[key] is that number for a debt (a truthy value), so a debt owed after the block a
+-- pending attribution is about is not superseded by it.
 local seq = 0
-local owedSeq = {}
 local function nextSeq()
   seq = seq + 1
   return seq
-end
-local function setOwed(key)
-  owed[key] = true
-  owedSeq[key] = nextSeq()
 end
 
 -- Whether the last block or release the link answered was a block. The Ethos simulator answers
@@ -107,12 +103,11 @@ local function attribute(link, id)
   local from, to = link .. "/nil", link .. "/" .. tostring(id)
   if p.blocked then
     -- Only a debt from before that block is superseded by it: one owed after it stands.
-    if (owedSeq[to] or 0) < p.blockSeq then owed[to] = nil end
+    if (owed[to] or 0) < p.blockSeq then owed[to] = nil end
     epochs[to] = (epochs[to] or 0) + 1
   end
   if owed[from] then
-    owed[to] = true
-    owedSeq[to] = owedSeq[from]
+    owed[to] = owed[from]
     owed[from] = nil
   end
   if holders[from] then
@@ -196,7 +191,7 @@ local function sendRelease(publish, key)
   sentAt = os.clock()
   publish(M.buildWriteMessage(false, nil, function()
     -- A block sent on this link since then holds the bit now: do not reopen arming under it.
-    if (epochs[key] or 0) == myEpoch then setOwed(key) end
+    if (epochs[key] or 0) == myEpoch then owed[key] = nextSeq() end
   end))
 end
 
@@ -216,7 +211,7 @@ function M.release(publish, token)
   if onLink(key) then
     sendRelease(publish, key)
   else
-    setOwed(key)
+    owed[key] = nextSeq()
   end
 end
 
