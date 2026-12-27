@@ -23,11 +23,16 @@
 --   4. a release the link refused is resent by the session tick, at most once a second, and
 --      only while no new block is held;
 --   5. a page closed mid-save runs the save to the end and releases arming, and a page closed
---      with a release still owed is not the end of that release: the session tick resends it.
+--      with a release still owed is not the end of that release: the session tick resends it;
+--   6. tests 13 to 16 pin the library directly: a refusal from before a newer block on its link
+--      does not reopen arming under that block; a block on another link does not erase the
+--      release owed on the first link; two saves on one link share one bit; and a release that
+--      the transport change drops stays owed on its own link.
 --
 -- --self-test changes the code under test and requires the checks to go red for each change:
 -- the block is not sent, a failure does not release, a closed page stops the save, the session
--- tick does not resend, and a new block does not clear an owed release.
+-- tick does not resend, a new block clears the owed release of another link, a release goes out
+-- on any link, the first of two saves releases the shared bit, and a stale refusal reopens arming.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -474,10 +479,10 @@ local function runTests()
 
   -- 13. A release refused after a newer block was sent does not reopen arming under that block.
   openPage()
-  realArming.buildWriteMessage(true, nil, nil)
+  local _, firstKey = realArming.hold(nil, nil)
   local staleRelease = nil
-  realArming.release(function(m) staleRelease = m end)
-  realArming.buildWriteMessage(true, nil, nil)
+  realArming.release(function(m) staleRelease = m end, firstKey)
+  realArming.hold(nil, nil)
   check("13b. the stale release was sent on the owner link", staleRelease ~= nil)
   if staleRelease then staleRelease.errorHandler() end
   queue = {}
@@ -485,6 +490,59 @@ local function runTests()
   sessionTick()
   check("13a. a stale refusal does not make the release owed again", seqOf(queue) == "",
     "queued: " .. seqOf(queue))
+
+  -- 14. A transport change in the middle of a save. The background task sets the new link
+  -- before it clears the queue, so the failure callbacks that run in the clear see it: their
+  -- release is owed on the old link and is not queued for the new transport.
+  openPage()
+  now = 5.0
+  local _, key14 = realArming.hold(nil, nil)
+  local released14 = nil
+  realArming.release(function(m) released14 = m end, key14)
+  check("14a. the release goes out on the owner link", released14 ~= nil)
+  realArming.setLink("crsf", 1)
+  if released14 then released14.errorHandler() end
+  now = 6.0
+  sessionTick()
+  check("14b. the clear's release is not sent on the new link", seqOf(queue) == "", "queued: " .. seqOf(queue))
+  realArming.setLink("sport", 0)
+  now = 7.0
+  sessionTick()
+  check("14c. back on the owner link, the owed release goes out", seqOf(queue) == "ARM_BLOCK 0",
+    "queued: " .. seqOf(queue))
+  queue = {}
+
+  -- 15. Two saves on one link share one bit: the first save's release is not sent while the
+  -- second save still holds the block, and the last release goes out once.
+  openPage()
+  local _, key15a = realArming.hold(nil, nil)
+  local _, key15b = realArming.hold(nil, nil)
+  local sent15 = {}
+  realArming.release(function(m) sent15[#sent15 + 1] = m end, key15a)
+  check("15a. the first of two holds releases nothing", #sent15 == 0, "sent: " .. #sent15)
+  realArming.release(function(m) sent15[#sent15 + 1] = m end, key15b)
+  check("15b. the last hold releases the bit once", #sent15 == 1 and sent15[1].payload[1] == 0,
+    "sent: " .. #sent15)
+
+  -- 16. A block taken on another link does not erase the release still owed on the first link.
+  openPage()
+  now = 5.0
+  local _, key16 = realArming.hold(nil, nil)
+  local refused16 = nil
+  realArming.release(function(m) refused16 = m end, key16)
+  if refused16 then refused16.errorHandler() end
+  realArming.setLink("crsf", 1)
+  realArming.hold(nil, nil)
+  now = 6.0
+  sessionTick()
+  check("16a. while the session is on the other link, nothing is sent for the first link",
+    seqOf(queue) == "", "queued: " .. seqOf(queue))
+  realArming.setLink("sport", 0)
+  now = 7.0
+  sessionTick()
+  check("16b. back on the first link, its owed release goes out although the other link is blocked",
+    seqOf(queue) == "ARM_BLOCK 0", "queued: " .. seqOf(queue))
+  queue = {}
 end
 
 -- Run ------------------------------------------------------------------------------------------
@@ -496,12 +554,14 @@ local function mutate(source, old, new)
   return source:sub(1, s - 1) .. new .. source:sub(e + 1)
 end
 
-local BLOCK_CALL = "    armingBlockHeld = true\n    bus.publish(\"msp.request\", armingDisabled.buildWriteMessage(true, writeNext,\n      function() fail(\"SET_ARMING_DISABLED failed\") end))\n"
+local BLOCK_CALL = "    local blockMessage\n    blockMessage, armingBlockKey = armingDisabled.hold(writeNext,\n      function() fail(\"SET_ARMING_DISABLED failed\") end)\n    bus.publish(\"msp.request\", blockMessage)\n"
 local FAIL_RELEASE = "    local function fail(reason)\n      releaseArmingBlock()\n"
 local WRITE_NEXT_HEAD = "    local function writeNext()\n      if slot > total then\n"
-local RETRY_GUARD = "  if not owed or not onOwnLink() or os.clock() - sentAt < RETRY_SECONDS then return end\n"
-local BLOCK_CLEARS_OWED = "    epoch = epoch + 1\n    owed = false\n"
-local OWN_LINK = "local function onOwnLink()\n  return curProtocol ~= nil and curProtocol == ownProtocol and curModule == ownModule\nend\n"
+local RETRY_GUARD = "  if next(owed) == nil or os.clock() - sentAt < RETRY_SECONDS then return end\n"
+local BLOCK_CLEARS_OWED = "    epochs[key] = (epochs[key] or 0) + 1\n    owed[key] = nil\n"
+local OWN_LINK = "local function onLink(key)\n  return curProtocol ~= nil and key == linkKey(curProtocol, curModule)\nend\n"
+local SHARED_BIT = "  if n > 0 then\n"
+local STALE_EPOCH = "    if (epochs[key] or 0) == myEpoch then owed[key] = true end\n"
 
 armingSource = readFile(ARMING)
 pageSource = readFile(PAGE)
@@ -514,10 +574,16 @@ if SELF_TEST then
       "    local function writeNext()\n      if disposed then\n        releaseArmingBlock()\n        return\n      end\n      if slot > total then\n"), lib = armingSource},
     {name = "the session tick does not resend an owed release", page = pageSource,
       lib = mutate(armingSource, RETRY_GUARD, "  do return end\n")},
-    {name = "a new block does not clear an owed release", page = pageSource,
-      lib = mutate(armingSource, BLOCK_CLEARS_OWED, "    epoch = epoch + 1\n")},
+    {name = "a new block does not clear the owed release of its link", page = pageSource,
+      lib = mutate(armingSource, BLOCK_CLEARS_OWED, "    epochs[key] = (epochs[key] or 0) + 1\n")},
+    {name = "a block on another link clears every owed release", page = pageSource,
+      lib = mutate(armingSource, BLOCK_CLEARS_OWED, "    epochs[key] = (epochs[key] or 0) + 1\n    owed = {}\n")},
     {name = "a release goes out on any link", page = pageSource,
-      lib = mutate(armingSource, OWN_LINK, "local function onOwnLink()\n  return true\nend\n")},
+      lib = mutate(armingSource, OWN_LINK, "local function onLink(key)\n  return true\nend\n")},
+    {name = "the first of two saves releases the shared bit", page = pageSource,
+      lib = mutate(armingSource, SHARED_BIT, "  if false then\n")},
+    {name = "a refusal from before a newer block reopens arming", page = pageSource,
+      lib = mutate(armingSource, STALE_EPOCH, "    owed[key] = true\n")},
   }
   for _, mutant in ipairs(mutants) do
     silent = true

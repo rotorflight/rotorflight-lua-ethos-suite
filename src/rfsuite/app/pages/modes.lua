@@ -229,8 +229,9 @@ local function open(opts)
   local autoDetectSlots = {}
   local isArmed = nil
   -- Save holds arming off from its first write until the EEPROM write is answered (#2949).
-  -- A release the link refused is kept by lib/msp_arming_disabled.lua, not here.
-  local armingBlockHeld = false
+  -- The link key of the block this save holds, or nil. A release the link refused is kept by
+  -- lib/msp_arming_disabled.lua, not here.
+  local armingBlockKey = nil
   -- The board answering now and the board the ranges were read from (#2869,
   -- lib/board_id.lua): the ranges are saved only to the board they came from.
   local mcuId = nil
@@ -604,10 +605,13 @@ local function open(opts)
   -- the release follows a failure too (#2949): a range saved with the switch standing in it
   -- arms the model at once. A release the link refuses is resent by the session task
   -- (lib/msp_arming_disabled.lua retryOwed), so it still goes out after this page closes.
+  -- A save on the same link that is still running holds the bit too: the release goes out
+  -- when the last of them is over.
   local function releaseArmingBlock()
-    if not armingBlockHeld then return end
-    armingBlockHeld = false
-    armingDisabled.release(publishMspRequest)
+    if not armingBlockKey then return end
+    local key = armingBlockKey
+    armingBlockKey = nil
+    armingDisabled.release(publishMspRequest, key)
   end
 
   local function performSave(focusFn)
@@ -665,9 +669,10 @@ local function open(opts)
     end
 
     -- The block goes first; the writes start only once the flight controller has taken it.
-    armingBlockHeld = true
-    bus.publish("msp.request", armingDisabled.buildWriteMessage(true, writeNext,
-      function() fail("SET_ARMING_DISABLED failed") end))
+    local blockMessage
+    blockMessage, armingBlockKey = armingDisabled.hold(writeNext,
+      function() fail("SET_ARMING_DISABLED failed") end)
+    bus.publish("msp.request", blockMessage)
   end
 
   local function openSaveDialog()

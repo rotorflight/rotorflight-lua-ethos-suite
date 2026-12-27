@@ -8,11 +8,20 @@
 -- again once every link that blocked it has released it, so the Setup Wizard must
 -- always send the release when it closes.
 --
--- A release is therefore sent only on the link that took the block. A release
--- sent on another link would clear that link's bit, not ours. A release the link
--- refuses, or one due while the owner link is not up, stays owed. The owed
--- release is kept here, not in the page that sent it, and the session task
--- resends it through M.retryOwed, so it still goes out after the page closes (#2949).
+-- Everything here is kept per link. A release is sent only on the link that holds
+-- the bit: a release sent on another link would clear that link's bit, not ours.
+-- Three things follow:
+--  * hold() takes the bit for one save. Saves on the same link share the bit, so the
+--    release goes out only when the last of them is over (#2949). A save whose page
+--    was closed still counts until its writes are answered.
+--  * A release the link refuses, or one due while its link is not the session's
+--    link, stays owed on that link. The owed release is kept here, not in the page,
+--    and M.retryOwed resends it on its own link, so it goes out after the page closes.
+--  * A new block clears only the debt of its own link. A block on another link leaves
+--    the debt of the first link in place until the session is back on that link.
+-- The session task calls M.setLink on every wakeup. The background task also calls it
+-- before it clears the queue on a transport change, so the callbacks that run in that
+-- clear see the new link and never queue a release for it (#2949).
 
 if package.loaded["rfsuite.lib.msp_arming_disabled"] then
   return package.loaded["rfsuite.lib.msp_arming_disabled"]
@@ -23,33 +32,38 @@ local RETRY_SECONDS = 1.0
 
 local M = {WRITE_COMMAND = WRITE_COMMAND, RETRY_SECONDS = RETRY_SECONDS}
 
--- The link the session is on now (protocol and RF module bay), and the link the newest
--- block was taken on. Set by the session task through M.setLink.
+-- The link the session is on now (protocol and RF module bay). Set through M.setLink.
 local curProtocol, curModule = nil, nil
-local ownProtocol, ownModule = nil, nil
--- A release is due and not yet accepted. sentAt is when the last release was sent.
-local owed = false
+
+-- Per link key, as linkKey() makes it:
+--   holders[key] is the number of saves holding the bit (absent when none);
+--   owed[key] is true while a release for that link is due and not yet accepted;
+--   epochs[key] counts the blocks sent on that link. A refused release sent before the
+--   newest block on its link must not reopen arming under that block.
+local holders, owed, epochs = {}, {}, {}
+-- When the last release was sent. Retries are at most RETRY_SECONDS apart.
 local sentAt = 0
--- epoch counts the blocks sent. A block supersedes an owed release, and a release
--- refused after a newer block was sent must not reopen arming under that block.
-local epoch = 0
+
+local function linkKey(protocol, moduleNumber)
+  return tostring(protocol) .. "/" .. tostring(moduleNumber)
+end
 
 -- Called by the session task on every wakeup: two assignments, no allocation.
 function M.setLink(protocol, moduleNumber)
   curProtocol, curModule = protocol, moduleNumber
 end
 
-local function onOwnLink()
-  return curProtocol ~= nil and curProtocol == ownProtocol and curModule == ownModule
+local function onLink(key)
+  return curProtocol ~= nil and key == linkKey(curProtocol, curModule)
 end
 
--- disabled: true blocks arming, false releases the block. A block records the link
--- it is sent on, and supersedes any owed release.
+-- disabled: true blocks arming on the current link, false releases it (the Setup Wizard
+-- sends both). A block supersedes the release owed on that link, and no other link's.
 function M.buildWriteMessage(disabled, onWritten, onError)
+  local key = linkKey(curProtocol, curModule)
   if disabled then
-    epoch = epoch + 1
-    owed = false
-    ownProtocol, ownModule = curProtocol, curModule
+    epochs[key] = (epochs[key] or 0) + 1
+    owed[key] = nil
   end
   return {
     command = WRITE_COMMAND,
@@ -63,26 +77,47 @@ function M.buildWriteMessage(disabled, onWritten, onError)
   }
 end
 
--- Releases the block through publish(message). Off the owner link nothing is sent: the
--- release stays owed until the owner link is up again.
-function M.release(publish)
-  if not onOwnLink() then
-    owed = true
-    return
-  end
-  local myEpoch = epoch
-  owed = false
+-- Takes the block on the current link for one save. Returns the write and the link key;
+-- the save hands the key back to M.release when it is over.
+function M.hold(onWritten, onError)
+  local key = linkKey(curProtocol, curModule)
+  holders[key] = (holders[key] or 0) + 1
+  return M.buildWriteMessage(true, onWritten, onError), key
+end
+
+-- Sends a release for key through publish(message). Only called on the link of key.
+local function sendRelease(publish, key)
+  local myEpoch = epochs[key] or 0
+  owed[key] = nil
   sentAt = os.clock()
   publish(M.buildWriteMessage(false, nil, function()
-    if myEpoch == epoch then owed = true end
+    -- A block sent on this link since then holds the bit now: do not reopen arming under it.
+    if (epochs[key] or 0) == myEpoch then owed[key] = true end
   end))
 end
 
--- Resends an owed release, once RETRY_SECONDS at most, and only on the owner link. The
--- session task calls it on every wakeup, so with nothing owed it costs one flag test.
+-- Ends one save's hold on key. The bit is released when the last holder is done. On any
+-- other link the release is owed until that link is the session's link again.
+function M.release(publish, key)
+  local n = (holders[key] or 0) - 1
+  if n > 0 then
+    holders[key] = n
+    return
+  end
+  holders[key] = nil
+  if onLink(key) then
+    sendRelease(publish, key)
+  else
+    owed[key] = true
+  end
+end
+
+-- Resends the release owed on the session's link, at most once RETRY_SECONDS apart. The
+-- session task calls it on every wakeup. With nothing owed it costs one table test.
 function M.retryOwed(publish)
-  if not owed or not onOwnLink() or os.clock() - sentAt < RETRY_SECONDS then return end
-  M.release(publish)
+  if next(owed) == nil or os.clock() - sentAt < RETRY_SECONDS then return end
+  local key = linkKey(curProtocol, curModule)
+  if curProtocol ~= nil and owed[key] then sendRelease(publish, key) end
 end
 
 package.loaded["rfsuite.lib.msp_arming_disabled"] = M

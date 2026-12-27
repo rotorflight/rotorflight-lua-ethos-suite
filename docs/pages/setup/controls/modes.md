@@ -27,7 +27,7 @@ Greyed out until the flight controller answers. Read-only while the model is arm
 ## Notes
 
 - Changes are written to the flight controller EEPROM upon Save.
-- Arming is held off while Save writes the ranges, and released once the EEPROM write is done or the save has failed. A range saved with the arm switch standing in it does not arm the model at once. If the flight controller refuses that release, the radio sends it again about once a second, also after you have left the page, as long as the link that took the block is connected. Before you arm a model with its motor connected, check the switch position and the ranges again.
+- Arming is held off while Save writes the ranges, and released once the EEPROM write is done or the save has failed. A range saved with the arm switch standing in it does not arm the model at once. If the flight controller refuses that release, the radio sends it again about once a second, also after you have left the page, as long as the link that took the block is connected. If you save again while an earlier save is still writing on the same link, the block stays on until the last of them is over. Before you arm a model with its motor connected, check the switch position and the ranges again.
 - If you leave the page while a save is running, the save finishes in the background: the ranges are written and saved as one set.
 - The radio can only stop an arm it has read. A model that arms before its telemetry reports the arm state can still arm while Save writes; the block cannot prevent that. Keep the motor disconnected while you set up the ranges.
 - "Arm state unknown. Nothing was saved." means the radio has not read whether the model is armed yet. Save comes back on once the radio has read that the model is disarmed.
