@@ -63,6 +63,8 @@ local dashboard_widget = requireModule("widgets/dashboard.lua")
 mark("widgets/dashboard.lua load", t0)
 
 local activelook_widget = nil
+-- Latched at the first init: whether the pilot has glasses switched on. Repeated init calls keep it.
+local glassesWanted = true
 local glassesRegistrationDone = false
 
 -- The incremental collector's pause, as a percentage of the live heap. A
@@ -125,10 +127,14 @@ local function init()
 
   -- Read the startup preference once. Changes take effect on radio restart;
   -- older firmware has no registration API and needs no settings read here.
+  -- glassesWanted decides whether the ActiveLook widget is loaded below. Without the registration
+  -- API nothing changes; with it, only a pilot who switched glasses on gets the widget. An
+  -- unreadable preference loads the widget as before.
   if not glassesRegistrationDone and type(system.registerGlasses) == "function" then
     local ok, enabled = pcall(requireModule("lib/settings_store.lua").startupGlassesEnabled)
     if ok then
       if enabled then system.registerGlasses() end
+      glassesWanted = enabled == true
     else
       print("[boot] glasses registration skipped: " .. tostring(enabled))
     end
@@ -148,11 +154,16 @@ local function init()
   dashboard_widget.init({systemToolHandle = systemToolHandle})
   mark("dashboard_widget.init", t0)
 
-  if system.registerGlassesWidget then
+  -- The ActiveLook widget is only loaded when the pilot has switched glasses on in the suite
+  -- (about 52 kB on the PC, measured with the settings file missing). The switch is read at
+  -- boot, so a change takes effect on restart, as the registration does.
+  if system.registerGlassesWidget and glassesWanted then
     t0 = os.clock()
     activelook_widget = requireModule("widgets/activelook.lua")
     activelook_widget.init()
     mark("activelook_widget load+init", t0)
+  elseif system.registerGlassesWidget then
+    print("[boot] activelook widget not loaded: glasses are not switched on")
   end
 
   for _, step in ipairs(bootSteps) do

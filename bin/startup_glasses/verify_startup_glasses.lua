@@ -157,7 +157,10 @@ local function startupCase(label, api, text, shouldRegister, widgetApi, failure)
   check(label .. ": at most one registration", registrations == (shouldRegister and 1 or 0))
   check(label .. ": warning not repeated", warnings == (api and failure and failure ~= "close-void" and 1 or 0))
   check(label .. ": other subsystems unchanged", subsystemCalls == 6)
-  check(label .. ": widget registration independent", widgetCalls == (widgetApi and 2 or 0))
+  -- The widget loads when glasses are switched on, when the registration API is absent (the old
+  -- behaviour), or when the preference could not be read. Otherwise it stays unloaded.
+  local widgetWanted = (not api) or shouldRegister or failure ~= nil
+  check(label .. ": widget loaded only when wanted", widgetCalls == (widgetApi and widgetWanted and 2 or 0))
 end
 
 for _, widgetApi in ipairs({false, true}) do

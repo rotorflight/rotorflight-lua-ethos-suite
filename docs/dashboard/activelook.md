@@ -19,6 +19,11 @@ Changing the switch in either direction shows a restart reminder dialog instead
 of a permanent form note. Turning it off, saving and restarting skips the suite's
 registration. Other Lua scripts can still register the menu.
 
+The Rotorflight glasses widget is loaded at startup only while this switch is on, so a
+pilot without glasses does not carry its code in memory (about 52 kB on the desktop
+measurement with the settings file missing). Glasses that another Lua script registers
+do not load the Rotorflight widget; switch this on to use it with Rotorflight.
+
 **Rotorflight ActiveLook** enables the Rotorflight glasses display. This switch
 is disabled while the visible ETHOS Glasses menu switch is off; its saved value
 is retained. When the menu switch is unavailable, this restriction does not apply.
