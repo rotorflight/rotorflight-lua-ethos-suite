@@ -516,6 +516,33 @@ do
   cleanupFn()
 end
 
+print("A capture starting while the flights are being read stops the read")
+do
+  freshBus()
+  bus.publish("session.update", snapshot(MCU, "4.7.0"))
+  openPage()
+  local n = 0
+  repeat wakeupFn(); n = n + 1 until openCount("changes.csv") > 0 or n > 50
+  check("(setup) the record is open while the flights are read", openCount("changes.csv") == 1)
+  local historyOpens, changeOpens = opens("history.csv"), opens("changes.csv")
+  bus.publish("tune_history.state", "reading")
+  check("the open record is closed when the capture starts",
+    openCount("history.csv") == 0 and openCount("changes.csv") == 0)
+  n = 0
+  repeat wakeupFn(); n = n + 1 until n > 5
+  check("no flight file is opened while the capture reads",
+    opens("history.csv") == historyOpens and opens("changes.csv") == changeOpens)
+  check("the page shows the capture is being read", shows(READING))
+  bus.publish("tune_history.state", "idle")
+  check("the page starts Loading once the capture ends", shows(LOADING))
+  wakeUntilLoaded()
+  check("the advice is shown once read", shows(DATA))
+  check("the files are read once after the capture",
+    opens("history.csv") == historyOpens + 1 and opens("changes.csv") == changeOpens + 1,
+    (opens("history.csv") - historyOpens) .. " / " .. (opens("changes.csv") - changeOpens))
+  cleanupFn()
+end
+
 print("A flight saved during the capture waits for it before the files are read")
 do
   freshBus()

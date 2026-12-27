@@ -342,6 +342,8 @@ do
   currentMcu = OTHER
   asked = pump(nil, 1)
   check("another aircraft gets neither a clear nor a read", asked == "", asked)
+  check("another aircraft is not told the clear is reading", states[#states] == "idle",
+    table.concat(states, ","))
 
   currentMcu = MCU
   asked = fly(147)
@@ -368,6 +370,30 @@ do
   check("back on the disarmed aircraft its flight is read and saved to it",
     asked == "roll,pitch,yaw,clear" and #lines() == 4
       and files["LOGS:/rfsuite/tune/" .. OTHER .. "/history.csv"] == nil, asked .. " / " .. #lines() .. " lines")
+end
+
+-- A capture waiting for one aircraft does not make another connected aircraft
+-- read as reading: its page can still load its history and probe the firmware.
+do
+  load()
+  update({isArmed = true})
+  update({isArmed = false})
+  clock = clock + 5
+  update({isArmed = false})
+  check("(setup) the capture's aircraft is told reading", states[#states] == "reading",
+    table.concat(states, ","))
+  currentMcu = OTHER
+  update({isArmed = false})
+  check("another aircraft is not told the capture is reading", states[#states] == "idle",
+    table.concat(states, ","))
+  currentMcu = MCU
+  update({isArmed = false})
+  check("back on the capture's aircraft it is reading again", states[#states] == "reading",
+    table.concat(states, ","))
+  local asked = pump()
+  check("the capture completes on its own aircraft",
+    asked == "roll,pitch,yaw,clear" and states[#states] == "idle",
+    asked .. " / " .. table.concat(states, ","))
 end
 
 do

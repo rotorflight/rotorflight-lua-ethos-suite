@@ -722,7 +722,7 @@ local function open(opts)
   local flights = nil             -- the saved flights, nil until loaded
   local changeLog = nil           -- the Apply record by setting (reader.byKey), loaded with flights
   local loader = nil              -- lib/tune_history_reader.lua while it reads both
-  local deferredLoad = false      -- a load was asked for while the flight capture is reading
+  local deferredLoad = false      -- a load (or record-only read) was asked for while the capture is reading
   local selected = 1              -- index into AXES
   local section = SECTION_CHANGES -- compact screens only
   local actions, whys = {}, {}
@@ -989,7 +989,7 @@ local function open(opts)
     local wasReading = capture == "reading"
     capture = nextState
     if nextState == "reading" then
-      -- Stop a read that is still going, and let load() start one when the
+      -- Stop a read that is still going, and let it start again when the
       -- capture ends: the advice is hidden until then.
       if loader then
         stopLoad()
@@ -1000,7 +1000,10 @@ local function open(opts)
     end
     if wasReading and deferredLoad then
       deferredLoad = false
-      load()                        -- renders
+      -- false keeps flights and applied when this was the Apply record's read.
+      -- A full load() that cleared them before deferring reads them again here
+      -- because flights is nil.
+      load(false)                   -- renders
     else
       render()
     end
