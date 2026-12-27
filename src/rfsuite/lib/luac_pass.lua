@@ -39,6 +39,10 @@ end
 -- a pass cut short by an arming or a power-off resumes where it was, not from the first source.
 local SAVE_EVERY = 10
 
+-- Sources checked per step. The radio limits the work of one callback, so a long check of existing
+-- bytecode continues over several steps.
+local SCAN_PER_STEP = 8
+
 -- Parse the progress text. Returns identity, next index, failed list; nil when there is none.
 function M.parseProgress(text)
   if type(text) ~= "string" then return nil end
@@ -87,7 +91,10 @@ function M.new(deps)
       if self.index ~= self.savedIndex then save() end
       return "idle"
     end
+    local scanned = 0
     while self.index <= #deps.files do
+      scanned = scanned + 1
+      if scanned > SCAN_PER_STEP then return "scanning" end
       local path = deps.files[self.index]
       self.index = self.index + 1
       local bytecode = cache.bytecodePath(path)

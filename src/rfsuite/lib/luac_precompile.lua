@@ -12,15 +12,11 @@ local M = {}
 -- The progress of an unfinished pass (see lib/luac_pass.lua): identity, next index, failed sources.
 local PROGRESS_PATH = "SCRIPTS:/rfsuite.user/luac_progress.txt"
 
+-- The source list is a Lua table (luac_files.lua), loaded with one loadfile: no text is split here.
 local function sourceList()
-  local files = {}
-  local text = loader.readText(loader.SUITE_DIR .. "luac_files.txt")
-  if not text then return files end
-  for line in text:gmatch("[^\r\n]+") do
-    local path = line:match("^%s*(.-)%s*$")
-    if path ~= "" then files[#files + 1] = path end
-  end
-  return files
+  local ok, list = pcall(function() return loadfile(loader.SUITE_DIR .. "luac_files.lua")() end)
+  if ok and type(list) == "table" then return list end
+  return {}
 end
 
 -- A new pass. idleFn() returns true when compiling may run (disarmed and known).

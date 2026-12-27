@@ -245,6 +245,25 @@ do
   check("parse: an empty file is no progress", pass.parseProgress("") == nil)
 end
 
+-- A long check of existing bytecode is cut into steps, so one callback stays small.
+do
+  local many, bc = {}, {}
+  for i = 1, 20 do
+    many[i] = "m" .. i .. ".lua"
+    bc[#bc + 1] = "m" .. i .. ".luac"
+  end
+  local c = card({files = many, installed = "B2", stored = "B2", bytecode = bc})
+  local p = pass.new(c.deps)
+  local steps, sawScan, r = 0, false, nil
+  repeat
+    r = p.step()
+    steps = steps + 1
+    if r == "scanning" then sawScan = true end
+  until r == "done" or steps > 10
+  check("scan cap: a long check continues over several steps", sawScan and steps > 2, tostring(steps))
+  check("scan cap: nothing is compiled while the bytecode is there", #c.compiled == 0 and r == "done")
+end
+
 print(string.format("%d checks, %d failed", checks, failures))
 if failures > 0 then os.exit(1) end
 print("ALL CHECKS PASSED")

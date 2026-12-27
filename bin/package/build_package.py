@@ -245,17 +245,19 @@ BUILD_IDENTITY_FILE = "build.txt"
 
 
 # The sources the background bytecode pass compiles (#2977), one relative path per line.
-LUAC_FILES = "luac_files.txt"
+LUAC_FILES = "luac_files.lua"
 
 
 def write_luac_file_list(folder_root: Path) -> int:
-    """Write luac_files.txt: every .lua of the suite folder, as lib/bus.lua style paths."""
+    """Write luac_files.lua: a table of every .lua of the suite folder, as lib/bus.lua style paths.
+    A Lua table is read with one loadfile, so the radio does not split a text list in one callback."""
     paths = sorted(
         p.relative_to(folder_root).as_posix()
         for p in folder_root.rglob("*.lua")
-        if p.is_file()
+        if p.is_file() and p.name != LUAC_FILES
     )
-    (folder_root / LUAC_FILES).write_bytes(("\n".join(paths) + "\n").encode("utf-8"))
+    lines = ["return {"] + [f'  "{path}",' for path in paths] + ["}"]
+    (folder_root / LUAC_FILES).write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
     return len(paths)
 
 
