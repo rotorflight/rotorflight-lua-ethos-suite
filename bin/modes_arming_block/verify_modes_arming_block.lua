@@ -24,10 +24,11 @@
 --      only while no new block is held;
 --   5. a page closed mid-save runs the save to the end and releases arming, and a page closed
 --      with a release still owed is not the end of that release: the session tick resends it;
---   6. tests 13 to 16 pin the library directly: a refusal from before a newer block on its link
+--   6. tests 13 to 17 pin the library directly: a refusal from before a newer block on its link
 --      does not reopen arming under that block; a block on another link does not erase the
---      release owed on the first link; two saves on one link share one bit; and a release that
---      the transport change drops stays owed on its own link.
+--      release owed on the first link; two saves on one link share one bit; a release that
+--      the transport change drops stays owed on its own link; and after a model switch on the
+--      same link, the old controller's release is not sent to the new one.
 --
 -- --self-test changes the code under test and requires the checks to go red for each change:
 -- the block is not sent, a failure does not release, a closed page stops the save, the session
@@ -242,7 +243,7 @@ local function openPage()
   package.loaded["rfsuite.lib.msp_arming_disabled"] = nil
   realArming = assert(load(armingSource, "@msp_arming_disabled.lua", "t"))()
   modules["lib/msp_arming_disabled.lua"] = realArming
-  realArming.setLink("sport", 0)
+  realArming.setLink("sport", 0, "A")
   pageModule = loadPage(pageSource)
 
   queue, log, lines, dialogs, numberSetters, subscribers = {}, {}, {}, {}, {}, {}
@@ -443,7 +444,7 @@ local function runTests()
   -- it is not sent on the new link. It goes out once the owner link is back.
   readyPage({isArmed = false})
   pressSave()
-  realArming.setLink("crsf", 1)
+  realArming.setLink("crsf", 1, "A")
   pump(nil)
   check("11a. a release due off the owner link is not sent there",
     seqOf(log) == "ARM_BLOCK 1 > SET_MODE_RANGE#1 > SET_MODE_RANGE#2 > EEPROM_WRITE" and seqOf(queue) == "",
@@ -451,7 +452,7 @@ local function runTests()
   now = 1.0
   sessionTick()
   check("11b. still off the owner link: nothing is sent", seqOf(queue) == "", "queued: " .. seqOf(queue))
-  realArming.setLink("sport", 0)
+  realArming.setLink("sport", 0, "A")
   sessionTick()
   check("11c. back on the owner link, the owed release goes out", seqOf(queue) == "ARM_BLOCK 0",
     "queued: " .. seqOf(queue))
@@ -468,11 +469,11 @@ local function runTests()
     end
     return nil
   end)
-  realArming.setLink("crsf", 1)
+  realArming.setLink("crsf", 1, "A")
   now = 5.0
   sessionTick()
   check("12a. a refused release is not resent on another link", seqOf(queue) == "", "queued: " .. seqOf(queue))
-  realArming.setLink("sport", 0)
+  realArming.setLink("sport", 0, "A")
   sessionTick()
   check("12b. the owner link resends it", seqOf(queue) == "ARM_BLOCK 0", "queued: " .. seqOf(queue))
   pump(nil)
@@ -500,12 +501,12 @@ local function runTests()
   local released14 = nil
   realArming.release(function(m) released14 = m end, key14)
   check("14a. the release goes out on the owner link", released14 ~= nil)
-  realArming.setLink("crsf", 1)
+  realArming.setLink("crsf", 1, "A")
   if released14 then released14.errorHandler() end
   now = 6.0
   sessionTick()
   check("14b. the clear's release is not sent on the new link", seqOf(queue) == "", "queued: " .. seqOf(queue))
-  realArming.setLink("sport", 0)
+  realArming.setLink("sport", 0, "A")
   now = 7.0
   sessionTick()
   check("14c. back on the owner link, the owed release goes out", seqOf(queue) == "ARM_BLOCK 0",
@@ -531,17 +532,43 @@ local function runTests()
   local refused16 = nil
   realArming.release(function(m) refused16 = m end, key16)
   if refused16 then refused16.errorHandler() end
-  realArming.setLink("crsf", 1)
+  realArming.setLink("crsf", 1, "A")
   realArming.hold(nil, nil)
   now = 6.0
   sessionTick()
   check("16a. while the session is on the other link, nothing is sent for the first link",
     seqOf(queue) == "", "queued: " .. seqOf(queue))
-  realArming.setLink("sport", 0)
+  realArming.setLink("sport", 0, "A")
   now = 7.0
   sessionTick()
   check("16b. back on the first link, its owed release goes out although the other link is blocked",
     seqOf(queue) == "ARM_BLOCK 0", "queued: " .. seqOf(queue))
+  queue = {}
+
+  -- 17. A model switch on the same link: the new model's controller has another MCU id. The
+  -- switch clears the identity first (the session's disconnect resets its handshake), so the
+  -- release owed for the old controller is not sent during the switch, nor to the new
+  -- controller on the same link. It goes out when the old controller is back on the link.
+  openPage()
+  now = 5.0
+  local _, key17 = realArming.hold(nil, nil)
+  local released17 = nil
+  realArming.release(function(m) released17 = m end, key17)
+  if released17 then released17.errorHandler() end
+  realArming.setLink("sport", 0, nil)
+  now = 6.0
+  sessionTick()
+  check("17a. during the model switch no release is sent", seqOf(queue) == "", "queued: " .. seqOf(queue))
+  realArming.setLink("sport", 0, "B")
+  now = 7.0
+  sessionTick()
+  check("17b. the new model's controller on the same link gets no release", seqOf(queue) == "",
+    "queued: " .. seqOf(queue))
+  realArming.setLink("sport", 0, "A")
+  now = 8.0
+  sessionTick()
+  check("17c. back on the original controller, the owed release goes out", seqOf(queue) == "ARM_BLOCK 0",
+    "queued: " .. seqOf(queue))
   queue = {}
 end
 
@@ -559,7 +586,8 @@ local FAIL_RELEASE = "    local function fail(reason)\n      releaseArmingBlock(
 local WRITE_NEXT_HEAD = "    local function writeNext()\n      if slot > total then\n"
 local RETRY_GUARD = "  if next(owed) == nil or os.clock() - sentAt < RETRY_SECONDS then return end\n"
 local BLOCK_CLEARS_OWED = "    epochs[key] = (epochs[key] or 0) + 1\n    owed[key] = nil\n"
-local OWN_LINK = "local function onLink(key)\n  return curProtocol ~= nil and key == linkKey(curProtocol, curModule)\nend\n"
+local OWN_LINK = "local function onLink(key)\n  return curProtocol ~= nil and curBoard ~= nil and key == linkKey(curProtocol, curModule, curBoard)\nend\n"
+local KEY_BOARD = " .. \"/\" .. tostring(mcuId)\nend\n"
 local SHARED_BIT = "  if n > 0 then\n"
 local STALE_EPOCH = "    if (epochs[key] or 0) == myEpoch then owed[key] = true end\n"
 
@@ -580,6 +608,8 @@ if SELF_TEST then
       lib = mutate(armingSource, BLOCK_CLEARS_OWED, "    epochs[key] = (epochs[key] or 0) + 1\n    owed = {}\n")},
     {name = "a release goes out on any link", page = pageSource,
       lib = mutate(armingSource, OWN_LINK, "local function onLink(key)\n  return true\nend\n")},
+    {name = "the link key ignores the flight controller", page = pageSource,
+      lib = mutate(armingSource, KEY_BOARD, "\nend\n")},
     {name = "the first of two saves releases the shared bit", page = pageSource,
       lib = mutate(armingSource, SHARED_BIT, "  if false then\n")},
     {name = "a refusal from before a newer block reopens arming", page = pageSource,

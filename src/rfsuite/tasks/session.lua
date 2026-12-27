@@ -2189,12 +2189,6 @@ local function wakeup(mspQueue, protocol, transport, simSensors, moduleNumber)
   local now = os.clock()
   local telemetryActive = tlm and tlm:state()
 
-  -- A release the link refused (#2949) is resent from here, not from the page that sent
-  -- it: that page may be closed by now, and the flight controller would stay blocked. The
-  -- release goes only out on the link that took the block (lib/msp_arming_disabled.lua).
-  armingDisabled.setLink(protocol, moduleNumber)
-  if session.connected == true then armingDisabled.retryOwed(publishMspRequest) end
-
   -- Ethos's own TELEMETRY_ACTIVE flag can flap in the simulator -- override
   -- it with the sensor editor's "Telemetry State" switch instead whenever
   -- one is available (tasks/background.lua only ever passes simSensors
@@ -2228,6 +2222,17 @@ local function wakeup(mspQueue, protocol, transport, simSensors, moduleNumber)
   if telemetryActive ~= session.connected then
     setConnected(telemetryActive == true, mspQueue, protocol)
   end
+
+  -- A release the link refused (#2949) is resent from here, not from the page that sent
+  -- it: that page may be closed by now, and the flight controller would stay blocked. The
+  -- release goes only out on the link and to the flight controller that took the block
+  -- (lib/msp_arming_disabled.lua). It is set after the disconnect above: that resets the
+  -- handshake, so after a model switch no identity is set until the new board has answered
+  -- its own handshake, and no release goes to the new model. The retained session.mcuId
+  -- (kept while a flight is open) is not used here.
+  armingDisabled.setLink(protocol, moduleNumber,
+    session.handshake.mcuId == true and session.mcuId or nil)
+  if session.connected == true then armingDisabled.retryOwed(publishMspRequest) end
 
   -- Only affects which lib/telemetry_sensors.lua candidate table these
   -- lookups resolve against -- real transport-format gates below (the

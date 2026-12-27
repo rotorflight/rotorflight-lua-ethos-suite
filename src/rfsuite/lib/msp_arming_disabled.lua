@@ -8,7 +8,10 @@
 -- again once every link that blocked it has released it, so the Setup Wizard must
 -- always send the release when it closes.
 --
--- Everything here is kept per link. A release is sent only on the link that holds
+-- Everything here is kept per link and per flight controller. The link key is the
+-- protocol, the RF module bay and the MCU id of the board that took the block. A model
+-- switch on the same link has another MCU id, so the release for the old controller is
+-- not sent to the new one (#2949). A release is sent only on the link that holds
 -- the bit: a release sent on another link would clear that link's bit, not ours.
 -- Three things follow:
 --  * hold() takes the bit for one save. Saves on the same link share the bit, so the
@@ -32,8 +35,9 @@ local RETRY_SECONDS = 1.0
 
 local M = {WRITE_COMMAND = WRITE_COMMAND, RETRY_SECONDS = RETRY_SECONDS}
 
--- The link the session is on now (protocol and RF module bay). Set through M.setLink.
-local curProtocol, curModule = nil, nil
+-- The link the session is on now (protocol, RF module bay, and the MCU id of the board
+-- answering, nil until this connection has read it). Set through M.setLink.
+local curProtocol, curModule, curBoard = nil, nil, nil
 
 -- Per link key, as linkKey() makes it:
 --   holders[key] is the number of saves holding the bit (absent when none);
@@ -44,23 +48,24 @@ local holders, owed, epochs = {}, {}, {}
 -- When the last release was sent. Retries are at most RETRY_SECONDS apart.
 local sentAt = 0
 
-local function linkKey(protocol, moduleNumber)
-  return tostring(protocol) .. "/" .. tostring(moduleNumber)
+local function linkKey(protocol, moduleNumber, mcuId)
+  return tostring(protocol) .. "/" .. tostring(moduleNumber) .. "/" .. tostring(mcuId)
 end
 
--- Called by the session task on every wakeup: two assignments, no allocation.
-function M.setLink(protocol, moduleNumber)
-  curProtocol, curModule = protocol, moduleNumber
+-- Called by the session task on every wakeup: three assignments, no allocation. mcuId is
+-- nil while the board is not identified on this connection, and then no release is sent.
+function M.setLink(protocol, moduleNumber, mcuId)
+  curProtocol, curModule, curBoard = protocol, moduleNumber, mcuId
 end
 
 local function onLink(key)
-  return curProtocol ~= nil and key == linkKey(curProtocol, curModule)
+  return curProtocol ~= nil and curBoard ~= nil and key == linkKey(curProtocol, curModule, curBoard)
 end
 
 -- disabled: true blocks arming on the current link, false releases it (the Setup Wizard
 -- sends both). A block supersedes the release owed on that link, and no other link's.
 function M.buildWriteMessage(disabled, onWritten, onError)
-  local key = linkKey(curProtocol, curModule)
+  local key = linkKey(curProtocol, curModule, curBoard)
   if disabled then
     epochs[key] = (epochs[key] or 0) + 1
     owed[key] = nil
@@ -80,7 +85,7 @@ end
 -- Takes the block on the current link for one save. Returns the write and the link key;
 -- the save hands the key back to M.release when it is over.
 function M.hold(onWritten, onError)
-  local key = linkKey(curProtocol, curModule)
+  local key = linkKey(curProtocol, curModule, curBoard)
   holders[key] = (holders[key] or 0) + 1
   return M.buildWriteMessage(true, onWritten, onError), key
 end
@@ -116,8 +121,9 @@ end
 -- session task calls it on every wakeup. With nothing owed it costs one table test.
 function M.retryOwed(publish)
   if next(owed) == nil or os.clock() - sentAt < RETRY_SECONDS then return end
-  local key = linkKey(curProtocol, curModule)
-  if curProtocol ~= nil and owed[key] then sendRelease(publish, key) end
+  if curProtocol == nil or curBoard == nil then return end
+  local key = linkKey(curProtocol, curModule, curBoard)
+  if owed[key] then sendRelease(publish, key) end
 end
 
 package.loaded["rfsuite.lib.msp_arming_disabled"] = M
