@@ -196,7 +196,7 @@ local NOT_IN_MENU = {
   ["app/pages/settings_activelook_common.lua"] = "base of the settings_activelook_* pages",
   ["app/pages/settings_activelook_mode.lua"] = "base of settings_activelook_inflight, _postflight and _preflight",
   ["app/pages/settings_audio_events_common.lua"] = "base of the settings_audio_events_* pages",
-  ["app/pages/settings_placeholder.lua"] = "no file requires it (unreferenced, see the report of the review)",
+  ["app/pages/settings_placeholder.lua"] = "shared placeholder for Settings sections whose editor is still to be built",
 }
 -- The setup wizard loads its steps by name (app/pages/setup_wizard.lua, STEPS), not from the menu.
 local NOT_IN_MENU_PREFIX = {"app/pages/setup_wizard_"}
