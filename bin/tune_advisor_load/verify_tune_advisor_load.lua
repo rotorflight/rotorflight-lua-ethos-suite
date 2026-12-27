@@ -84,6 +84,14 @@ local function openCount(pattern)
   end
   return n
 end
+-- Every open of a LOGS: file, open or already closed
+local function opens(pattern)
+  local n = 0
+  for _, o in ipairs(opened) do
+    if o.path:find(pattern, 1, true) then n = n + 1 end
+  end
+  return n
+end
 
 -- ---------------------------------------------------------------------------
 -- Ethos stand-ins: only what the page touches
@@ -385,10 +393,11 @@ end
 -- The page
 -- ---------------------------------------------------------------------------
 local LOADING = "@i18n(app.msg_loading)@"
+local READING = "@i18n(app.modules.tune_advisor.reading)@"
 local DATA = "@i18n(app.modules.tune_advisor.data_flights_fmt)@"
-local function snapshot(mcuId)
+local function snapshot(mcuId, fcVersion)
   return {connected = true, isArmed = false, mcuId = mcuId, pidProfile = 1, rateProfile = 1,
-    handshake = {mcuId = mcuId ~= nil}}
+    fcVersion = fcVersion, handshake = {mcuId = mcuId ~= nil}}
 end
 
 local bus, wakeupFn, paintFn, cleanupFn
@@ -469,6 +478,64 @@ do
   check("the page reads again after a save", shows(LOADING))
   wakeUntilLoaded()
   check("and shows the advice again", shows(DATA))
+  cleanupFn()
+end
+
+print("A capture still reading: open and Reload wait, no files or probe")
+do
+  freshBus()
+  local probes = 0
+  bus.subscribe("msp.request", function(msg)
+    if msg.command == tuneAdvisor.READ_COMMAND then probes = probes + 1 end
+  end)
+  bus.publish("tune_history.state", "reading")
+  bus.publish("session.update", snapshot(MCU, "4.7.0"))
+  local historyOpens, changeOpens = opens("history.csv"), opens("changes.csv")
+  local cost = openPage()
+  print(string.format("        open press during a capture: %d instructions", cost))
+  check("the open press during a capture stays under " .. HANDLER_BUDGET .. " instructions",
+    cost < HANDLER_BUDGET, cost)
+  check("the page shows the capture is being read", shows(READING) and not shows(LOADING))
+  local n = 0
+  repeat wakeupFn(); n = n + 1 until n > 5
+  check("no flight file is opened while the capture reads",
+    opens("history.csv") == historyOpens and opens("changes.csv") == changeOpens)
+  check("no probe is sent while the capture reads", probes == 0, probes)
+  headerOpts.onReload()
+  n = 0
+  repeat wakeupFn(); n = n + 1 until n > 5
+  check("Reload while reading waits too",
+    opens("history.csv") == historyOpens and opens("changes.csv") == changeOpens)
+  check("Reload while reading sends no probe either", probes == 0, probes)
+  bus.publish("tune_history.state", "idle")
+  check("the page starts Loading once the capture ends", shows(LOADING))
+  local _, worst = wakeUntilLoaded()
+  check("each wakeup stays under " .. WAKE_BUDGET .. " instructions", worst < WAKE_BUDGET, worst)
+  check("the advice is shown once read", shows(DATA) and not shows(LOADING))
+  check("one probe is sent once the capture ends", probes == 1, probes)
+  cleanupFn()
+end
+
+print("A flight saved during the capture waits for it before the files are read")
+do
+  freshBus()
+  bus.publish("session.update", snapshot(MCU, "4.7.0"))
+  openPage()
+  wakeUntilLoaded()
+  check("(setup) the advice is shown", shows(DATA))
+  bus.publish("tune_history.state", "reading")
+  local before = opens("changes.csv")
+  bus.publish("tune_history.saved", MCU)
+  local n = 0
+  repeat wakeupFn(); n = n + 1 until n > 5
+  check("a save during the capture does not start a read", opens("changes.csv") == before)
+  check("the page still shows the capture is being read", shows(READING))
+  bus.publish("tune_history.state", "idle")
+  check("the page reads once the capture ends", shows(LOADING))
+  wakeUntilLoaded()
+  check("and shows the advice again", shows(DATA))
+  check("the file was read once after the capture", opens("changes.csv") == before + 1,
+    opens("changes.csv") - before)
   cleanupFn()
 end
 

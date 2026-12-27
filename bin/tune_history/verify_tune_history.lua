@@ -1256,5 +1256,35 @@ do
   files[CHANGES], files[CHANGES .. ".old"] = nil, nil
 end
 
+print("Settings requests look the codec up on each use")
+do
+  load()
+  local settings = requireModule("lib/tune_history_settings.lua")
+  settings.request(1, function() end, function() end)
+  check("(setup) the cyclic settings request uses MSP_RC_TUNING",
+    #requests == 1 and requests[1].command == 111, #requests)
+  local old = cache["lib/msp_rc_tuning.lua"]
+  package.loaded["rfsuite.lib.msp_rc_tuning"] = nil
+  cache["lib/msp_rc_tuning.lua"] = nil
+  requests = {}
+  local got
+  settings.request(1, function(data) got = data end, function() end)
+  check("a request after the page released the codec loads it again",
+    package.loaded["rfsuite.lib.msp_rc_tuning"] ~= nil
+      and cache["lib/msp_rc_tuning.lua"] ~= old and #requests == 1 and requests[1].command == 111)
+  local msg = requests[1]
+  local replyBytes = {}
+  for i, b in ipairs(msg.simulatorResponse) do replyBytes[i] = b end
+  msg.processReply(msg, replyBytes)
+  check("the reloaded codec's reply still decodes", type(got) == "table" and got.rates_type ~= nil,
+    tostring(got and got.rates_type))
+
+  requests = {}
+  local refused
+  settings.request(1, function() end, function(_, flag) refused = flag end)
+  requests[1].processReply(requests[1], {0})
+  check("a short settings reply is still refused", refused == true)
+end
+
 print(string.format("%d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)
