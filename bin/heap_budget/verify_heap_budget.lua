@@ -3,7 +3,8 @@
 -- Run it from the repository root:
 --     lua5.4 bin/heap_budget/verify_heap_budget.lua [--report] [--self-test]
 --
--- Ethos gives all Lua scripts of a radio 2048 kB together. bin/tool_ui/verify_tool_lifecycle_retention.lua
+-- The Lua RAM all Lua scripts of a radio share is 2048 kB (read on an X18RS, Ethos 26.2.1, see #2973).
+-- bin/tool_ui/verify_tool_lifecycle_retention.lua
 -- watches open and close with one ESC page, and other checks watch single modules. This one watches the
 -- total, and every page (#2295, #2965).
 -- This boots the real main.lua against bin/perf/instruction_harness.lua's stubs, connects through the
@@ -165,16 +166,33 @@ local function visible(entries)
   return list
 end
 local highest, highestPage, opened, refused = 0, "", 0, 0
+-- Every page the tour does not open has to be listed here, with its reason, or the gate fails.
+-- A page that drops out of the menu is noticed the same way (#2965 review, point 4).
+-- The keys are the page's script, or "menu <id>" for a submenu.
+local EXPECTED_REFUSED = {
+  -- needs a servo bus reported by the flight controller (requiresServoBus); the stubs do not report one
+  ["app/pages/servos_bus.lua"] = true,
+}
+local EXPECTED_HIDDEN = {
+  -- shown only with developer mode on (visibleWhen menu_data.developerModeEnabled); the stubs leave it off
+  ["menu developer_menu"] = true,
+}
+local refusedSeen, hiddenSeen = {}, {}
+local function keyOf(e) return e.script or ("menu " .. tostring(e.menuId)) end
 local LEAK
 local growing = {} -- pages that go on leaving more behind
 local perVisit = false
 local function visit(entries, menus)
+  for _, e in ipairs(entries) do
+    if e.visibleWhen and e.visibleWhen() ~= true then hiddenSeen[keyOf(e)] = true end
+  end
   local list = visible(entries)
   for i, e in ipairs(list) do
     local c, b = clears, buttons[#buttons - #list + i]
     if b and b.press then call(b.press) end
     if clears == c then
       refused = refused + 1 -- its menu guard says no with the simulator's replies
+      refusedSeen[keyOf(e)] = true
     else
       if e.menuId then
         ticks(3, true)
@@ -217,7 +235,22 @@ local function tour()
 end
 
 tour()
-check("pages were opened", opened > 60, string.format("%d opened, %d refused by their guard", opened, refused))
+local function unlisted(seen, expected)
+  local keys = {}
+  for k in pairs(seen) do if not expected[k] then keys[#keys + 1] = k end end
+  table.sort(keys)
+  return keys
+end
+local function countOf(set) local n = 0 for _ in pairs(set) do n = n + 1 end return n end
+local newRefused, newHidden = unlisted(refusedSeen, EXPECTED_REFUSED), unlisted(hiddenSeen, EXPECTED_HIDDEN)
+local detail
+if #newRefused + #newHidden == 0 then
+  detail = string.format("%d opened, %d refused and %d hidden, all listed", opened, countOf(refusedSeen), countOf(hiddenSeen))
+else
+  detail = (#newRefused > 0 and ("not opened: " .. table.concat(newRefused, ", ")) or "")
+    .. (#newHidden > 0 and ("  hidden: " .. table.concat(newHidden, ", ")) or "")
+end
+check("every page is opened or listed", #newRefused + #newHidden == 0, detail)
 results["highest page"] = highest
 if REPORT then out(string.format("        %-46s %7.1f kB  %s", "highest page", highest, highestPage))
 else check("highest page", highest <= BUDGET["highest page"], string.format("%7.1f of %d kB  %s", highest, BUDGET["highest page"], highestPage)) end
