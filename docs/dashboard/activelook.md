@@ -19,11 +19,13 @@ Changing the switch in either direction shows a restart reminder dialog instead
 of a permanent form note. Turning it off, saving and restarting skips the suite's
 registration. Other Lua scripts can still register the menu.
 
-The Rotorflight glasses widget is loaded at startup only while this switch is on, so a
-pilot without glasses does not carry its code in memory (about 52 kB on the desktop
-measurement with the settings file missing). Glasses that another Lua script registers
-do not load the Rotorflight widget; switch this on to use it with Rotorflight. Where the
-switch is not shown (ETHOS before 26.2.0, or no registration API), the widget loads as before.
+The Rotorflight glasses widget is loaded at startup only while this switch or the
+**Rotorflight ActiveLook** switch below is on, so a pilot who uses neither does not carry its
+code in memory (about 52 kB on the desktop measurement with the settings file missing). A
+pilot who already uses the Rotorflight display and never touched this switch keeps it after
+the update. Glasses that another Lua script registers do not load the Rotorflight widget;
+switch Rotorflight ActiveLook on to use it with Rotorflight. Where the switch is not shown
+(ETHOS before 26.2.0, or no registration API), the widget loads as before.
 
 **Rotorflight ActiveLook** enables the Rotorflight glasses display. This switch
 is disabled while the visible ETHOS Glasses menu switch is off; its saved value
@@ -44,7 +46,7 @@ Opening the tool or enabling an additional task is unnecessary for registration.
 The existing background task is still needed for Rotorflight telemetry and alerts.
 Firmware without the API skips the call and retains its existing behavior.
 
-Startup reads only `register_glasses` from the settings file, without loading or
+Startup reads only `register_glasses` and `enabled` from the settings file, without loading or
 normalizing the full configuration. This avoids a reproduced startup instruction
 limit with larger saved dashboard sections. The full settings reader remains in
 use for the normal settings flows; no periodic registration or reader is added.

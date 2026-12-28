@@ -126,17 +126,19 @@ local function init()
   applyGcPause()
   mark("gc.setpause", t0)
 
-  -- Read the startup preference once. Changes take effect on radio restart;
-  -- older firmware has no registration API and needs no settings read here.
+  -- Read the startup preferences once. Changes take effect on radio restart; older firmware has
+  -- no registration API and needs no settings read here. The menu switch decides the registration
+  -- alone. The widget is wanted with either switch on: the Rotorflight ActiveLook switch counts
+  -- too, so a pilot who uses the display and never touched the menu switch keeps it (#2985).
   if glassesWanted == nil and type(system.registerGlasses) == "function" then
-    local ok, enabled = pcall(requireModule("lib/settings_store.lua").startupGlassesEnabled)
+    local ok, menuOn, widgetOn = pcall(requireModule("lib/settings_store.lua").startupGlassesEnabled)
     if ok then
-      glassesWanted = enabled == true
-      if glassesWanted then system.registerGlasses() end
+      glassesWanted = menuOn == true or widgetOn == true
+      if menuOn == true then system.registerGlasses() end
     else
       -- Unreadable: keep the widget as before. Latched too, so the read is not retried.
       glassesWanted = true
-      print("[boot] glasses registration skipped: " .. tostring(enabled))
+      print("[boot] glasses registration skipped: " .. tostring(menuOn))
     end
   end
 
@@ -153,8 +155,8 @@ local function init()
   mark("dashboard_widget.init", t0)
 
   -- The ActiveLook widget (about 52 kB on the PC, measured with the settings file missing) is
-  -- left out only when the pilot has switched glasses off in the ETHOS Glasses menu. That switch
-  -- is read at boot, so a change takes effect on restart, as the registration does. Where the
+  -- left out only when neither the ETHOS Glasses menu switch nor the Rotorflight ActiveLook switch
+  -- is on. Both are read at boot, so a change takes effect on restart, as the registration does. Where the
   -- switch is not offered (no registration API, or ETHOS before 26.2.0) nothing restricts the
   -- Rotorflight ActiveLook toggle on the settings page, so the widget loads as before. An
   -- unreadable preference loads it too (glassesWanted is true).

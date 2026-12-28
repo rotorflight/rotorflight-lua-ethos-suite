@@ -115,6 +115,23 @@ readerCase("spaces with numeric value", "[activelook]\nregister_glasses = 1 \n",
 fixture, fault = nil, "missing-44"
 check("missing file with errno 44 defaults off", store.startupGlassesEnabled() == false)
 fault = nil
+-- The second value is the Rotorflight ActiveLook switch, read from the same section (#2985).
+do
+  local function both(text)
+    fixture = text
+    env.package.loaded["rfsuite.lib.settings_store"] = nil
+    store = requireModule("lib/settings_store.lua")
+    return store.startupGlassesEnabled()
+  end
+  local menu, widget = both("[activelook]\nregister_glasses=false\nenabled=true\n")
+  check("two switches: menu off, suite switch on", menu == false and widget == true, tostring(menu) .. "/" .. tostring(widget))
+  menu, widget = both("[activelook]\nregister_glasses=true\nenabled=false\n")
+  check("two switches: menu on, suite switch off", menu == true and widget == false, tostring(menu) .. "/" .. tostring(widget))
+  menu, widget = both("[other]\nenabled=true\n")
+  check("two switches: enabled in another section is ignored", menu == false and widget == false, tostring(menu) .. "/" .. tostring(widget))
+  menu, widget = both(nil)
+  check("two switches: missing file, both off", menu == false and widget == false, tostring(menu) .. "/" .. tostring(widget))
+end
 
 local readerCalls, registrations, subsystemCalls, widgetCalls = 0, 0, 0, 0
 local startupStore = {
@@ -139,7 +156,8 @@ end
 -- `failure` is a fault main.init reports (warning, widget kept), except a missing file
 -- reported as errno 44, which is a normal "no preference" start. `version` is the Ethos
 -- version; the ETHOS Glasses menu switch exists from 26.2.0 with the registration API.
-local function startupCase(label, api, text, shouldRegister, widgetApi, failure, version)
+-- `enabledOn` is the Rotorflight ActiveLook switch (enabled=true in the file): it loads the widget too.
+local function startupCase(label, api, text, shouldRegister, widgetApi, failure, version, enabledOn)
   version = version or {26, 2, 0}
   local reported = failure ~= nil and failure ~= "close-void" and failure ~= "missing-44"
   local menuOffered = api and (version[1] > 26 or (version[1] == 26 and version[2] >= 2))
@@ -175,7 +193,7 @@ local function startupCase(label, api, text, shouldRegister, widgetApi, failure,
   -- The widget loads unless the pilot has glasses switched off in an offered ETHOS Glasses menu:
   -- without the registration API, or on ETHOS before 26.2.0, nothing restricts it (old behaviour).
   -- An unreadable preference loads it too.
-  local widgetWanted = (not api) or (not menuOffered) or shouldRegister or reported
+  local widgetWanted = (not api) or (not menuOffered) or shouldRegister or reported or enabledOn
   check(label .. ": widget loaded only when wanted", widgetCalls == (widgetApi and widgetWanted and 2 or 0))
 end
 
@@ -193,6 +211,12 @@ for _, failure in ipairs({"open-throw", "open-denied", "open-io", "open-unknown"
   startupCase(failure .. " without API", false, "[activelook]\nregister_glasses=true\n", false, true, failure)
 end
 startupCase("ETHOS void close", true, "[activelook]\nregister_glasses=true\n", true, true, "close-void")
+-- The Rotorflight ActiveLook switch alone loads the widget, not the menu registration (#2985).
+for _, widgetApi in ipairs({false, true}) do
+  startupCase("menu off, suite switch on", true, "[activelook]\nregister_glasses=false\nenabled=true\n", false, widgetApi, nil, nil, true)
+  startupCase("menu off, suite switch off", true, "[activelook]\nregister_glasses=false\nenabled=false\n", false, widgetApi, nil, nil, false)
+  startupCase("no menu key, suite switch on", true, "[activelook]\nenabled=true\n", false, widgetApi, nil, nil, true)
+end
 fault = nil
 -- Independent standard-Lua check with an actual file handle, without the mock.
 local nativePath = os.tmpname()

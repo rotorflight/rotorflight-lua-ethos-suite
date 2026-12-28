@@ -554,8 +554,11 @@ end
 -- Startup only needs this flag. Loading and normalizing every setting here can
 -- exhaust Ethos's init instruction budget as saved dashboard sections grow.
 -- Stream without building tables, keeping the INI reader's last-value-wins rule.
+-- Reads two keys of the [activelook] section: register_glasses (the ETHOS Glasses menu switch,
+-- which the suite registers at boot) and enabled (the Rotorflight ActiveLook switch). Returns
+-- both as booleans.
 local function readStartupGlasses(file)
-  local section, value
+  local section, registerValue, enabledValue
   while true do
     local line, err = file:read("L")
     if not line then
@@ -568,12 +571,16 @@ local function readStartupGlasses(file)
       section = heading:match("^%s*(.-)%s*$")
     elseif section == "activelook" then
       local saved = line:match("^register_glasses%s-=%s-(.*)$")
-      if saved then value = tonumber(saved) or saved end
+      if saved then registerValue = tonumber(saved) or saved end
+      saved = line:match("^enabled%s-=%s-(.*)$")
+      if saved then enabledValue = tonumber(saved) or saved end
     end
   end
-  return coerceBool(value, activelookConfig.DEFAULTS.register_glasses)
+  return coerceBool(registerValue, activelookConfig.DEFAULTS.register_glasses),
+    coerceBool(enabledValue, activelookConfig.DEFAULTS.enabled)
 end
 
+-- Returns register_glasses and enabled, both booleans (see readStartupGlasses).
 function settings_store.startupGlassesEnabled()
   local file, openError, code = io.open(SETTINGS_PATH, "rb")
   if not file then
@@ -581,17 +588,19 @@ function settings_store.startupGlassesEnabled()
     -- no code is not taken as missing here: the preference may be unreadable, and the
     -- widget must then load as before. Unknown failures must reach main.init's guarded
     -- boot diagnostic too.
-    if isNoSuchFile(code, openError) then return activelookConfig.DEFAULTS.register_glasses end
+    if isNoSuchFile(code, openError) then
+      return activelookConfig.DEFAULTS.register_glasses, activelookConfig.DEFAULTS.enabled
+    end
     error(openError or "Cannot open glasses settings file", 0)
   end
-  local ok, value = pcall(readStartupGlasses, file)
+  local ok, registerValue, enabledValue = pcall(readStartupGlasses, file)
   local closed, err = file:close()
-  if not ok then error(value, 0) end
+  if not ok then error(registerValue, 0) end
   -- ETHOS close() returns no values on success; standard Lua returns true.
   if closed == false or (closed == nil and err ~= nil) then
     error(err or "Cannot close glasses settings file", 0)
   end
-  return value
+  return registerValue, enabledValue
 end
 
 -- Writes a table that withDefaults() has already normalized.
