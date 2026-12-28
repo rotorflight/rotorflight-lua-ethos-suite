@@ -23,7 +23,7 @@ end
 
 -- A fake card: a set of bytecode paths that exist, a record of what was compiled and stored.
 local function card(opts)
-  local c = {bytecode = {}, compiled = {}, stored = nil, storedFailed = nil, failOn = opts.failOn or {}, progressData = opts.progress}
+  local c = {bytecode = {}, compiled = {}, stored = nil, storedFailed = nil, failOn = opts.failOn or {}, progressData = opts.progress, writes = {}}
   for _, p in ipairs(opts.bytecode or {}) do c.bytecode[p] = true end
   c.deps = {
     cache = cache,
@@ -43,6 +43,7 @@ local function card(opts)
       if opts.writeFails then return false end
       c.stored = identity
       c.storedFailed = failed
+      c.writes[#c.writes + 1] = identity
     end,
     isIdle = opts.isIdle or function() return true end,
     loadProgress = function()
@@ -142,8 +143,16 @@ do
   check("stored: CRLF is read", loader.parseStored("B2\r\nlib/bus.lua\r\n").skip["lib/bus.lua"] == true)
 end
 
--- The loader: which chunk each load gets.
+-- The loader: which chunk each load gets. A .luac is only used when it starts with the Lua signature;
+-- the fake card's bytecode file carries it.
 do
+  local savedOpen = loader.open
+  loader.open = function(path)
+    if path == "lib/bus.luac" then
+      return {read = function() return "\27Lua" end, close = function() end}
+    end
+    return nil
+  end
   local fakeFs = {["lib/bus.luac"] = "BYTE", ["lib/bus.lua"] = "TEXT", ["lib/only.lua"] = "TEXT"}
   local function realLoadfile(path)
     local v = fakeFs[path]
@@ -169,6 +178,7 @@ do
   check("loader: no stored file installs nothing", installed("B2", nil) == false)
   check("loader: no installed identity installs nothing", installed(nil, loader.parseStored("B2\n")) == false)
   loadfile = saved
+  loader.open = savedOpen
 end
 
 -- When the pass may compile: known disarmed, or unknown without a link and never seen armed (27.12.).
@@ -325,12 +335,13 @@ end
 do
   local realLoaded = {}
   local realLoadfile = function(path) realLoaded[#realLoaded + 1] = path return function() end end
-  local savedLoadfile = loadfile
+  local savedLoadfile, savedOpen = loadfile, loader.open
+  loader.open = function() return {read = function() return "\27Lua" end, close = function() end} end
   local installed = loader.install(realLoadfile, {identity = "B2", skip = {}}, "B2")
   loadfile("lib/bus.lua")
   loadfile("SCRIPTS:/rfsuite/lib/bus.lua")
   loadfile("SCRIPTS:/rfsuite.user/dashboard/mytheme/init.lua")
-  loadfile = savedLoadfile
+  loadfile, loader.open = savedLoadfile, savedOpen
   check("loader: the wrapper is installed for a matching identity", installed == true)
   check("loader: a suite source loads its bytecode, relative or absolute",
     realLoaded[1] == "lib/bus.luac" and realLoaded[2] == "SCRIPTS:/rfsuite/lib/bus.luac", tostring(realLoaded[1]) .. " / " .. tostring(realLoaded[2]))
@@ -367,6 +378,73 @@ do
   local small, large = instructionsFor(100), instructionsFor(400)
   check("bounds: the constructor's work grows linearly with the stored exclusions",
     large < small * 6, string.format("100: %d, 400: %d, ratio %.1f", small, large, large / small))
+end
+
+-- The identity is emptied before the first compile of a pass that compiles, so a loader that finds the
+-- installed identity cannot vouch for bytecode the pass is about to overwrite or has not written yet
+-- (review of #2987). A pass that compiles nothing writes nothing.
+do
+  local c = card({files = FILES, installed = "B2", stored = "B2", bytecode = {"lib/bus.luac", "lib/require.luac"}})
+  local p = pass.new(c.deps)
+  while p.step() ~= "done" do end
+  check("emptied: a missing bytecode empties the identity before its compile",
+    #c.writes >= 2 and c.writes[1] == "" and c.writes[#c.writes] == "B2",
+    "writes: " .. table.concat(c.writes, ",") .. " (compiled " .. #c.compiled .. ")")
+  check("emptied: the finished pass stores the installed identity again", c.stored == "B2")
+end
+do
+  local c = card({files = FILES, installed = "B2", stored = "B2", bytecode = ALL_BYTECODE})
+  local p = pass.new(c.deps)
+  while p.step() ~= "done" do end
+  check("emptied: a pass that compiles nothing writes nothing", #c.writes == 0 and #c.compiled == 0,
+    "writes: " .. #c.writes)
+end
+do
+  -- A cut after the first compile: the card keeps the empty identity, so the loader stays off.
+  local c = card({files = FILES, installed = "B2", stored = "B2", bytecode = {}})
+  local p = pass.new(c.deps)
+  p.step()
+  check("emptied: a power cut mid-pass leaves the identity empty, so the loader is off",
+    c.stored == "" and loader.parseStored("\n") == nil)
+end
+
+-- The loader takes bytecode only if the file starts with the Lua signature. An empty or half-written
+-- .luac is a valid text chunk that returns nothing, so it must not be used (review of #2987).
+do
+  local function fakeOpen(content)
+    return function(path, mode)
+      if content == nil then return nil end
+      local pos = 1
+      return {read = function(_, n) local s = content:sub(pos, pos + n - 1); pos = pos + n; return s ~= "" and s or nil end,
+        close = function() end}
+    end
+  end
+  local saved = loader.open
+  loader.open = fakeOpen("\27Lua\0\0")
+  check("signature: a file with the Lua signature is bytecode", loader.isBytecode("x.luac"))
+  loader.open = fakeOpen("")
+  check("signature: an empty file is refused", not loader.isBytecode("x.luac"))
+  loader.open = fakeOpen("-- text")
+  check("signature: a text file is refused", not loader.isBytecode("x.luac"))
+  loader.open = fakeOpen(nil)
+  check("signature: a missing file is refused", not loader.isBytecode("x.luac"))
+  loader.open = saved
+
+  -- The wrapper: an empty .luac beside a matching source loads the source instead.
+  local seen = {}
+  local function realLoad(path)
+    seen[#seen + 1] = path
+    if path:sub(-5) == ".luac" then return function() return true end end
+    return function() return "source" end
+  end
+  local saved2, realGlobal = loader.open, loadfile
+  loader.open = fakeOpen("")
+  loader.install(realLoad, {identity = "B2", skip = {}}, "B2")
+  local chunk = loadfile("SCRIPTS:/rfsuite/lib/bus.lua")
+  loadfile = realGlobal
+  loader.open = saved2
+  check("signature: an empty .luac is not loaded, the source is", chunk and chunk() == "source" and seen[#seen] == "SCRIPTS:/rfsuite/lib/bus.lua",
+    "last load: " .. tostring(seen[#seen]))
 end
 
 print(string.format("%d checks, %d failed", checks, failures))

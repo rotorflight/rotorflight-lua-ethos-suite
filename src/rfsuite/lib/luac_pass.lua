@@ -83,6 +83,14 @@ function M.new(deps)
   local self = {index = 1, done = false, compiled = 0, failed = {}, savedIndex = 1}
   -- The failed list changed in this pass: the stored one must be written again.
   local changed = false
+  -- Whether every source is compiled again, whatever bytecode exists: the stored identity is not
+  -- the installed one. Fixed for the pass, so the identity written below does not change it.
+  local needAll = deps.stored ~= deps.installed
+  -- Set once the identity is emptied on the card (before the first compile of this pass). Until the
+  -- pass ends, a stored identity that matches the installed build would vouch for bytecode the pass is
+  -- overwriting, or a bytecode file it has not written yet (review of #2987). Emptying it switches the
+  -- loader off: every source is loaded as text until the identity is stored again.
+  local emptied = false
   -- The identity this pass starts from. When it is not the installed one, the sources were loaded
   -- at boot, and the bytecode this pass writes takes effect only after the next restart.
   local startedFrom = deps.stored
@@ -147,7 +155,15 @@ function M.new(deps)
       local path = deps.files[self.index]
       self.index = self.index + 1
       local bytecode = cache.bytecodePath(path)
-      if bytecode and (deps.stored ~= deps.installed or not deps.exists(bytecode)) then
+      if bytecode and (needAll or not deps.exists(bytecode)) then
+        if not emptied then
+          -- A failed store is tried again by the next step, with this source still to do.
+          if deps.writeStored("", {}) == false then
+            self.index = self.index - 1
+            return "failed"
+          end
+          emptied = true
+        end
         if deps.compile(path) then
           self.compiled = self.compiled + 1
           if listRemove(self.failed, path) then changed = true end
@@ -161,7 +177,7 @@ function M.new(deps)
     end
     -- The identity is stored only when the store succeeds. A failed store leaves the pass
     -- unfinished, so the next step tries it again and the progress file is kept (CodeRabbit, #2987).
-    if deps.stored ~= deps.installed or changed or #self.failed > 0 then
+    if deps.stored ~= deps.installed or emptied or changed or #self.failed > 0 then
       if deps.writeStored(deps.installed, self.failed) == false then return "failed" end
     end
     if deps.saveProgress then deps.saveProgress(nil) end

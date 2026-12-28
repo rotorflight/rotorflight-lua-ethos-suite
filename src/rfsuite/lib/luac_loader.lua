@@ -40,6 +40,19 @@ function M.parseStored(text)
   return {identity = identity, skip = skip}
 end
 
+M.open = io.open
+
+-- True when the file starts with the Lua bytecode signature. An empty or half-written file is a valid
+-- text chunk that returns nothing: loading it would hand a module `true` instead of its code, so it
+-- is refused here and the source loads instead (review of #2987).
+function M.isBytecode(path)
+  local f = M.open(path, "rb")
+  if not f then return false end
+  local head = f:read(4)
+  f:close()
+  return head == "\27Lua"
+end
+
 -- Replace loadfile so a source loads its bytecode when the stored identity names the installed
 -- build. Returns true when the replacement is in place. realLoadfile is the loadfile it wraps.
 function M.install(realLoadfile, stored, installed)
@@ -50,8 +63,11 @@ function M.install(realLoadfile, stored, installed)
     -- theme under SCRIPTS:/rfsuite.user/) is loaded as it is, never replaced (CodeRabbit, #2987).
     local ownSource = type(path) == "string" and (path:sub(1, #M.SUITE_DIR) == M.SUITE_DIR or not path:find(":", 1, true))
     if ownSource and path:sub(-4) == ".lua" and not skip[path] then
-      local chunk = realLoadfile(path:sub(1, -5) .. ".luac", ...)
-      if chunk then return chunk end
+      local luac = path:sub(1, -5) .. ".luac"
+      if M.isBytecode(luac) then
+        local chunk = realLoadfile(luac, ...)
+        if chunk then return chunk end
+      end
     end
     return realLoadfile(path, ...)
   end
