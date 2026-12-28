@@ -349,10 +349,10 @@ do
   check("not under power yet: no band on profile 1",
     g.bands.maxRpmP1 == nil and g.bands.minRpmP1 == nil)
   tick(g, true, true, sample(1500, 20, {governorState = 4, pidProfile = 1}))
-  check("under power for 2 s: the reading is not in the band yet",
-    g.bands.maxRpmP1 == nil and g.bands.minRpmP1 == nil)
+  check("under power: the band maximum starts at the reading, its minimum waits two seconds",
+    g.bands.maxRpmP1 == 1500 and g.bands.minRpmP1 == nil)
   for _ = 1, 4 do tick(g, true, true, sample(1500, 20, {governorState = 4, pidProfile = 1})) end
-  check("under power for 2 s more: profile 1 band starts at the reading",
+  check("under power for 2 s more: the profile 1 minimum is booked too",
     g.bands.maxRpmP1 == 1500 and g.bands.minRpmP1 == 1500)
   tick(g, true, true, sample(1600, 20, {governorState = 4, pidProfile = 1}))
   for _ = 1, 4 do tick(g, true, true, sample(1600, 20, {governorState = 4, pidProfile = 1})) end
@@ -487,6 +487,42 @@ do
   check("a reconnect armed without the hold is a new arming",
     tick(fs, true, true, {flightHeld = false}) == "armed")
   check("and clears the extremes", fs.stats.maxRpm == nil and not fs:holdsFlight())
+end
+
+print("the gate after a powered flight, a peak under power and a missing reading (#2913)")
+do
+  local fs = newFlightStats()
+  tick(fs, true, true, {})
+  for _ = 1, 8 do tick(fs, true, true, sample(1500, 10, {governorState = 4, pidProfile = 1})) end
+  tick(fs, true, false, {})
+  tick(fs, true, true, {})
+  for _ = 1, 8 do tick(fs, true, true, sample(2200, 30, {governorState = 4, pidProfile = 1})) end
+  check("a new flight books its own minima, not the last readings of the flight before",
+    fs.stats.minRpm == 2200 and fs.stats.minCurrent == 30,
+    "minRpm=" .. tostring(fs.stats.minRpm) .. " minCurrent=" .. tostring(fs.stats.minCurrent))
+end
+do
+  local fs = newFlightStats()
+  tick(fs, true, true, {})
+  for _ = 1, 8 do tick(fs, true, true, sample(1500, 10, {governorState = 4, pidProfile = 1})) end
+  tick(fs, true, true, sample(2500, 12, {governorState = 4, pidProfile = 1}))
+  for _ = 1, 5 do tick(fs, true, true, sample(900, 2, {governorState = 2, pidProfile = 1})) end
+  check("a peak under power keeps the band maximum when the cut follows at once",
+    fs.bands.maxRpmP1 == 2500, "maxRpmP1=" .. tostring(fs.bands.maxRpmP1))
+  check("the cut readings still do not set the minima",
+    fs.stats.minRpm == 1500 and fs.stats.minCurrent == 10,
+    "minRpm=" .. tostring(fs.stats.minRpm) .. " minCurrent=" .. tostring(fs.stats.minCurrent))
+end
+do
+  local fs = newFlightStats()
+  tick(fs, true, true, {})
+  for i = 1, 8 do
+    local current = 5
+    if i == 5 then current = nil end
+    tick(fs, true, true, sample(1500, current, {governorState = 4, pidProfile = 1}))
+  end
+  check("a missing current reading still moves the history on: the minimum is booked by the 8th tick",
+    fs.stats.minCurrent == 5, "minCurrent=" .. tostring(fs.stats.minCurrent))
 end
 
 print(string.rep("-", 60))

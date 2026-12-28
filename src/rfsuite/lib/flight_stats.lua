@@ -136,7 +136,6 @@ local POWERED_TAIL_SAMPLES = 4
 -- still finds the gate open for a while, and the four-sample wait keeps it out.
 local function offerMin(self, line, key, minKey, value)
   value = tonumber(value)
-  if value == nil then return end
   local powered = self.powered
   value, line[1], line[2], line[3], line[4] = line[1], line[2], line[3], line[4], value
   powered, line[5], line[6], line[7], line[8] = line[5], line[6], line[7], line[8], powered
@@ -171,7 +170,13 @@ local PROFILE_MIN_KEY = {"minRpmP1", "minRpmP2", "minRpmP3"}
 -- same reason as offerMin: a reading taken as the throttle is cut must not set a minimum.
 local function offerRpm(self, value, profile)
   value = tonumber(value)
-  if value == nil then return end
+  -- The band's maximum is taken on the reading as it comes, while the gate has the rotor under
+  -- power (self.powered is the confirmed state). A peak that a throttle cut follows within 2 s
+  -- keeps its place. The band's minimum still waits for the four-sample lag below.
+  if self.powered and value ~= nil and value > 0 then
+    local maxKey = PROFILE_MAX_KEY[profile]
+    if maxKey and (self.bands[maxKey] == nil or value > self.bands[maxKey]) then self.bands[maxKey] = value end
+  end
   local line = self.rpmLine
   local powered = self.powered
   value, line[1], line[2], line[3], line[4] = line[1], line[2], line[3], line[4], value
@@ -182,10 +187,9 @@ local function offerRpm(self, value, profile)
   if stats.minRpm == nil or value < stats.minRpm then stats.minRpm = value end
   local entry = stats.rpm
   if entry and (entry.min == nil or value < entry.min) then entry.min = value end
-  local maxKey = PROFILE_MAX_KEY[profile]
-  if maxKey then
-    local bands, minKey = self.bands, PROFILE_MIN_KEY[profile]
-    if bands[maxKey] == nil or value > bands[maxKey] then bands[maxKey] = value end
+  local minKey = PROFILE_MIN_KEY[profile]
+  if minKey then
+    local bands = self.bands
     if bands[minKey] == nil or value < bands[minKey] then bands[minKey] = value end
   end
 end
@@ -196,6 +200,9 @@ FlightStats.__index = FlightStats
 function FlightStats:clear()
   for key in pairs(self.stats) do self.stats[key] = nil end
   for key in pairs(self.bands) do self.bands[key] = nil end
+  -- The sample histories of the last flight: a new flight books only its own readings (#2913).
+  for i = 1, 12 do self.rpmLine[i] = nil end
+  for i = 1, 8 do self.currentLine[i] = nil end
   self.headspeedVariancePct = nil
   self.govStateSeen = false
   self.poweredSamples = 0
