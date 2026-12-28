@@ -223,7 +223,7 @@ end
 -- droppedPending before calling collectgarbage(), the dropped messages and
 -- payloads are immediately reclaimed along with what the surrounding teardown
 -- left behind. _finish() below is the hot path and does not have even that.
-function Queue:clear()
+function Queue:clear(sameLink)
   local droppedCurrent = self.current
   local droppedPending = self.pending
   self.pending = {}
@@ -232,6 +232,15 @@ function Queue:clear()
   self.retryCount = 0
   self.resendNow = false
   self.common.mspClearBufs()
+  -- sameLink: the link stays up (an arming clear), so the answer to the request cleared here can
+  -- still come, the copy the flight controller buffered or a reply in transit. Its command is held
+  -- back the way a retried request is held (holdLateAnswers, #2738), so the next request with that
+  -- command does not take that late answer for its own (CodeRabbit, #2967). A clear on a new link
+  -- holds nothing: the next request is the first on that link.
+  if droppedCurrent and sameLink then
+    self.quietUntil[droppedCurrent.command] = os.clock() + DEFAULT_RETRY_DELAY + (droppedCurrent.retryDelay or 0)
+    self.common.mspForgetRequest()
+  end
   if droppedCurrent then notifyError(droppedCurrent, "cleared") end
   for i = 1, #droppedPending do notifyError(droppedPending[i], "cleared") end
   droppedCurrent = nil

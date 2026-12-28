@@ -997,8 +997,11 @@ local function runHandshake(mspQueue, protocol)
 
   if not session.handshake.craftName and not handshakeInFlight.craftName then
     handshakeInFlight.craftName = true
+    local askedRoute = session.mspRoute
     local queued = mspQueue:add(ensureHandshake().buildNameReadMessage(function(name)
       handshakeInFlight.craftName = false
+      -- A name from a route that has been left since belongs to another controller: not taken.
+      if askedRoute ~= session.mspRoute then return end
       session.handshake.craftName = true
       session.craftName = name
       recordCraftName()
@@ -1578,7 +1581,8 @@ local function updateArmState(protocol, mspQueue)
     debugLog.print("[session] isArmed changed: " .. tostring(wasArmed) .. " -> " .. tostring(isArmed))
     if isArmed == true then
       if mspQueue then
-        mspQueue:clear()
+        -- The link stays up: a request cleared here can still be answered (see Queue:clear).
+        mspQueue:clear(true)
       end
     elseif wasArmed == true and session.connected == true then
       if not isHandshakeComplete() then
@@ -2228,9 +2232,18 @@ local function wakeup(mspQueue, protocol, transport, simSensors, moduleNumber)
   local route = tostring(protocol) .. "/" .. tostring(moduleNumber)
   if route ~= session.mspRoute then
     session.mspRoute = route
-    if session.handshake then session.handshake.mcuId = nil end
+    if session.handshake then
+      session.handshake.mcuId = nil
+      -- The name belongs to the controller the id was read from, so it is read again too.
+      session.handshake.craftName = false
+    end
+    session.craftName = nil
+    -- The arm state read on the old route is not this route's (CodeRabbit, #2967): the disconnect
+    -- resets it the same way, and Save stays off until the new controller reports its own.
+    session.isArmed = nil
     -- A read still out on the old route is not waited for: its answer is not taken (see below).
     handshakeInFlight.mcuId = false
+    handshakeInFlight.craftName = false
   end
 
   if telemetryActive ~= session.connected then
