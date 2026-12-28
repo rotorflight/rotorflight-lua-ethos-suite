@@ -686,6 +686,10 @@ end
 -- writes nothing.
 local function recordCraftName()
   if not (session.modelPreferences and session.modelPreferencesFile and session.craftName) then return end
+  -- Only for the controller the name belongs to: its UID is read on this route, and the preferences
+  -- loaded are its own. A name read before the UID on a new route waits for the UID callback, which
+  -- records it then (CodeRabbit, #2967: it went into the previous controller's file).
+  if session.handshake.mcuId ~= true or session.modelPreferencesMcuId ~= session.mcuId then return end
   local prefs, changed = ensureModelPreferences().setCraftName(session.modelPreferences, session.craftName)
   if changed then
     session.modelPreferences = prefs
