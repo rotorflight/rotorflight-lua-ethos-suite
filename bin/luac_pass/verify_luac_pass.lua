@@ -23,7 +23,8 @@ end
 
 -- A fake card: a set of bytecode paths that exist, a record of what was compiled and stored.
 local function card(opts)
-  local c = {bytecode = {}, compiled = {}, stored = nil, storedFailed = nil, failOn = opts.failOn or {}, progressData = opts.progress, writes = {}}
+  local c = {bytecode = {}, compiled = {}, stored = nil, storedFailed = nil, failOn = opts.failOn or {}, progressData = opts.progress, writes = {},
+    storedAtCompile = {}, progressAtCompile = {}}
   for _, p in ipairs(opts.bytecode or {}) do c.bytecode[p] = true end
   c.deps = {
     cache = cache,
@@ -33,6 +34,8 @@ local function card(opts)
     exists = function(path) return c.bytecode[path] == true end,
     compile = function(path)
       c.compiled[#c.compiled + 1] = path
+      c.storedAtCompile[#c.storedAtCompile + 1] = c.stored
+      c.progressAtCompile[#c.progressAtCompile + 1] = c.progressData and c.progressData[1] or "none"
       if c.failOn[path] then return false end
       c.bytecode[cache.bytecodePath(path)] = true
       return true
@@ -41,6 +44,7 @@ local function card(opts)
     listFailed = opts.listFailed,
     writeStored = function(identity, failed)
       if opts.writeFails then return false end
+      if opts.writeFailsFirst and not c.failedOnce then c.failedOnce = true return false end
       c.stored = identity
       c.storedFailed = failed
       c.writes[#c.writes + 1] = identity
@@ -445,6 +449,38 @@ do
   loader.open = saved2
   check("signature: an empty .luac is not loaded, the source is", chunk and chunk() == "source" and seen[#seen] == "SCRIPTS:/rfsuite/lib/bus.lua",
     "last load: " .. tostring(seen[#seen]))
+end
+
+-- Every compile of a pass that compiles happens behind the emptied identity, and the progress file
+-- names this build at that point, so an older progress file cannot resume the pass over these files
+-- (review of #2987). A check that only compares the final state would miss an order mistake.
+do
+  local c = card({files = FILES, installed = "B2", stored = "B2", bytecode = {}})
+  local p = pass.new(c.deps)
+  while p.step() ~= "done" do end
+  check("order: every compile happens behind the empty identity",
+    #c.storedAtCompile == 3 and c.storedAtCompile[1] == "" and c.storedAtCompile[2] == "" and c.storedAtCompile[3] == "",
+    "stored at compile: " .. table.concat(c.storedAtCompile, "|"))
+  check("order: the progress file names this build at every compile",
+    #c.progressAtCompile == 3 and c.progressAtCompile[1] == "B2" and c.progressAtCompile[3] == "B2",
+    "progress at compile: " .. table.concat(c.progressAtCompile, "|"))
+end
+
+-- A failed store of the empty identity is tried again with the same source, not the next one.
+do
+  local c = card({files = FILES, installed = "B2", stored = "B2", bytecode = {}, writeFailsFirst = true})
+  local p = pass.new(c.deps)
+  local first = p.step()
+  local second = p.step()
+  check("retry: a failed store is reported, and the next step compiles the same source",
+    first == "failed" and second == "compiled" and c.compiled[1] == FILES[1],
+    "first " .. tostring(first) .. ", second " .. tostring(second) .. ", compiled " .. tostring(c.compiled[1]))
+end
+
+-- A pass waits while the tool is open, whatever the armed state is.
+do
+  check("tool: a disarmed model with the tool open is not idle", pass.idle({isArmed = false, toolOpen = true}) == false)
+  check("tool: a disarmed model with the tool closed is idle", pass.idle({isArmed = false, toolOpen = false}) == true)
 end
 
 print(string.format("%d checks, %d failed", checks, failures))

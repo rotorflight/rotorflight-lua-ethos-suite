@@ -409,6 +409,8 @@ end
 local appOpen = false
 local function onAppState(state)
   appOpen = state ~= nil and state.running == true
+  -- The bytecode pass waits while the tool is open (Motor Override, the setup wizard).
+  luacState.toolOpen = appOpen
 end
 
 local function startTask()

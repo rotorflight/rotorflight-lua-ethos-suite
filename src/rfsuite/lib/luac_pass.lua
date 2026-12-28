@@ -28,6 +28,9 @@ local M = {}
 -- the armed state cannot be read, and the failsafe keeps an armed model from losing its link
 -- unnoticed, so the pass runs then too. Once seen armed, the pass waits until the next boot.
 function M.idle(state)
+  -- The tool is open: its pages may read the bytecode files this pass writes (Motor Override writes
+  -- every 0.25 s, and the flight controller drops an override that is not refreshed in 1 s).
+  if state.toolOpen then return false end
   if state.isArmed == false then return true end
   if state.seenArmed then return false end
   if state.isArmed == nil and state.connected ~= true then return true end
@@ -159,6 +162,12 @@ function M.new(deps)
         if not emptied then
           -- A failed store is tried again by the next step, with this source still to do.
           if deps.writeStored("", {}) == false then
+            self.index = self.index - 1
+            return "failed"
+          end
+          -- The progress file names this build and the next file to do, so an older progress file
+          -- (another build, possibly interrupted over these same files) cannot resume a pass here.
+          if deps.saveProgress and deps.saveProgress(deps.installed, self.index - 1, self.failed) == false then
             self.index = self.index - 1
             return "failed"
           end
