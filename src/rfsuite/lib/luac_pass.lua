@@ -87,25 +87,37 @@ function M.new(deps)
   -- at boot, and the bytecode this pass writes takes effect only after the next restart.
   local startedFrom = deps.stored
 
-  -- A source that failed for this build stays excluded until it compiles (CodeRabbit, #2987): a pass
-  -- of the same build starts with the exclusions stored for it, not with an empty list.
-  if deps.installed ~= nil and deps.stored == deps.installed then
-    for _, path in ipairs(deps.storedFailed or {}) do
-      if not listHas(self.failed, path) then self.failed[#self.failed + 1] = path end
+  -- The lists are restored as sets, so the constructor stays linear: a long stored list must fit the
+  -- instruction limit of a callback (CodeRabbit, #2987).
+  local function uniquePaths(list)
+    local seen, out = {}, {}
+    for _, path in ipairs(list or {}) do
+      if not seen[path] then
+        seen[path] = true
+        out[#out + 1] = path
+      end
     end
+    return out
   end
 
-  -- Resume an earlier pass of this same build. Its files before the saved index are done, and the
-  -- failed ones it recorded stay failed. Another build's progress is ignored.
+  -- Resume an earlier pass of this same build. Its files before the saved index are done. Its failure
+  -- list is the complete one as of that save, and it already has the removals of the pass: it replaces
+  -- the stored list, it is not merged with it (CodeRabbit, #2987). Another build's progress is ignored.
+  local resumed = false
   if deps.installed ~= nil and deps.loadProgress then
     local identity, index, failed = deps.loadProgress()
     if identity == deps.installed and index ~= nil then
       self.index = math.max(1, math.min(index, #deps.files + 1))
       self.savedIndex = self.index
-      for _, path in ipairs(failed or {}) do
-        if not listHas(self.failed, path) then self.failed[#self.failed + 1] = path end
-      end
+      self.failed = uniquePaths(failed)
+      resumed = true
     end
+  end
+
+  -- A source that failed for this build stays excluded until it compiles (CodeRabbit, #2987): a pass
+  -- of the same build starts with the exclusions stored for it, not with an empty list.
+  if not resumed and deps.installed ~= nil and deps.stored == deps.installed then
+    self.failed = uniquePaths(deps.storedFailed)
   end
 
   local function save()

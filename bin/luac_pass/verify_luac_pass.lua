@@ -338,6 +338,37 @@ do
     realLoaded[3] == "SCRIPTS:/rfsuite.user/dashboard/mytheme/init.lua", tostring(realLoaded[3]))
 end
 
+-- A resumed pass takes its failure list from the checkpoint, the complete one as of that save: a source
+-- that compiled before the save is not excluded again from the stored list (CodeRabbit, #2987).
+do
+  local FILES_AB = {"lib/a.lua", "lib/b.lua"}
+  local c = card({files = FILES_AB, installed = "B2", stored = "B2", storedFailed = {"lib/a.lua"},
+    bytecode = {}, failOn = {["lib/b.lua"] = true}, progress = {"B2", 2, {}}})
+  local p = pass.new(c.deps)
+  while p.step() ~= "done" do end
+  check("checkpoint: the stored exclusion of a source that compiled before the save is not restored",
+    c.storedFailed ~= nil and #c.storedFailed == 1 and c.storedFailed[1] == "lib/b.lua",
+    tostring(c.storedFailed and table.concat(c.storedFailed, ",")))
+end
+
+-- The constructor does not grow faster than linearly with the stored exclusions. A quadratic scan
+-- would cost about 16 times as much for 400 entries as for 100, a linear one about 4 times.
+do
+  local function instructionsFor(n)
+    local paths = {}
+    for i = 1, n do paths[i] = "lib/x" .. i .. ".lua" end
+    local c = card({files = FILES, installed = "B2", stored = "B2", storedFailed = paths, bytecode = ALL_BYTECODE})
+    local count = 0
+    debug.sethook(function() count = count + 1 end, "", 1)
+    pass.new(c.deps)
+    debug.sethook()
+    return count
+  end
+  local small, large = instructionsFor(100), instructionsFor(400)
+  check("bounds: the constructor's work grows linearly with the stored exclusions",
+    large < small * 6, string.format("100: %d, 400: %d, ratio %.1f", small, large, large / small))
+end
+
 print(string.format("%d checks, %d failed", checks, failures))
 if failures > 0 then os.exit(1) end
 print("ALL CHECKS PASSED")
