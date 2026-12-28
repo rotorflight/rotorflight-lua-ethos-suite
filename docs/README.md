@@ -21,6 +21,7 @@ are described in the [README](../README.md).
 | [dashboard/controls.md](dashboard/controls.md) | The dashboard widget's toolbar and slide-down info panel: gestures, keys, and what each row shows. |
 | [i18n-locales.md](i18n-locales.md) | Supported languages, locale codes, and translation workflows. |
 | [memory-and-module-lifecycle.md](memory-and-module-lifecycle.md) | Ethos Lua runtime memory architecture, closure caches, GC behavior, and lifecycle management. |
+| [reference/model-wizard.md](reference/model-wizard.md) | The Rotorflight type in the radio's *Create model* wizard: its switches, the channels it makes, and what is left to do by hand. |
 | [reference/storage.md](reference/storage.md) | What RFSuite stores on the SD card, where, and how a save survives the radio being switched off mid-write. |
 
 ## How page documentation is organized

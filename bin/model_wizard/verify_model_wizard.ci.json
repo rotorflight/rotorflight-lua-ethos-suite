@@ -1,0 +1,7 @@
+{
+  "id": "model-wizard",
+  "name": "Create model wizard puts the chosen switches on the right channels",
+  "step": "Check the Rotorflight model wizard's channels",
+  "script": "bin/model_wizard/verify_model_wizard.lua",
+  "rationale": "Ethos gives a mix created from Lua the next free output channel, so the order of the createMix() calls is the channel order, and a wrong order or a missing placeholder puts arm or throttle on another channel. Ethos also calls every wizard page's run() as soon as the model type is picked, before the pilot has chosen a switch: mixes created there always get the default switches, whatever the screen shows. The harness runs the real wizard and its registration against a fake wizard that calls the pages in that order. It checks the default eight channels, that a chosen switch reaches the model, that the switches are locked once the mixes exist and unlocked for a new model, which functions may share a switch, the placeholders before CH9 to CH12, the trim button values and a radio with four switches."
+}
