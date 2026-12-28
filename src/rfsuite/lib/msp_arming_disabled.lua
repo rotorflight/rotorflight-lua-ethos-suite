@@ -156,10 +156,15 @@ end
 -- Sends a release for key through publish(message). Only called on the link of key.
 local function sendRelease(publish, key)
   local myEpoch = epochs[key] or 0
-  owed[key] = nil
   sentAt = os.clock()
-  publish(M.buildWriteMessage(false, nil, function()
-    -- A block sent on this link since then holds the bit now: do not reopen arming under it.
+  owed[key] = nextSeq()
+  -- The debt stays until the release is answered. Cleared before the send, a late answer to an
+  -- earlier request could confirm this release, which then never took effect, and nothing would
+  -- send it again (CodeRabbit, #2967). A block sent on this link since then holds the bit now, so
+  -- neither answer touches the debt of that block.
+  publish(M.buildWriteMessage(false, function()
+    if (epochs[key] or 0) == myEpoch then owed[key] = nil end
+  end, function()
     if (epochs[key] or 0) == myEpoch then owed[key] = nextSeq() end
   end))
 end

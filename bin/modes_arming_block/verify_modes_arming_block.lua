@@ -751,6 +751,23 @@ local function runTests()
     seqOf(queue) == "ARM_BLOCK 0", "queued: " .. seqOf(queue))
   queue = {}
 
+  -- 27. A release is owed until it is answered: sent, not answered, then the session tick sends it again.
+  openPage()
+  now = 5.0
+  local _, key27 = realArming.hold(nil, nil)
+  realArming.release(function(m) queue[#queue + 1] = m end, key27)
+  local sent27 = seqOf(queue)
+  queue = {}
+  now = 7.0
+  sessionTick()
+  check("27a. a release not yet answered is sent again by the session tick",
+    sent27 == "ARM_BLOCK 0" and seqOf(queue) == "ARM_BLOCK 0", "first: " .. sent27 .. ", then: " .. seqOf(queue))
+  pump(nil)
+  queue = {}
+  now = 9.0
+  sessionTick()
+  check("27b. once answered, the session tick sends nothing more", seqOf(queue) == "", "queued: " .. seqOf(queue))
+
   -- 24. The wizard is open on A, B answers on the same link and takes the block sent again.
   -- Closing the wizard must release B.
   openPage()
