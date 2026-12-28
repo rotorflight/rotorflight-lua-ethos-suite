@@ -46,7 +46,10 @@ function M.install(realLoadfile, stored, installed)
   if type(stored) ~= "table" or installed == nil or stored.identity ~= installed then return false end
   local skip = stored.skip
   loadfile = function(path, ...)
-    if type(path) == "string" and path:sub(-4) == ".lua" and not skip[path] then
+    -- Only the suite's own sources have a build identity. A path to the pilot's files (a user
+    -- theme under SCRIPTS:/rfsuite.user/) is loaded as it is, never replaced (CodeRabbit, #2987).
+    local ownSource = type(path) == "string" and (path:sub(1, #M.SUITE_DIR) == M.SUITE_DIR or not path:find(":", 1, true))
+    if ownSource and path:sub(-4) == ".lua" and not skip[path] then
       local chunk = realLoadfile(path:sub(1, -5) .. ".luac", ...)
       if chunk then return chunk end
     end

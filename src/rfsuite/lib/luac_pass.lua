@@ -59,9 +59,41 @@ function M.parseProgress(text)
   return identity, math.floor(index), failed
 end
 
+local function listHas(list, value)
+  for _, v in ipairs(list) do
+    if v == value then return true end
+  end
+  return false
+end
+
+-- Removes every occurrence; true when something was removed.
+local function listRemove(list, value)
+  local removed = false
+  for i = #list, 1, -1 do
+    if list[i] == value then
+      table.remove(list, i)
+      removed = true
+    end
+  end
+  return removed
+end
+
 function M.new(deps)
   cache = deps.cache
   local self = {index = 1, done = false, compiled = 0, failed = {}, savedIndex = 1}
+  -- The failed list changed in this pass: the stored one must be written again.
+  local changed = false
+  -- The identity this pass starts from. When it is not the installed one, the sources were loaded
+  -- at boot, and the bytecode this pass writes takes effect only after the next restart.
+  local startedFrom = deps.stored
+
+  -- A source that failed for this build stays excluded until it compiles (CodeRabbit, #2987): a pass
+  -- of the same build starts with the exclusions stored for it, not with an empty list.
+  if deps.installed ~= nil and deps.stored == deps.installed then
+    for _, path in ipairs(deps.storedFailed or {}) do
+      if not listHas(self.failed, path) then self.failed[#self.failed + 1] = path end
+    end
+  end
 
   -- Resume an earlier pass of this same build. Its files before the saved index are done, and the
   -- failed ones it recorded stay failed. Another build's progress is ignored.
@@ -70,7 +102,9 @@ function M.new(deps)
     if identity == deps.installed and index ~= nil then
       self.index = math.max(1, math.min(index, #deps.files + 1))
       self.savedIndex = self.index
-      self.failed = failed or {}
+      for _, path in ipairs(failed or {}) do
+        if not listHas(self.failed, path) then self.failed[#self.failed + 1] = path end
+      end
     end
   end
 
@@ -83,6 +117,9 @@ function M.new(deps)
 
   function self.step()
     if self.done then return "done" end
+    -- The source list did not load: nothing is compiled and no identity is stored (CodeRabbit,
+    -- #2987). The loader keeps every source as text, which is the correct state for that build.
+    if deps.listFailed then return "deferred" end
     if deps.installed == nil then
       self.done = true
       return "done"
@@ -101,15 +138,19 @@ function M.new(deps)
       if bytecode and (deps.stored ~= deps.installed or not deps.exists(bytecode)) then
         if deps.compile(path) then
           self.compiled = self.compiled + 1
-        else
+          if listRemove(self.failed, path) then changed = true end
+        elseif not listHas(self.failed, path) then
           self.failed[#self.failed + 1] = path
+          changed = true
         end
         if self.index - self.savedIndex >= SAVE_EVERY then save() end
         return "compiled"
       end
     end
-    if deps.stored ~= deps.installed or #self.failed > 0 then
-      deps.writeStored(deps.installed, self.failed)
+    -- The identity is stored only when the store succeeds. A failed store leaves the pass
+    -- unfinished, so the next step tries it again and the progress file is kept (CodeRabbit, #2987).
+    if deps.stored ~= deps.installed or changed or #self.failed > 0 then
+      if deps.writeStored(deps.installed, self.failed) == false then return "failed" end
     end
     if deps.saveProgress then deps.saveProgress(nil) end
     self.done = true
@@ -123,9 +164,12 @@ function M.new(deps)
     return math.min(self.index - 1, #deps.files), #deps.files
   end
 
-  -- The pass finished in this boot and compiled something: the loader applies it at the next boot.
+  -- The pass finished and new bytecode exists, or the sources were loaded at boot and the identity has
+  -- since changed (a resumed pass may compile nothing, CodeRabbit #2987): the loader applies the
+  -- bytecode at the next boot either way.
   function self.restartNeeded()
-    return self.done and self.compiled > 0
+    if not self.done then return false end
+    return self.compiled > 0 or (deps.installed ~= nil and startedFrom ~= deps.installed)
   end
 
   return self

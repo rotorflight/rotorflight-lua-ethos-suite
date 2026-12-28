@@ -37,7 +37,10 @@ local function card(opts)
       c.bytecode[cache.bytecodePath(path)] = true
       return true
     end,
+    storedFailed = opts.storedFailed,
+    listFailed = opts.listFailed,
     writeStored = function(identity, failed)
+      if opts.writeFails then return false end
       c.stored = identity
       c.storedFailed = failed
     end,
@@ -262,6 +265,77 @@ do
   until r == "done" or steps > 10
   check("scan cap: a long check continues over several steps", sawScan and steps > 2, tostring(steps))
   check("scan cap: nothing is compiled while the bytecode is there", #c.compiled == 0 and r == "done")
+end
+
+-- A source that failed for this build stays excluded when another source fails in the same pass
+-- (CodeRabbit, #2987): the stored exclusions are kept, and the new failure is added.
+do
+  local c = card({files = FILES, installed = "B2", stored = "B2", storedFailed = {"lib/bus.lua"},
+    bytecode = {"lib/bus.luac", "tasks/background.luac"}, failOn = {["lib/require.lua"] = true}})
+  local p = pass.new(c.deps)
+  while p.step() ~= "done" do end
+  local kept = c.storedFailed ~= nil and #c.storedFailed == 2
+    and c.storedFailed[1] == "lib/bus.lua" and c.storedFailed[2] == "lib/require.lua"
+  check("exclusions: a stored failure stays excluded, the new one is added", kept, tostring(c.storedFailed and #c.storedFailed))
+end
+
+-- A source that compiles now leaves the exclusions, and the stored list is written again.
+do
+  local c = card({files = FILES, installed = "B2", stored = "B2", storedFailed = {"lib/require.lua"},
+    bytecode = {"lib/bus.luac", "lib/require.luac", "tasks/background.luac"}})
+  c.bytecode["lib/require.luac"] = nil
+  local p = pass.new(c.deps)
+  while p.step() ~= "done" do end
+  check("exclusions: a source that compiles is removed from them and the list is written",
+    c.stored == "B2" and c.storedFailed ~= nil and #c.storedFailed == 0 and c.compiled[1] == "lib/require.lua",
+    tostring(c.storedFailed and #c.storedFailed))
+end
+
+-- A resumed pass that compiles nothing still needs the restart when it started from another build
+-- (CodeRabbit, #2987): this boot loaded the sources.
+do
+  local c = card({files = FILES, installed = "B2", stored = "B1", bytecode = ALL_BYTECODE,
+    progress = {"B2", #FILES + 1, {}}})
+  local p = pass.new(c.deps)
+  while p.step() ~= "done" do end
+  check("restart: a resumed pass that compiles nothing still asks for a restart",
+    #c.compiled == 0 and p.restartNeeded() == true)
+end
+
+-- A source list that cannot be loaded defers the pass: nothing is compiled, nothing is stored.
+do
+  local c = card({files = {}, installed = "B2", stored = "B1", bytecode = {}, listFailed = true})
+  local p = pass.new(c.deps)
+  local r = p.step()
+  check("list: a missing source list defers the pass without storing an identity",
+    r == "deferred" and not p.isDone() and c.stored == nil and #c.compiled == 0, tostring(r))
+end
+
+-- A store that fails does not finish the pass, so it is tried again.
+do
+  local c = card({files = FILES, installed = "B2", stored = "B1", bytecode = ALL_BYTECODE, writeFails = true})
+  local p = pass.new(c.deps)
+  local r
+  repeat r = p.step() until r == "failed" or r == "done"
+  check("store: a failed store leaves the pass unfinished", r == "failed" and not p.isDone(), tostring(r))
+end
+
+-- The loader substitutes bytecode for the suite's own sources only; a user theme under the pilot's
+-- folder is loaded as it is (CodeRabbit, #2987).
+do
+  local realLoaded = {}
+  local realLoadfile = function(path) realLoaded[#realLoaded + 1] = path return function() end end
+  local savedLoadfile = loadfile
+  local installed = loader.install(realLoadfile, {identity = "B2", skip = {}}, "B2")
+  loadfile("lib/bus.lua")
+  loadfile("SCRIPTS:/rfsuite/lib/bus.lua")
+  loadfile("SCRIPTS:/rfsuite.user/dashboard/mytheme/init.lua")
+  loadfile = savedLoadfile
+  check("loader: the wrapper is installed for a matching identity", installed == true)
+  check("loader: a suite source loads its bytecode, relative or absolute",
+    realLoaded[1] == "lib/bus.luac" and realLoaded[2] == "SCRIPTS:/rfsuite/lib/bus.luac", tostring(realLoaded[1]) .. " / " .. tostring(realLoaded[2]))
+  check("loader: a user theme is loaded as it is, never replaced",
+    realLoaded[3] == "SCRIPTS:/rfsuite.user/dashboard/mytheme/init.lua", tostring(realLoaded[3]))
 end
 
 print(string.format("%d checks, %d failed", checks, failures))

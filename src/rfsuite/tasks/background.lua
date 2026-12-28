@@ -184,11 +184,17 @@ local function publishLuacProgress(result)
   luacLastPublish = os.clock()
   bus.publish("luac.progress", state)
 end
+-- Set while the last published state was "compiling": the pass then has to say when it pauses, or
+-- the dashboard keeps the progress banner through the pause (CodeRabbit, #2987).
+local luacShowingProgress = false
 local function runLuacPass()
   if luacPass == nil then luacPass = requireModule("lib/luac_precompile.lua").new(luacIdle) end
   local result = nil
   if not luacPass.isDone() then result = luacPass.step() end
-  if result == "compiled" or result == "done" or (luacPass.restartNeeded() and os.clock() - luacLastPublish >= 5) then
+  local settled = result ~= nil and result ~= "compiled" and result ~= "done" and luacShowingProgress
+  if result == "compiled" then luacShowingProgress = true end
+  if settled or result == "done" then luacShowingProgress = false end
+  if result == "compiled" or result == "done" or settled or (luacPass.restartNeeded() and os.clock() - luacLastPublish >= 5) then
     publishLuacProgress(result)
   end
 end
