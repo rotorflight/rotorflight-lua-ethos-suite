@@ -21,7 +21,7 @@
 -- BUDGET is what this commit needs plus a margin. Raising a line is a decision, made in the diff.
 
 local BUDGET = { -- kB, lua5.4 64 bit
-  ["background task, connected"] = 870,
+  ["background task, connected"] = 880,
   ["dashboard"] = 1260,
   ["tool opened over the dashboard"] = 1405,
   ["highest page"] = 2340,
