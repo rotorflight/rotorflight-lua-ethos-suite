@@ -3,5 +3,5 @@
   "name": "The suite stays within its Lua heap budget and gives back what it loads",
   "step": "Check the heap budget",
   "script": "bin/heap_budget/verify_heap_budget.lua",
-  "rationale": "Ethos gives all Lua scripts of a radio 2048 kB together (#2295, #2965). The harness boots the real\nmain.lua against the instruction harness's stubs, paints the dashboard, opens the tool, opens every\npage of the menu, closes the tool, and compares the collected heap of each scene with a budget.\nEvery page is opened seven times in a row and may not go on growing; a second tour through all pages\nand ten times open and close must not add anything. --self-test lets one page keep ten small tables\na visit and requires the check to name that page."
+  "rationale": "The Lua RAM all Lua scripts of a radio share is 2048 kB (read on an X18RS, Ethos 26.2.1; #2295, #2965, #2973). The harness boots the real\nmain.lua against the instruction harness's stubs, paints the dashboard, opens the tool, opens every\npage of the menu, closes the tool, and compares the collected heap of each scene with a budget.\nEvery page is opened seven times in a row and may not go on growing; a second tour through all pages\nand ten times open and close must not add anything. --self-test lets one page keep ten small tables\na visit and requires the check to name that page."
 }

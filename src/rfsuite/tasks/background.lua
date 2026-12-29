@@ -26,6 +26,7 @@
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 local bus = requireModule("lib/bus.lua")
 local settingsStore = requireModule("lib/settings_store.lua")
+local armingDisabled = requireModule("lib/msp_arming_disabled.lua")
 -- Set by loadSteps below, on the first wakeup.
 local mspCommon, mspTransportSelect, Scheduler, telemetrySensors, mspQueue, session,
       logging, tuneHistory, audioEvents, audioSwitches, statusToasts, scheduler,
@@ -128,6 +129,10 @@ local function checkTransportChange()
   -- half-sent MSPv2 chunk (or its expected reply) means nothing to the new
   -- transport. Queue:clear() drains it through the *old* transport (still
   -- set on mspCommon at this point) before setTransport() below replaces it.
+  -- The arming lib learns the new link first: the callbacks that run in this clear
+  -- (a save's failure path) then see that a release is not for this link, and keep
+  -- it owed instead of queuing it for the replacement transport (#2949).
+  armingDisabled.setLink(detected, detectedModule)
   mspQueue:clear()
   protocol = detected
   moduleNumber = detectedModule
@@ -148,7 +153,7 @@ end
 -- The one registration path, shared by taskInit and by the revival below.
 -- The subtasks' callbacks, made once: registerSubtasks() runs again on every
 -- model switch and watchdog revival. Each reads the module as it is then.
-local function runSession() session.wakeup(mspQueue, protocol, transport, simSensors) end
+local function runSession() session.wakeup(mspQueue, protocol, transport, simSensors, moduleNumber) end
 local function runLogging() logging.wakeup(protocol) end
 local function runTuneHistory() tuneHistory.wakeup() end
 local function runAudioEvents() audioEvents.wakeup() end
@@ -262,9 +267,12 @@ end
 -- and spend most of a callback's instruction limit, so only what belongs to the
 -- model that was left is dropped here.
 local function resumeAfterModelSwitch()
-  -- Through the old transport, as in checkTransportChange().
+  -- Through the old transport, as in checkTransportChange(). The new link is known
+  -- before the clear, for the same reason (#2949).
+  local newTransport, newProtocol, newModule = mspTransportSelect.select()
+  armingDisabled.setLink(newProtocol, newModule)
   mspQueue:clear()
-  transport, protocol, moduleNumber = mspTransportSelect.select()
+  transport, protocol, moduleNumber = newTransport, newProtocol, newModule
   mspCommon.setTransport(transport)
   telemetrySensors.reset()
   session.onModelSwitch()

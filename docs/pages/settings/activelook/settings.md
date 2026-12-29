@@ -18,7 +18,7 @@ Always available offline without an active flight controller connection. Read-on
 
 | Setting | What it does |
 | --- | --- |
-| ETHOS Glasses menu | Registers the ETHOS Model → Glasses menu at startup (default off). Only shown on ETHOS 26.2.0 or newer when the firmware provides `system.registerGlasses()`. Changing it in either direction shows a restart reminder dialog; there is no permanent restart note. Save and restart the transmitter to apply either direction. |
+| ETHOS Glasses menu | Registers the ETHOS Model → Glasses menu at startup (default off). Only shown on ETHOS 26.2.0 or newer when the firmware provides `system.registerGlasses()`. Changing it in either direction shows a restart reminder dialog; there is no permanent restart note. Save and restart the transmitter to apply either direction. It also decides at startup whether the Rotorflight glasses widget is loaded. |
 | Rotorflight ActiveLook | Enables the Rotorflight glasses display. Disabled while the visible ETHOS Glasses menu switch is off; existing display preferences are retained. If the ETHOS Glasses menu switch is unavailable, this restriction does not apply. |
 | Hide Display | Configures Hide Display. |
 | Offset X | Configures Offset X. |

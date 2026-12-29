@@ -550,13 +550,14 @@ do
     "bec_voltage" }
 
   -- Record through the real path: the session's flight record on this state, the armed
-  -- edge and then 2.5 s in flight with the governor active, so the powered gate has
-  -- opened and the rpm and current minima are taken too.
+  -- edge and then 4.5 s in flight with the governor active. The powered gate opens after 2 s,
+  -- and the rpm and current minima are offered 2 s after the reading (#2913), so they are
+  -- taken too by the last tick.
   local liveSensors = package.loaded["rfsuite.lib.live_sensors"]
   local record = package.loaded["rfsuite.lib.flight_stats"].new()
   record.stats = stats
   widget.isArmed, widget.governorState, widget.mcuId = true, 4, "churn"
-  for tick = 1, 6 do record:update(widget, liveSensors.read, tick * 0.5) end
+  for tick = 1, 10 do record:update(widget, liveSensors.read, tick * 0.5) end
 
   local problems = {}
   for _, name in ipairs(flatOnly) do

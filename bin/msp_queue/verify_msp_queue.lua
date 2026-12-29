@@ -761,6 +761,27 @@ do
     "frames=" .. framesForCommand(rig.transport.sent, 0x1E) .. " (2 means it waited)")
 end
 
+-- clear(true) on the same link (an arming clear): the request cleared there can still be answered,
+-- so the next request with its command waits for the reply window, as a retried one does (#2738).
+do
+  local rig = newRig()
+  local inflight = newMessage(0x1E, { maxRetries = 2 })
+  rig.queue:add(inflight)
+  rig.tick()
+  rig.queue:clear(true)
+  local after = newMessage(0x1E)
+  rig.queue:add(after)
+  rig.tick()
+  check("after clear(true) the next request with that command is held for a reply window",
+    framesForCommand(rig.transport.sent, 0x1E) == 1,
+    "frames=" .. framesForCommand(rig.transport.sent, 0x1E) .. " (2 means it was not held)")
+  rig.jump(2.0)
+  rig.tick()
+  check("and goes out once the window has passed",
+    framesForCommand(rig.transport.sent, 0x1E) == 2,
+    "frames=" .. framesForCommand(rig.transport.sent, 0x1E))
+end
+
 -- ---------------------------------------------------------------------------
 -- A frame the transport refuses is offered again, unchanged
 -- ---------------------------------------------------------------------------

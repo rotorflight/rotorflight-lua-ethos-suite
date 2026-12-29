@@ -6,7 +6,7 @@ This document highlights the touch points and workflow used to add or update loc
 1. Add i18n source file under `bin/i18n/json/<locale>.json`.
 2. Build/verify locale JSON into `src/rfsuite/i18n/<locale>.json`.
 3. Add locale to workflow matrices so per-locale ZIPs are built.
-4. Add locale to the updater GUI locale list (in the updater repo).
+4. Nothing to add to the Radio Updater: it lists a locale from the release ZIP name (see section 4).
 5. Add sound pack sources and generated audio (if applicable).
 6. (Optional) Update demo links or docs that mention locales.
 
@@ -35,15 +35,11 @@ These workflows:
 - Package per-locale ZIPs.
 - Copy per-locale sound packs into the staged tree.
 
-### 4) Updater GUI (locale selection + asset naming)
-Update locale list in:
-- `rotorflight-lua-ethos-suite-updater/src/update_radio_gui.py`
-
-Specifically:
-- `AVAILABLE_LOCALES = ["en", ...]`
-
-The updater uses this to populate the locale dropdown and pick release assets named
-`rotorflight-lua-ethos-suite-<version>-<locale>.zip`.
+### 4) Radio Updater (locale selection + asset naming)
+The [Rotorflight Radio Updater](https://github.com/rotorflight/radio-updater) has no locale list to edit. It offers a
+locale for each release ZIP named `rotorflight-lua-ethos-suite-lite-<version>-<locale>.zip`, the name the release workflow gives it (the name is matched in its
+`src/catalog.ts`). So a new locale appears once a release ships that ZIP. The `i18n/languages.json` in that repo
+lists the updater's own interface languages, not the suite's locales.
 
 ### 5) Sound Packs (optional but recommended)
 If you support spoken audio:
@@ -67,7 +63,7 @@ If you want demo links for the new locale:
 2. Run `bin/i18n/update-max-lengths.py` to refresh per-key `max_length` in `en.json`.
 3. Run `bin/i18n/build-single-json.py --only <locale>` to rebuild `src/rfsuite/i18n/<locale>.json`.
 3. Add `<locale>` to all workflow matrices.
-4. Add `<locale>` to `AVAILABLE_LOCALES` in the updater GUI.
+4. Nothing to add to the Radio Updater; a release ZIP named `rotorflight-lua-ethos-suite-lite-<version>-<locale>.zip` lists the locale.
 5. Add or generate sound packs (if used).
 6. (Optional) Update demo/docs to mention the new locale.
 

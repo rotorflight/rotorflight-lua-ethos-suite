@@ -470,9 +470,15 @@ end
 -- ENOENT is errno 2 in most C libraries, the test startupGlassesEnabled() below
 -- makes. The Ethos simulator, a WebAssembly build, numbers it 44 and reports the
 -- same message, so the message counts too.
-local function isMissing(code, message)
-  if code == nil or code == 2 then return true end
+local function isNoSuchFile(code, message)
+  if code == 2 then return true end
   return type(message) == "string" and message:find("No such file or directory", 1, true) ~= nil
+end
+
+-- A platform that returns no code at all is taken at its word for the settings
+-- level (see load); the startup glasses gate does not take it (see startupGlassesEnabled).
+local function isMissing(code, message)
+  return code == nil or isNoSuchFile(code, message)
 end
 
 local function isFileMissing()
@@ -548,8 +554,11 @@ end
 -- Startup only needs this flag. Loading and normalizing every setting here can
 -- exhaust Ethos's init instruction budget as saved dashboard sections grow.
 -- Stream without building tables, keeping the INI reader's last-value-wins rule.
+-- Reads two keys of the [activelook] section: register_glasses (the ETHOS Glasses menu switch,
+-- which the suite registers at boot) and enabled (the Rotorflight ActiveLook switch). Returns
+-- both as booleans.
 local function readStartupGlasses(file)
-  local section, value
+  local section, registerValue, enabledValue
   while true do
     local line, err = file:read("L")
     if not line then
@@ -562,28 +571,36 @@ local function readStartupGlasses(file)
       section = heading:match("^%s*(.-)%s*$")
     elseif section == "activelook" then
       local saved = line:match("^register_glasses%s-=%s-(.*)$")
-      if saved then value = tonumber(saved) or saved end
+      if saved then registerValue = tonumber(saved) or saved end
+      saved = line:match("^enabled%s-=%s-(.*)$")
+      if saved then enabledValue = tonumber(saved) or saved end
     end
   end
-  return coerceBool(value, activelookConfig.DEFAULTS.register_glasses)
+  return coerceBool(registerValue, activelookConfig.DEFAULTS.register_glasses),
+    coerceBool(enabledValue, activelookConfig.DEFAULTS.enabled)
 end
 
+-- Returns register_glasses and enabled, both booleans (see readStartupGlasses).
 function settings_store.startupGlassesEnabled()
   local file, openError, code = io.open(SETTINGS_PATH, "rb")
   if not file then
-    -- ENOENT is the only failure that means no saved preference exists.
-    -- Unknown failures must reach main.init's guarded boot diagnostic too.
-    if code == 2 then return activelookConfig.DEFAULTS.register_glasses end
+    -- Only ENOENT means no saved preference exists (isNoSuchFile). An open that returns
+    -- no code is not taken as missing here: the preference may be unreadable, and the
+    -- widget must then load as before. Unknown failures must reach main.init's guarded
+    -- boot diagnostic too.
+    if isNoSuchFile(code, openError) then
+      return activelookConfig.DEFAULTS.register_glasses, activelookConfig.DEFAULTS.enabled
+    end
     error(openError or "Cannot open glasses settings file", 0)
   end
-  local ok, value = pcall(readStartupGlasses, file)
+  local ok, registerValue, enabledValue = pcall(readStartupGlasses, file)
   local closed, err = file:close()
-  if not ok then error(value, 0) end
+  if not ok then error(registerValue, 0) end
   -- ETHOS close() returns no values on success; standard Lua returns true.
   if closed == false or (closed == nil and err ~= nil) then
     error(err or "Cannot close glasses settings file", 0)
   end
-  return value
+  return registerValue, enabledValue
 end
 
 -- Writes a table that withDefaults() has already normalized.

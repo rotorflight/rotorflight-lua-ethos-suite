@@ -6020,6 +6020,12 @@
           "reverse_text": false,
           "translation": "Automatická detekce: přepněte požadovaný kanál AUX"
         },
+        "err_arm_unknown": {
+          "english": "Arm state unknown. Nothing was saved.",
+          "max_length": 60,
+          "needs_translation": true,
+          "translation": "Stav zajištění není znám. Nic nebylo uloženo."
+        },
         "load_error": {
           "english": "Load error:",
           "max_length": 11,

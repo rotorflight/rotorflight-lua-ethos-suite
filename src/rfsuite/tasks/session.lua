@@ -22,6 +22,7 @@
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 local bus = requireModule("lib/bus.lua")
+local armingDisabled = requireModule("lib/msp_arming_disabled.lua")
 local handshake = nil
 local mspApiVersion = requireModule("lib/msp_api_version.lua")
 local settingsStore = requireModule("lib/settings_store.lua")
@@ -685,6 +686,10 @@ end
 -- writes nothing.
 local function recordCraftName()
   if not (session.modelPreferences and session.modelPreferencesFile and session.craftName) then return end
+  -- Only for the controller the name belongs to: its UID is read on this route, and the preferences
+  -- loaded are its own. A name read before the UID on a new route waits for the UID callback, which
+  -- records it then (CodeRabbit, #2967: it went into the previous controller's file).
+  if session.handshake.mcuId ~= true or session.modelPreferencesMcuId ~= session.mcuId then return end
   local prefs, changed = ensureModelPreferences().setCraftName(session.modelPreferences, session.craftName)
   if changed then
     session.modelPreferences = prefs
@@ -972,8 +977,11 @@ local function runHandshake(mspQueue, protocol)
 
   if not session.handshake.mcuId and not handshakeInFlight.mcuId then
     handshakeInFlight.mcuId = true
+    local askedRoute = session.mspRoute
     local queued = mspQueue:add(ensureHandshake().buildUidReadMessage(function(mcuId)
       handshakeInFlight.mcuId = false
+      -- An answer from a route that has been left since is another controller's: it is not taken.
+      if askedRoute ~= session.mspRoute then return end
       session.handshake.mcuId = true
       session.mcuId = mcuId
       loadModelPreferences()
@@ -993,8 +1001,11 @@ local function runHandshake(mspQueue, protocol)
 
   if not session.handshake.craftName and not handshakeInFlight.craftName then
     handshakeInFlight.craftName = true
+    local askedRoute = session.mspRoute
     local queued = mspQueue:add(ensureHandshake().buildNameReadMessage(function(name)
       handshakeInFlight.craftName = false
+      -- A name from a route that has been left since belongs to another controller: not taken.
+      if askedRoute ~= session.mspRoute then return end
       session.handshake.craftName = true
       session.craftName = name
       recordCraftName()
@@ -1574,7 +1585,8 @@ local function updateArmState(protocol, mspQueue)
     debugLog.print("[session] isArmed changed: " .. tostring(wasArmed) .. " -> " .. tostring(isArmed))
     if isArmed == true then
       if mspQueue then
-        mspQueue:clear()
+        -- The link stays up: a request cleared here can still be answered (see Queue:clear).
+        mspQueue:clear(true)
       end
     elseif wasArmed == true and session.connected == true then
       if not isHandshakeComplete() then
@@ -2178,7 +2190,13 @@ local function onModelSwitch()
   tlm = system.getSource({category = CATEGORY_SYSTEM_EVENT, member = TELEMETRY_ACTIVE})
 end
 
-local function wakeup(mspQueue, protocol, transport, simSensors)
+-- Queues an MSP request for the owed arming release. Module level, so the wakeup does
+-- not allocate a closure every tick.
+local function publishMspRequest(message)
+  bus.publish("msp.request", message)
+end
+
+local function wakeup(mspQueue, protocol, transport, simSensors, moduleNumber)
   local now = os.clock()
   local telemetryActive = tlm and tlm:state()
 
@@ -2212,9 +2230,43 @@ local function wakeup(mspQueue, protocol, transport, simSensors)
     publish()
   end
 
+  -- A route (protocol and RF module bay) that changes while telemetry stays up is a new route to a
+  -- possibly new controller. The MCU id read on the old route is not this route's: the id is read
+  -- again here, so the arming lib never pairs the old id with the new route (#2967 review).
+  local route = tostring(protocol) .. "/" .. tostring(moduleNumber)
+  if route ~= session.mspRoute then
+    session.mspRoute = route
+    if session.handshake then
+      session.handshake.mcuId = nil
+      -- The name belongs to the controller the id was read from, so it is read again too.
+      session.handshake.craftName = false
+    end
+    session.craftName = nil
+    -- The arm state read on the old route is not this route's (CodeRabbit, #2967): the disconnect
+    -- resets it the same way, and Save stays off until the new controller reports its own.
+    session.isArmed = nil
+    -- A read still out on the old route is not waited for: its answer is not taken (see below).
+    handshakeInFlight.mcuId = false
+    handshakeInFlight.craftName = false
+  end
+
   if telemetryActive ~= session.connected then
+    -- Before the disconnect clears the queue: a save's failure callback runs during that clear
+    -- and must find no identified controller, so its release is owed on the link, not queued.
+    if telemetryActive ~= true then armingDisabled.setLink(protocol, moduleNumber, nil) end
     setConnected(telemetryActive == true, mspQueue, protocol)
   end
+
+  -- A release the link refused (#2949) is resent from here, not from the page that sent
+  -- it: that page may be closed by now, and the flight controller would stay blocked. The
+  -- release goes only out on the link and to the flight controller that took the block
+  -- (lib/msp_arming_disabled.lua). It is set after the disconnect above: that resets the
+  -- handshake, so after a model switch no identity is set until the new board has answered
+  -- its own handshake, and no release goes to the new model. The retained session.mcuId
+  -- (kept while a flight is open) is not used here.
+  armingDisabled.setLink(protocol, moduleNumber,
+    session.handshake.mcuId == true and session.mcuId or nil)
+  if session.connected == true then armingDisabled.retryOwed(publishMspRequest) end
 
   -- Only affects which lib/telemetry_sensors.lua candidate table these
   -- lookups resolve against -- real transport-format gates below (the
