@@ -42,6 +42,19 @@ nor the System Status word. A flight controller whose arm-state reading arrives 
 that wait, is still held until the reading is in. A model that is already armed when the link comes up therefore
 gets none of those reads while it is armed, and the connect waits for the disarm.
 
+## Loading splash
+
+While a tool is open, for example from the **Setup** tile or the Ethos system menu, the
+dashboard frees its theme, so that the tool has the Lua memory to itself. When you return,
+the dashboard loads its theme again. Until it has drawn its first frame, it shows the
+Rotorflight logo in the middle and a thin bar along the bottom that fills as it loads. The
+same splash shows after the radio starts, before the dashboard has drawn for the first time.
+The logo follows the light or dark mode of Ethos.
+
+The flight time and the total flight time keep their last values across this. The audio
+announcements are not affected: the background task plays them, and it keeps running while
+the tool is open.
+
 ## Focus frame
 
 While the dashboard widget has focus, a 3 px yellow frame runs around it. Focus

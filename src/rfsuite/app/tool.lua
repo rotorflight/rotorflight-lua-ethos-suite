@@ -526,11 +526,13 @@ end
 -- (or between it and createSession()) must enter the recovery branch rather
 -- than leave the capture active with no close() callback.
 local function runCreate()
-  captureAppOn()
   -- Before the tool loads: background-screen widgets (widgets/dashboard.lua) free
-  -- what they hold, so the tool does not load on top of it (#2973). A failed publish
-  -- is ignored: the release is a saving, not a condition for opening the tool.
+  -- what they hold, so the tool does not load on top of it (#2973). Published before
+  -- the capture is on, so nothing a widget does here is attributed to the tool
+  -- (docs/memory-and-module-lifecycle.md, 13.2). A failed publish is ignored: the
+  -- release is a saving, not a condition for opening the tool.
   pcall(bus.publish, "tool.opening", {})
+  captureAppOn()
   local ok, result = pcall(createSession)
   if not ok then return false, result end
   -- Lets background-screen widgets (widgets/dashboard.lua) skip their own
