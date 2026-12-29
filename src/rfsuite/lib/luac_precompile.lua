@@ -43,6 +43,10 @@ function M.new(idleFn)
     installed = installed,
     stored = stored and stored.identity or nil,
     storedFailed = stored and storedFailedList(stored.skip) or nil,
+    -- Bytecode older than its source is compiled again (review of #2987).
+    stale = function(path)
+      return loader.stale(path, cache.bytecodePath(path))
+    end,
     exists = function(path)
       local f = io.open(loader.SUITE_DIR .. path, "rb")
       if f then f:close() return true end

@@ -10,6 +10,8 @@
 -- recorded and left on text, an unfinished pass resumes where it stopped, and the loader uses
 -- bytecode only for a matching identity and never for a failed source.
 
+-- The modules load each other through the suite's require, as on the radio.
+package.loaded["rfsuite.lib.require"] = function(path) return dofile("./src/rfsuite/" .. path) end
 local cache = dofile("./src/rfsuite/lib/luac_cache.lua")
 local pass = dofile("./src/rfsuite/lib/luac_pass.lua")
 local loader = dofile("./src/rfsuite/lib/luac_loader.lua")
@@ -499,6 +501,57 @@ do
     first == "failed" and not p.isDone(), "first step: " .. tostring(first))
   check("clear: the next step clears it and finishes the pass", p.step() == "done" and p.isDone()
     and c.progressData == nil)
+end
+
+-- The radio's os.stat names its fields month, minute and second. The rule reads them the same way.
+do
+  local function ethos(y, mo, d, h, mi, se)
+    return {year = y, month = mo, day = d, hour = h, minute = mi, second = se}
+  end
+  check("stamp: the radio's field names give the same seconds as the short ones",
+    cache.toSeconds(ethos(2026, 12, 27, 10, 30, 2)) == cache.toSeconds({year = 2026, mon = 12, day = 27, hour = 10, min = 30, sec = 2}))
+  check("stamp: a newer source is stale beyond the tolerance",
+    cache.stale(ethos(2026, 12, 27, 10, 0, 10), ethos(2026, 12, 27, 10, 0, 0)) == true)
+  check("stamp: within the tolerance it is not stale", cache.stale(ethos(2026, 12, 27, 10, 0, 2), ethos(2026, 12, 27, 10, 0, 0)) == false)
+  check("stamp: without a stamp nothing is stale", cache.stale(nil, ethos(2026, 12, 27, 10, 0, 0)) == false)
+end
+
+-- The loader uses bytecode only when the source is not newer than it (review of #2987). The stamps
+-- come from the stat function, replaced here by a fake card.
+do
+  local stamps = {
+    ["SCRIPTS:/rfsuite/lib/bus.lua"] = {year = 2026, month = 12, day = 27, hour = 10, minute = 0, second = 10},
+    ["SCRIPTS:/rfsuite/lib/bus.luac"] = {year = 2026, month = 12, day = 27, hour = 10, minute = 0, second = 0},
+    ["SCRIPTS:/rfsuite/lib/require.lua"] = {year = 2026, month = 12, day = 27, hour = 10, minute = 0, second = 0},
+    ["SCRIPTS:/rfsuite/lib/require.luac"] = {year = 2026, month = 12, day = 27, hour = 10, minute = 0, second = 0},
+  }
+  local savedStat, savedOpen = loader.statFn, loader.open
+  loader.statFn = function(path) return stamps[path] end
+  loader.open = function() return {read = function() return "\27Lua" end, close = function() end} end
+  local fakeFs = {["lib/bus.luac"] = "BYTE", ["lib/bus.lua"] = "TEXT", ["lib/require.luac"] = "BYTE", ["lib/require.lua"] = "TEXT"}
+  local realLoadfile = function(path)
+    local v = fakeFs[path]
+    if v == nil then return nil, "missing " .. path end
+    return v
+  end
+  local savedLoadfile = loadfile
+  loader.install(realLoadfile, {identity = "B2", skip = {}}, "B2")
+  local stale = loadfile("lib/bus.lua")
+  local fresh = loadfile("lib/require.lua")
+  loadfile = savedLoadfile
+  loader.statFn, loader.open = savedStat, savedOpen
+  check("loader: a source newer than its bytecode is loaded as text", stale == "TEXT", "got " .. tostring(stale))
+  check("loader: bytecode as new as its source is loaded", fresh == "BYTE", "got " .. tostring(fresh))
+end
+
+-- A stale bytecode is compiled again by the pass, and nothing else is.
+do
+  local c = card({files = FILES, installed = "B2", stored = "B2", bytecode = ALL_BYTECODE})
+  c.deps.stale = function(path) return path == "lib/bus.lua" end
+  local p = pass.new(c.deps)
+  while p.step() ~= "done" do end
+  check("stale: a source newer than its bytecode is compiled again, and only that one",
+    #c.compiled == 1 and c.compiled[1] == "lib/bus.lua", "compiled: " .. table.concat(c.compiled, ","))
 end
 
 print(string.format("%d checks, %d failed", checks, failures))

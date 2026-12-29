@@ -5,6 +5,9 @@
 -- The stored file lives with the pilot's settings (SCRIPTS:/rfsuite.user): its first line is the
 -- identity of the build the bytecode was compiled for, each following line a source that stays text.
 
+local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local cache = requireModule("lib/luac_cache.lua")
+
 local M = {}
 
 M.SUITE_DIR = "SCRIPTS:/rfsuite/"
@@ -53,6 +56,26 @@ function M.isBytecode(path)
   return head == "\27Lua"
 end
 
+-- The modification time of a file as os.stat reports it, or nil when it cannot be read. The radio has
+-- os.stat with a table of year, month, day, hour, minute and second; without it nothing is stale.
+M.statFn = function(path)
+  local ok, st = pcall(os.stat, path)
+  if ok and type(st) == "table" then return st.mtime end
+  return nil
+end
+
+-- The full path of a suite file: relative names are the suite's own.
+function M.fullPath(path)
+  if path:sub(1, #M.SUITE_DIR) == M.SUITE_DIR then return path end
+  return M.SUITE_DIR .. path
+end
+
+-- True when the source of a .luac is newer than the bytecode (review of #2987): bytecode from an
+-- older source is not loaded, and the pass compiles it again.
+function M.stale(sourcePath, bytecodePath)
+  return cache.stale(M.statFn(M.fullPath(sourcePath)), M.statFn(M.fullPath(bytecodePath)))
+end
+
 -- Replace loadfile so a source loads its bytecode when the stored identity names the installed
 -- build. Returns true when the replacement is in place. realLoadfile is the loadfile it wraps.
 function M.install(realLoadfile, stored, installed)
@@ -64,7 +87,7 @@ function M.install(realLoadfile, stored, installed)
     local ownSource = type(path) == "string" and (path:sub(1, #M.SUITE_DIR) == M.SUITE_DIR or not path:find(":", 1, true))
     if ownSource and path:sub(-4) == ".lua" and not skip[path] then
       local luac = path:sub(1, -5) .. ".luac"
-      if M.isBytecode(luac) then
+      if M.isBytecode(luac) and not M.stale(path, luac) then
         local chunk = realLoadfile(luac, ...)
         if chunk then return chunk end
       end

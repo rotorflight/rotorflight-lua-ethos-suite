@@ -158,7 +158,7 @@ function M.new(deps)
       local path = deps.files[self.index]
       self.index = self.index + 1
       local bytecode = cache.bytecodePath(path)
-      if bytecode and (needAll or not deps.exists(bytecode)) then
+      if bytecode and (needAll or not deps.exists(bytecode) or (deps.stale ~= nil and deps.stale(path))) then
         if not emptied then
           -- A failed store is tried again by the next step, with this source still to do.
           if deps.writeStored("", {}) == false then

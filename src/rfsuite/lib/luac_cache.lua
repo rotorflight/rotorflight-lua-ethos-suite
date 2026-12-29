@@ -21,10 +21,30 @@ local function daysFromCivil(year, mon, day)
   return era * 146097 + doe - 719468
 end
 
+-- A field of a stamp under either name: the radio's os.stat says month, minute and second (checked on
+-- an X18RS); the short names are the ones the rules were first written with.
+local function field(stamp, long, short)
+  local v = stamp[long]
+  if v == nil then v = stamp[short] end
+  return v
+end
+
 function M.toSeconds(stamp)
   if type(stamp) ~= "table" then return nil end
-  local days = daysFromCivil(stamp.year, stamp.mon, stamp.day)
-  return days * 86400 + (stamp.hour or 0) * 3600 + (stamp.min or 0) * 60 + (stamp.sec or 0)
+  local year, mon, day = field(stamp, "year", "year"), field(stamp, "month", "mon"), field(stamp, "day", "day")
+  if type(year) ~= "number" or type(mon) ~= "number" or type(day) ~= "number" then return nil end
+  local days = daysFromCivil(year, mon, day)
+  return days * 86400 + (field(stamp, "hour", "hour") or 0) * 3600
+    + (field(stamp, "minute", "min") or 0) * 60 + (field(stamp, "second", "sec") or 0)
+end
+
+-- True when the source is newer than its bytecode by more than the FAT tolerance. Without both stamps
+-- nothing is known, so nothing is stale: the bytecode is used as before (no stat on this radio).
+function M.stale(sourceStamp, bytecodeStamp)
+  if sourceStamp == nil or bytecodeStamp == nil then return false end
+  local s, b = M.toSeconds(sourceStamp), M.toSeconds(bytecodeStamp)
+  if s == nil or b == nil then return false end
+  return s - b > M.FAT_TOLERANCE_S
 end
 
 -- True when the stored identity names the installed build. An unreadable or empty identity never
