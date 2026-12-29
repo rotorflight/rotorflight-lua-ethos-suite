@@ -554,6 +554,19 @@ do
     #c.compiled == 1 and c.compiled[1] == "lib/bus.lua", "compiled: " .. table.concat(c.compiled, ","))
 end
 
+-- A checkpoint of a finished pass holds its final failure list before the identity is stored, so a
+-- radio that stops before the clear resumes with that list, not with an older one (CodeRabbit, #2987).
+do
+  local c = card({files = FILES, installed = "B2", stored = "B2", bytecode = {"lib/bus.luac", "lib/require.luac"},
+    failOn = {["tasks/background.lua"] = true}, progress = {"B2", 1, {"lib/bus.lua"}}, clearFailsOnce = true})
+  local p = pass.new(c.deps)
+  while p.step() ~= "failed" do end
+  check("checkpoint: a finished pass saves its final failure list before the clear",
+    c.progressData ~= nil and c.progressData[2] == #FILES + 1 and c.storedFailed ~= nil
+      and table.concat(c.progressData[3], ",") == table.concat(c.storedFailed, ","),
+    "checkpoint: " .. tostring(c.progressData and c.progressData[2]) .. " " .. tostring(c.progressData and table.concat(c.progressData[3], ",")))
+end
+
 print(string.format("%d checks, %d failed", checks, failures))
 if failures > 0 then os.exit(1) end
 print("ALL CHECKS PASSED")

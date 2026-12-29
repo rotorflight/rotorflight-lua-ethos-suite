@@ -187,6 +187,12 @@ function M.new(deps)
     -- The identity is stored only when the store succeeds. A failed store leaves the pass
     -- unfinished, so the next step tries it again and the progress file is kept (CodeRabbit, #2987).
     if deps.stored ~= deps.installed or emptied or changed or #self.failed > 0 then
+      -- The final list goes into the progress file first. If the clear below fails and the radio stops,
+      -- the next boot resumes with this list, not with an older one of this build that would bring back
+      -- the exclusions of sources compiled since (CodeRabbit, #2987).
+      if deps.saveProgress and deps.saveProgress(deps.installed, #deps.files + 1, self.failed) == false then
+        return "failed"
+      end
       if deps.writeStored(deps.installed, self.failed) == false then return "failed" end
     end
     -- A progress file that is not cleared would resume this pass after the next boot and bring back

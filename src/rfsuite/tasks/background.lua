@@ -159,15 +159,14 @@ local function runSimSensors() simSensors.wakeup() end
 -- Background bytecode pass (#2977): one source per step, and only while the model is known to be
 -- disarmed. The session tells us through session.update.
 local luacPass = nil
--- Facts that last until the radio restarts, kept in the suite's table rather than in this task's state:
--- unloadTask throws the state away, and a reloaded task must still know them (CodeRabbit, #2987).
+-- Facts that last until the radio restarts. They sit at the top of this chunk, which an unload does
+-- not run again: unloadTask throws the task's state away, and a reloaded task must still know them
+-- (CodeRabbit, #2987). There is no shared suite table (main.lua) to keep them in.
+local BOOT_FACTS = {seenArmed = false, restartNeeded = false}
 local function bootFacts()
-  local root = _G.rfsuite
-  if root == nil then return {seenArmed = false, restartNeeded = false} end
-  root.luacBoot = root.luacBoot or {seenArmed = false, restartNeeded = false}
-  return root.luacBoot
+  return BOOT_FACTS
 end
-local luacState = {isArmed = nil, connected = false, seenArmed = bootFacts().seenArmed}
+local luacState = {isArmed = nil, connected = false, seenArmed = BOOT_FACTS.seenArmed}
 local function luacIdle()
   return requireModule("lib/luac_pass.lua").idle(luacState)
 end
@@ -448,7 +447,7 @@ local function unloadTask()
   bus.unsubscribe("app.state", onAppState)
   bus.unsubscribe("session.update", onSessionForLuac)
   luacPass = nil
-  luacState = {isArmed = nil, connected = false, seenArmed = bootFacts().seenArmed}
+  luacState = {isArmed = nil, connected = false, seenArmed = BOOT_FACTS.seenArmed}
   -- A module the tool or the dashboard asked for too stays, with its
   -- subscriptions; it is not loaded again, so nothing is added twice.
   for i = 1, #capturedSubscriptions, 3 do
