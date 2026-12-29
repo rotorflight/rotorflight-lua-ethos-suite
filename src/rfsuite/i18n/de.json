@@ -6020,6 +6020,12 @@
           "reverse_text": false,
           "translation": "Auto-Detect aktiv: AUX-Kanal umschalten"
         },
+        "err_arm_unknown": {
+          "english": "Arm state unknown. Nothing was saved.",
+          "max_length": 60,
+          "needs_translation": true,
+          "translation": "Armstatus unbekannt. Nichts wurde gespeichert."
+        },
         "load_error": {
           "english": "Load error:",
           "max_length": 11,

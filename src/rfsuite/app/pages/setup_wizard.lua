@@ -53,7 +53,7 @@ local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("
 local SHELL_MODULES = {
   "rfsuite.lib.msp_mixer_input", "rfsuite.lib.msp_mixer_config", "rfsuite.lib.msp_servo_config",
   "rfsuite.lib.msp_servo", "rfsuite.lib.msp_rc_channels", "rfsuite.lib.msp_motor",
-  "rfsuite.lib.msp_arming_disabled", "rfsuite.lib.setup_wizard_heli",
+  "rfsuite.lib.msp_arming_hold", "rfsuite.lib.setup_wizard_heli",
   "rfsuite.app.setup_wizard_ui", "rfsuite.app.setup_wizard_art", "rfsuite.lib.heli3d",
 }
 local shellOwned = {}
@@ -83,7 +83,7 @@ local overrideHold = requireModule("lib/override_hold.lua")
 local motorOverride = requireModule("lib/msp_motor_override.lua")
 local motorRead = requireModule("lib/msp_motor.lua")
 local rcChannels = requireModule("lib/msp_rc_channels.lua")
-local armingDisabled = requireModule("lib/msp_arming_disabled.lua")
+local armingDisabled = requireModule("lib/msp_arming_hold.lua")
 local heli = requireModule("lib/setup_wizard_heli.lua")
 local ui = requireModule("app/setup_wizard_ui.lua")
 -- Steps draw with it; loaded here so they share one copy.
@@ -302,6 +302,7 @@ local function open(opts)
   local function mayBlockArming() return armed ~= true and armedUnconfirmed ~= true end
   local handshakeDone = nil
   local armingBlocked = false
+  local wizardHold = nil   -- the arming hold token of this wizard, while it holds the block
 
   local stepIndex = 1
   local step = nil         -- instance of STEPS[stepIndex]
@@ -388,10 +389,34 @@ local function open(opts)
     send(servoOverride.buildWriteAllMessage(heli.SERVO_OFF))
   end
 
+  -- The wizard holds the arming block as a save does (lib/msp_arming_hold.lua hold), so a
+  -- save that ends while the wizard is open does not release it. The hold is taken once and
+  -- given back once; a block sent again after a restart does not take another.
+  local function releaseWizardBlock()
+    armingBlocked = false
+    local token = wizardHold
+    if token == nil then return end
+    wizardHold = nil
+    armingDisabled.release(send, token)
+  end
+
   local function blockArming(blocked)
     if armingBlocked == blocked then return end
     armingBlocked = blocked
-    send(armingDisabled.buildWriteMessage(blocked))
+    if not blocked then
+      releaseWizardBlock()
+      return
+    end
+    if wizardHold ~= nil then
+      -- Another controller on the link takes a new hold; the old one's release stays owed to it.
+      local message, token = armingDisabled.reblock(wizardHold)
+      wizardHold = token
+      send(message)
+    else
+      local message, token = armingDisabled.hold()
+      wizardHold = token
+      send(message)
+    end
   end
 
   local function canMove()
@@ -1203,7 +1228,7 @@ local function open(opts)
     holds:clear()
     releaseMotor()
     if loaded then clearAllOverrides() end
-    blockArming(false)
+    releaseWizardBlock()
     closeProgress()
     closeMessage()
     if sessionHandler then

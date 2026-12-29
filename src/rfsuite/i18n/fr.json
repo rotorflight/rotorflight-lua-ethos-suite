@@ -6020,6 +6020,12 @@
           "reverse_text": false,
           "translation": "Détect. auto: activer le canal AUX souhaité"
         },
+        "err_arm_unknown": {
+          "english": "Arm state unknown. Nothing was saved.",
+          "max_length": 60,
+          "needs_translation": true,
+          "translation": "État d'armement inconnu. Rien n'a été enregistré."
+        },
         "load_error": {
           "english": "Load error:",
           "max_length": 11,

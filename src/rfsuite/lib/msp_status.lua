@@ -127,5 +127,15 @@ function msp_status.buildReadMessage(onData, onError)
   }
 end
 
+-- The simulator fixture with the arming-disable flags (U32, the four bytes after the two counts)
+-- set to `flags`: what the Ethos simulator answers for a read-back that follows a block.
+function msp_status.simulatorResponse(flags)
+  local reply = {}
+  for i, b in ipairs(SIMULATOR_RESPONSE) do reply[i] = b end
+  local f = flags or 0
+  for i = 0, 3 do reply[18 + i] = (f >> (8 * i)) & 255 end
+  return reply
+end
+
 package.loaded["rfsuite.lib.msp_status"] = msp_status
 return msp_status
