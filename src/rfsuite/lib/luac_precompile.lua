@@ -13,15 +13,16 @@ local M = {}
 -- The progress of an unfinished pass (see lib/luac_pass.lua): identity, next index, failed sources.
 local PROGRESS_PATH = "SCRIPTS:/rfsuite.user/luac_progress.txt"
 
--- The source list is read from the card: every .lua below the suite folder (cache.collectSources).
--- nil when the folder cannot be read: the pass then defers and stores nothing (CodeRabbit, #2987),
--- so an unreadable folder is never marked as done.
-local function sourceList()
-  local ok, list = pcall(function()
-    return cache.collectSources(system.listFiles, loader.SUITE_DIR:sub(1, -2))
-  end)
-  if ok and type(list) == "table" then return list end
-  return nil
+-- The source list is read from the card, one directory per background tick (cache.newSourceWalk):
+-- one callback over the whole tree exceeds the radio's instruction limit. step() the returned walk
+-- once per tick until it returns true. A walk that fails leaves the pass deferred: it stores
+-- nothing, so an unreadable suite folder is never marked as done (CodeRabbit, #2987).
+function M.newListing()
+  local ok, walk = pcall(cache.newSourceWalk, system.listFiles, loader.SUITE_DIR:sub(1, -2))
+  if not ok then
+    return {step = function() return true end, failed = true, sources = {}}
+  end
+  return walk
 end
 
 -- The failed sources stored for a build, as a sorted list (the loader keeps them as a set).
@@ -33,12 +34,13 @@ local function storedFailedList(skip)
 end
 
 -- A new pass. idleFn() returns true when compiling may run (disarmed and known).
-function M.new(idleFn)
+function M.new(idleFn, listing)
   -- The scheme name, not a build file: the pass compiles on every radio, whatever installer put the
   -- sources there. Timestamps decide per file (cache.stale), the stored name decides a full pass.
   local installed = cache.PASS_IDENTITY
   local stored = loader.parseStored(loader.readText(loader.STORED_PATH))
-  local files = sourceList()
+  local files = nil
+  if not listing.failed then files = listing.sources end
   return pass.new({
     cache = cache,
     files = files or {},

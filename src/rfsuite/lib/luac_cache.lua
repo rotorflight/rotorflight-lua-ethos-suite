@@ -85,31 +85,58 @@ end
 -- name when the bytecode or the pass changes, so every radio compiles again once.
 M.PASS_IDENTITY = "bytecode-pass-1"
 
--- Every .lua below root, found with listFiles(path) alone: no stat per entry. listFiles returns the
+-- Finds every .lua below root with listFiles(path) alone: no stat per entry. listFiles returns the
 -- names in a directory, and nil when it is missing. A name without a dot is a directory, because no
 -- directory of the suite carries one and every file has an extension. "." and ".." are skipped, and
--- so are macOS "._" metadata files, which end in .lua but hold no source. The paths are relative to
--- root, sorted, like "lib/bus.lua".
-function M.collectSources(listFiles, root)
-  local out = {}
-  local function walk(rel)
+-- so are macOS "._" metadata files, which end in .lua but hold no source.
+--
+-- The walk takes ONE directory per step(). A single callback of the radio stops at 20 000 VM
+-- instructions ("Max instructions count reached"); the whole suite tree in one call measured about
+-- 31 800 on the desktop, so the listing is spread over the ticks of the background task.
+-- step() returns true when the walk is complete; sources then holds the paths relative to root,
+-- sorted, like "lib/bus.lua".
+function M.newSourceWalk(listFiles, root)
+  local walk = {pending = {""}, sources = nil}
+  function walk.step()
+    if walk.sources then return true end
+    local rel = table.remove(walk.pending)
+    if rel == nil then
+      table.sort(walk.out)
+      walk.sources = walk.out
+      return true
+    end
     local dir = rel == "" and root or (root .. "/" .. rel)
     local names = listFiles(dir)
-    if type(names) ~= "table" then return end
+    if type(names) ~= "table" then
+      -- The suite folder itself cannot be read: the walk fails, it is not an empty suite.
+      if rel == "" then
+        walk.failed = true
+        walk.sources = {}
+        return true
+      end
+      return false
+    end
     for _, name in ipairs(names) do
       if name ~= "." and name ~= ".." and name:sub(1, 2) ~= "._" then
         local child = rel == "" and name or (rel .. "/" .. name)
         if name:find(".", 1, true) == nil then
-          walk(child)
+          walk.pending[#walk.pending + 1] = child
         elseif name:sub(-4) == ".lua" then
-          out[#out + 1] = child
+          walk.out[#walk.out + 1] = child
         end
       end
     end
+    return false
   end
-  walk("")
-  table.sort(out)
-  return out
+  walk.out = {}
+  return walk
+end
+
+-- The whole listing in one call (for tests and the desktop; the radio uses newSourceWalk per tick).
+function M.collectSources(listFiles, root)
+  local walk = M.newSourceWalk(listFiles, root)
+  while not walk.step() do end
+  return walk.sources
 end
 
 return M
