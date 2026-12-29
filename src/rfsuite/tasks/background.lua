@@ -209,6 +209,8 @@ local luacShowingProgress = false
 local luacListing = nil
 local function runLuacPass()
   if luacPass == nil then
+    -- The listing reads the suite folder, so it waits for the same idle state as the pass.
+    if not luacIdle() then return end
     local precompile = requireModule("lib/luac_precompile.lua")
     if luacListing == nil then luacListing = precompile.newListing() end
     if not luacListing.step() then return end

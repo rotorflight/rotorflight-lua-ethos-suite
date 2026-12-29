@@ -242,20 +242,24 @@ do
   local c2 = card({files = FILES, installed = "B2", stored = "B1", bytecode = c.bytecode, progress = c.progressData})
   local p2 = pass.new(c2.deps)
   while p2.step() ~= "done" do end
-  check("resume: compiles only the sources after the saved index", #c2.compiled == #FILES - 1, tostring(#c2.compiled))
-  check("resume: the finished pass clears its progress", c2.progressData == nil)
+  -- A restart begins at the first source: the saved index is not trusted (one identity for every
+  -- build, so it could skip sources that changed). The emptied identity of the interrupted pass
+  -- makes every source compile again. Cost: CPU time after an interruption, never a stale bytecode.
+  check("restart: an interrupted pass compiles every source again", #c2.compiled == #FILES, tostring(#c2.compiled))
+  check("restart: the finished pass clears its progress", c2.progressData == nil)
 
-  -- A failure recorded before the interruption stays failed after it.
+  -- A failure before the interruption is not kept from the restart: the source is tried again, and a
+  -- source that fails again is recorded again.
   local c3 = card({files = FILES, installed = "B2", stored = "B1", bytecode = {}, failOn = {["lib/bus.lua"] = true}, isIdle = function() return idle end})
   idle = true
   local p3 = pass.new(c3.deps)
   p3.step()
   idle = false
   p3.step()
-  local c4 = card({files = FILES, installed = "B2", stored = "B1", bytecode = c3.bytecode, progress = c3.progressData})
+  local c4 = card({files = FILES, installed = "B2", stored = "B1", bytecode = c3.bytecode, failOn = {["lib/bus.lua"] = true}, progress = c3.progressData})
   local p4 = pass.new(c4.deps)
   while p4.step() ~= "done" do end
-  check("resume: a failure before the interruption stays failed", #c4.storedFailed == 1 and c4.storedFailed[1] == "lib/bus.lua")
+  check("restart: a source that fails again is recorded again", #c4.storedFailed == 1 and c4.storedFailed[1] == "lib/bus.lua")
 
   -- Progress of another build is ignored.
   local c5 = card({files = FILES, installed = "B2", stored = "B1", bytecode = {}, progress = {"B9", 3, {}}})
@@ -312,15 +316,14 @@ do
     tostring(c.storedFailed and #c.storedFailed))
 end
 
--- A resumed pass that compiles nothing still needs the restart when it started from another build
--- (CodeRabbit, #2987): this boot loaded the sources.
+-- A pass that starts from another identity recompiles every source (needAll), and then asks for a
+-- restart: this boot loaded the sources (CodeRabbit, #2987).
 do
-  local c = card({files = FILES, installed = "B2", stored = "B1", bytecode = ALL_BYTECODE,
-    progress = {"B2", #FILES + 1, {}}})
+  local c = card({files = FILES, installed = "B2", stored = "B1", bytecode = ALL_BYTECODE})
   local p = pass.new(c.deps)
   while p.step() ~= "done" do end
-  check("restart: a resumed pass that compiles nothing still asks for a restart",
-    #c.compiled == 0 and p.restartNeeded() == true)
+  check("restart: a pass from another identity recompiles all and asks for a restart",
+    #c.compiled == #FILES and p.restartNeeded() == true, tostring(#c.compiled))
 end
 
 -- A source list that cannot be loaded defers the pass: nothing is compiled, nothing is stored.

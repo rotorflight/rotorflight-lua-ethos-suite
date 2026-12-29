@@ -106,15 +106,14 @@ function M.newSourceWalk(listFiles, root)
       return true
     end
     local dir = rel == "" and root or (root .. "/" .. rel)
-    local names = listFiles(dir)
-    if type(names) ~= "table" then
-      -- The suite folder itself cannot be read: the walk fails, it is not an empty suite.
-      if rel == "" then
-        walk.failed = true
-        walk.sources = {}
-        return true
-      end
-      return false
+    -- Every directory the walk has found must list. One that does not (or an error raised by the
+    -- listing) fails the whole walk: a partial list must never mark the pass as done (CodeRabbit,
+    -- #2993). The pass then defers and stores nothing.
+    local okList, names = pcall(listFiles, dir)
+    if not okList or type(names) ~= "table" then
+      walk.failed = true
+      walk.sources = {}
+      return true
     end
     for _, name in ipairs(names) do
       if name ~= "." and name ~= ".." and name:sub(1, 2) ~= "._" then

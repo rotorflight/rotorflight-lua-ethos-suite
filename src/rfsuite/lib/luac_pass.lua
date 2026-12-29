@@ -111,23 +111,14 @@ function M.new(deps)
     return out
   end
 
-  -- Resume an earlier pass of this same build. Its files before the saved index are done. Its failure
-  -- list is the complete one as of that save, and it already has the removals of the pass: it replaces
-  -- the stored list, it is not merged with it (CodeRabbit, #2987). Another build's progress is ignored.
-  local resumed = false
-  if deps.installed ~= nil and deps.loadProgress then
-    local identity, index, failed = deps.loadProgress()
-    if identity == deps.installed and index ~= nil then
-      self.index = math.max(1, math.min(index, #deps.files + 1))
-      self.savedIndex = self.index
-      self.failed = uniquePaths(failed)
-      resumed = true
-    end
-  end
+  -- No resume from a saved index. The installed identity is one name for every suite build (the
+  -- installer writes no build file), so a saved index from before an update would skip sources that
+  -- changed after it. A pass therefore starts at the first source every time. A source with fresh
+  -- bytecode costs only its timestamp check, so nothing is compiled twice (CodeRabbit review of #2993).
 
   -- A source that failed for this build stays excluded until it compiles (CodeRabbit, #2987): a pass
   -- of the same build starts with the exclusions stored for it, not with an empty list.
-  if not resumed and deps.installed ~= nil and deps.stored == deps.installed then
+  if deps.installed ~= nil and deps.stored == deps.installed then
     self.failed = uniquePaths(deps.storedFailed)
   end
 

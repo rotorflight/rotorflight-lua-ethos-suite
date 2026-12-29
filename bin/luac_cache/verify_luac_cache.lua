@@ -134,6 +134,19 @@ do
   check("walk: unreadable root fails", walk.step() == true and walk.failed == true)
 end
 
+-- An unreadable subdirectory, or a listing that raises, fails the whole walk: a partial list must
+-- never mark the pass as done (CodeRabbit, #2993).
+do
+  local tree = {R = {"sub", "a.lua"}}
+  local walk = cache.newSourceWalk(function(p) return tree[p] end, "R")
+  while not walk.step() do end
+  check("walk: an unreadable subdirectory fails the whole walk", walk.failed == true and #walk.sources == 0)
+
+  local raising = cache.newSourceWalk(function(p) if p == "R" then return {"sub"} end error("boom") end, "R")
+  while not raising.step() do end
+  check("walk: a listing that raises fails the whole walk", raising.failed == true and #raising.sources == 0)
+end
+
 print(string.format("%d checks, %d failed", checks, failures))
 if failures > 0 then os.exit(1) end
 print("ALL CHECKS PASSED")
