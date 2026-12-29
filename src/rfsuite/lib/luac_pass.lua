@@ -189,7 +189,10 @@ function M.new(deps)
     if deps.stored ~= deps.installed or emptied or changed or #self.failed > 0 then
       if deps.writeStored(deps.installed, self.failed) == false then return "failed" end
     end
-    if deps.saveProgress then deps.saveProgress(nil) end
+    -- A progress file that is not cleared would resume this pass after the next boot and bring back
+    -- the exclusions of sources it has compiled since (CodeRabbit, #2987): the pass is not done
+    -- until the clear is stored, and the next step tries it again.
+    if deps.saveProgress and deps.saveProgress(nil) == false then return "failed" end
     self.done = true
     return "done"
   end

@@ -159,7 +159,15 @@ local function runSimSensors() simSensors.wakeup() end
 -- Background bytecode pass (#2977): one source per step, and only while the model is known to be
 -- disarmed. The session tells us through session.update.
 local luacPass = nil
-local luacState = {isArmed = nil, connected = false, seenArmed = false}
+-- Facts that last until the radio restarts, kept in the suite's table rather than in this task's state:
+-- unloadTask throws the state away, and a reloaded task must still know them (CodeRabbit, #2987).
+local function bootFacts()
+  local root = _G.rfsuite
+  if root == nil then return {seenArmed = false, restartNeeded = false} end
+  root.luacBoot = root.luacBoot or {seenArmed = false, restartNeeded = false}
+  return root.luacBoot
+end
+local luacState = {isArmed = nil, connected = false, seenArmed = bootFacts().seenArmed}
 local function luacIdle()
   return requireModule("lib/luac_pass.lua").idle(luacState)
 end
@@ -167,18 +175,24 @@ local function onSessionForLuac(snapshot)
   if type(snapshot) ~= "table" then return end
   luacState.isArmed = snapshot.isArmed
   luacState.connected = snapshot.connected == true
-  if snapshot.isArmed == true or snapshot.armedUnconfirmed == true then luacState.seenArmed = true end
+  if snapshot.isArmed == true or snapshot.armedUnconfirmed == true then
+    luacState.seenArmed = true
+    bootFacts().seenArmed = true
+  end
 end
 -- The pass reports to the dashboard over "luac.progress": after every compile, and every five
 -- seconds while a restart is still needed, so a dashboard opened later gets the notice too.
 local luacLastPublish = -math.huge
 local function publishLuacProgress(result)
   local processed, total = luacPass.progress()
+  -- A pass of this boot that compiled, or the sources loaded at boot: the notice holds until the
+  -- radio restarts, also when this task was unloaded and a new pass finds the bytecode in place.
+  if luacPass.restartNeeded() then bootFacts().restartNeeded = true end
   local state = {
     running = result == "compiled",
     processed = processed,
     total = total,
-    restartNeeded = luacPass.restartNeeded(),
+    restartNeeded = bootFacts().restartNeeded,
   }
   state.notice = requireModule("lib/luac_pass.lua").notice(state)
   luacLastPublish = os.clock()
@@ -194,7 +208,7 @@ local function runLuacPass()
   local settled = result ~= nil and result ~= "compiled" and result ~= "done" and luacShowingProgress
   if result == "compiled" then luacShowingProgress = true end
   if settled or result == "done" then luacShowingProgress = false end
-  if result == "compiled" or result == "done" or settled or (luacPass.restartNeeded() and os.clock() - luacLastPublish >= 5) then
+  if result == "compiled" or result == "done" or settled or (bootFacts().restartNeeded and os.clock() - luacLastPublish >= 5) then
     publishLuacProgress(result)
   end
 end
@@ -434,7 +448,7 @@ local function unloadTask()
   bus.unsubscribe("app.state", onAppState)
   bus.unsubscribe("session.update", onSessionForLuac)
   luacPass = nil
-  luacState = {isArmed = nil, connected = false, seenArmed = false}
+  luacState = {isArmed = nil, connected = false, seenArmed = bootFacts().seenArmed}
   -- A module the tool or the dashboard asked for too stays, with its
   -- subscriptions; it is not loaded again, so nothing is added twice.
   for i = 1, #capturedSubscriptions, 3 do

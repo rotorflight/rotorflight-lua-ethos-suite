@@ -56,7 +56,12 @@ local function card(opts)
       return d[1], d[2], d[3]
     end,
     saveProgress = function(identity, index, failed)
+      if identity == nil and opts.clearFailsOnce and not c.clearFailed then
+        c.clearFailed = true
+        return false
+      end
       if identity == nil then c.progressData = nil else c.progressData = {identity, index, failed} end
+      return true
     end,
   }
   return c
@@ -481,6 +486,19 @@ end
 do
   check("tool: a disarmed model with the tool open is not idle", pass.idle({isArmed = false, toolOpen = true}) == false)
   check("tool: a disarmed model with the tool closed is idle", pass.idle({isArmed = false, toolOpen = false}) == true)
+end
+
+-- The pass is done only once its progress file is cleared: a clear that fails is tried again, or a
+-- resumed pass would bring back exclusions of sources it has already compiled (CodeRabbit, #2987).
+do
+  local c = card({files = FILES, installed = "B2", stored = "B2", bytecode = ALL_BYTECODE, clearFailsOnce = true,
+    progress = {"B2", 2, {}}})
+  local p = pass.new(c.deps)
+  local first = p.step()
+  check("clear: a progress file that is not cleared keeps the pass unfinished",
+    first == "failed" and not p.isDone(), "first step: " .. tostring(first))
+  check("clear: the next step clears it and finishes the pass", p.step() == "done" and p.isDone()
+    and c.progressData == nil)
 end
 
 print(string.format("%d checks, %d failed", checks, failures))
