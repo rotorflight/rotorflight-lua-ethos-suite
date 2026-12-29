@@ -340,6 +340,15 @@ for _, s in ipairs(sortedKeys(growing)) do growingLines[#growingLines + 1] = gro
 check("no page leaves more behind on every visit", #growingLines == 0,
   #growingLines > 0 and table.concat(growingLines, ", ") or string.format("each opened seven times, allowed %d kB", MAX_GROWTH_PER_PAGE))
 local second = heap() - base
+-- The second tour can refuse or hide a page that the first did not (CodeRabbit, #2983): the same
+-- lists must name it, or the gate fails.
+do
+  local later = {}
+  for s2 in pairs(refusedSeen) do if not EXPECTED_REFUSED[s2] then later[#later + 1] = "unlisted refused " .. s2 end end
+  for s2 in pairs(hiddenSeen) do if not EXPECTED_HIDDEN[s2] then later[#later + 1] = "unlisted hidden " .. s2 end end
+  check("the second tour refuses or hides no unlisted page", #later == 0,
+    #later > 0 and table.concat(sorted(later), ", ") or "no page refused or hidden beyond the lists")
+end
 check("a second tour adds nothing", second - first <= MAX_GROWTH_SECOND_TOUR,
   string.format("%+.1f kB, allowed %d", second - first, MAX_GROWTH_SECOND_TOUR))
 
