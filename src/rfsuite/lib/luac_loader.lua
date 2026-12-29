@@ -97,12 +97,11 @@ function M.install(realLoadfile, stored, installed)
   return true
 end
 
--- Read the installed identity and the stored one from the card, then install the wrapper.
+-- Read the stored identity from the card, then install the wrapper. The installed identity is the
+-- scheme name (cache.PASS_IDENTITY): no build file is read, the timestamps decide per file.
 function M.installFromCard(realLoadfile)
-  local build = M.readText(M.SUITE_DIR .. "build.txt")
-  local installed = build and build:match("^%s*(.-)%s*$") or nil
   local stored = M.parseStored(M.readText(M.STORED_PATH))
-  return M.install(realLoadfile, stored, installed)
+  return M.install(realLoadfile, stored, cache.PASS_IDENTITY)
 end
 
 return M

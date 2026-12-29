@@ -205,8 +205,17 @@ end
 -- Set while the last published state was "compiling": the pass then has to say when it pauses, or
 -- the dashboard keeps the progress banner through the pause (CodeRabbit, #2987).
 local luacShowingProgress = false
+-- The source list is walked one directory per tick, so no callback exceeds the instruction limit.
+local luacListing = nil
 local function runLuacPass()
-  if luacPass == nil then luacPass = requireModule("lib/luac_precompile.lua").new(luacIdle) end
+  if luacPass == nil then
+    -- The listing reads the suite folder, so it waits for the same idle state as the pass.
+    if not luacIdle() then return end
+    local precompile = requireModule("lib/luac_precompile.lua")
+    if luacListing == nil then luacListing = precompile.newListing() end
+    if not luacListing.step() then return end
+    luacPass = precompile.new(luacIdle, luacListing)
+  end
   local result = nil
   if not luacPass.isDone() then result = luacPass.step() end
   local settled = result ~= nil and result ~= "compiled" and result ~= "done" and luacShowingProgress
@@ -455,6 +464,7 @@ local function unloadTask()
   bus.unsubscribe("app.state", onAppState)
   bus.unsubscribe("session.update", onSessionForLuac)
   luacPass = nil
+  luacListing = nil
   luacState = {isArmed = nil, connected = false, seenArmed = BOOT_FACTS.seenArmed}
   -- A module the tool or the dashboard asked for too stays, with its
   -- subscriptions; it is not loaded again, so nothing is added twice.

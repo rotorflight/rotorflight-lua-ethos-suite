@@ -80,4 +80,62 @@ function M.nextToCompile(sources, statFn)
   return nil
 end
 
+-- The name of the bytecode scheme. Bytecode is trusted per file, by its timestamp against its source
+-- (needsCompile, stale), not by a build identity: the installer writes no build file. Change this
+-- name when the bytecode or the pass changes, so every radio compiles again once.
+M.PASS_IDENTITY = "bytecode-pass-1"
+
+-- Finds every .lua below root with listFiles(path) alone: no stat per entry. listFiles returns the
+-- names in a directory, and nil when it is missing. A name without a dot is a directory, because no
+-- directory of the suite carries one and every file has an extension. "." and ".." are skipped, and
+-- so are macOS "._" metadata files, which end in .lua but hold no source.
+--
+-- The walk takes ONE directory per step(). A single callback of the radio stops at 20 000 VM
+-- instructions ("Max instructions count reached"); the whole suite tree in one call measured about
+-- 31 800 on the desktop, so the listing is spread over the ticks of the background task.
+-- step() returns true when the walk is complete; sources then holds the paths relative to root,
+-- sorted, like "lib/bus.lua".
+function M.newSourceWalk(listFiles, root)
+  local walk = {pending = {""}, sources = nil}
+  function walk.step()
+    if walk.sources then return true end
+    local rel = table.remove(walk.pending)
+    if rel == nil then
+      table.sort(walk.out)
+      walk.sources = walk.out
+      return true
+    end
+    local dir = rel == "" and root or (root .. "/" .. rel)
+    -- Every directory the walk has found must list. One that does not (or an error raised by the
+    -- listing) fails the whole walk: a partial list must never mark the pass as done (CodeRabbit,
+    -- #2993). The pass then defers and stores nothing.
+    local okList, names = pcall(listFiles, dir)
+    if not okList or type(names) ~= "table" then
+      walk.failed = true
+      walk.sources = {}
+      return true
+    end
+    for _, name in ipairs(names) do
+      if name ~= "." and name ~= ".." and name:sub(1, 2) ~= "._" then
+        local child = rel == "" and name or (rel .. "/" .. name)
+        if name:find(".", 1, true) == nil then
+          walk.pending[#walk.pending + 1] = child
+        elseif name:sub(-4) == ".lua" then
+          walk.out[#walk.out + 1] = child
+        end
+      end
+    end
+    return false
+  end
+  walk.out = {}
+  return walk
+end
+
+-- The whole listing in one call (for tests and the desktop; the radio uses newSourceWalk per tick).
+function M.collectSources(listFiles, root)
+  local walk = M.newSourceWalk(listFiles, root)
+  while not walk.step() do end
+  return walk.sources
+end
+
 return M

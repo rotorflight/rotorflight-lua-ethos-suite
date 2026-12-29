@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -239,44 +238,6 @@ def copy_sound_pack(stage_scripts_dir: Path, lang: str) -> None:
     print(f"[package] Copied audio {source} -> {dest}")
 
 
-# The build identity file, written beside the suite files. lib/luac_cache.lua compares it with the
-# identity stored next to the bytecode, so bytecode from another build is never loaded (#2977).
-BUILD_IDENTITY_FILE = "build.txt"
-
-
-# The sources the background bytecode pass compiles (#2977), one relative path per line.
-LUAC_FILES = "luac_files.lua"
-
-
-def write_luac_file_list(folder_root: Path) -> int:
-    """Write luac_files.lua: a table of every .lua of the suite folder, as lib/bus.lua style paths.
-    A Lua table is read with one loadfile, so the radio does not split a text list in one callback."""
-    paths = sorted(
-        p.relative_to(folder_root).as_posix()
-        for p in folder_root.rglob("*.lua")
-        if p.is_file() and p.name != LUAC_FILES
-    )
-    lines = ["return {"] + [f'  "{path}",' for path in paths] + ["}"]
-    (folder_root / LUAC_FILES).write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
-    return len(paths)
-
-
-def write_build_identity(folder_root: Path, version: str) -> str:
-    """Write build.txt: a digest over the version and every file of the suite folder."""
-    digest = hashlib.sha256()
-    digest.update(version.encode("utf-8") + b"\0")
-    for path in sorted(folder_root.rglob("*")):
-        if not path.is_file() or path.name == BUILD_IDENTITY_FILE:
-            continue
-        rel = path.relative_to(folder_root).as_posix()
-        digest.update(rel.encode("utf-8") + b"\0")
-        digest.update(path.read_bytes())
-        digest.update(b"\0")
-    identity = f"{digest.hexdigest()[:16]}-{version}"
-    (folder_root / BUILD_IDENTITY_FILE).write_bytes((identity + "\n").encode("utf-8"))
-    return identity
-
-
 def build_package_root(
     stage_scripts_dir: Path, package_root: Path, package_dir: str, folder: str
 ) -> None:
@@ -426,10 +387,6 @@ def main() -> int:
             args.artifact_version,
         )
         build_package_root(stage_scripts_dir, package_root, args.package_dir, args.folder)
-        count = write_luac_file_list(package_root / args.folder)
-        print(f"[package] Bytecode source list: {count} files")
-        identity = write_build_identity(package_root / args.folder, args.artifact_version)
-        print(f"[package] Build identity {identity}")
 
         files = collect_files(package_root)
         manifest_files = build_manifest_file_selectors(files, args.folder)

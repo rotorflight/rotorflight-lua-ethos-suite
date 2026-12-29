@@ -83,6 +83,70 @@ do
   check("empty list: nothing next", cache.nextToCompile({}, statFn) == nil)
 end
 
+-- Source list from the card: a directory listing only, no build file.
+do
+  local tree = {
+    ["R"] = {"main.lua", "lib", "app", ".", "..", "README.txt", "._main.lua", "bus.luac"},
+    ["R/lib"] = {"bus.lua", "._bus.lua", "sub", "."},
+    ["R/lib/sub"] = {"deep.lua"},
+    ["R/app"] = {"page.lua", "gfx"},
+    ["R/app/gfx"] = {"icon.png", "x.luac"},
+  }
+  local function listFiles(path) return tree[path] end
+  local got = cache.collectSources(listFiles, "R")
+  local want = {"app/page.lua", "lib/bus.lua", "lib/sub/deep.lua", "main.lua"}
+  local same = #got == #want
+  for i = 1, #want do if got[i] ~= want[i] then same = false end end
+  check("sources: .lua files, sorted, relative to root", same, table.concat(got, " "))
+  check("sources: a missing folder gives no files", #cache.collectSources(function() return nil end, "R") == 0)
+  check("sources: a file name is not walked into", #cache.collectSources(function(p) if p == "R" then return {"x.png"} end return nil end, "R") == 0)
+  check("pass identity is a fixed scheme name", type(cache.PASS_IDENTITY) == "string" and cache.PASS_IDENTITY ~= "")
+end
+
+-- The walk takes one directory per step, and no step comes near the radio's 20 000 instruction limit.
+do
+  local tree = {R = {}}
+  for d = 1, 80 do
+    tree.R[#tree.R + 1] = "d" .. d
+    local names = {"f1.lua"}
+    for f = 2, 14 do names[#names + 1] = "f" .. f .. ".png" end
+    tree["R/d" .. d] = names
+  end
+  local function listFiles(p) return tree[p] end
+  local walk = cache.newSourceWalk(listFiles, "R")
+  local steps, worst, done = 0, 0, false
+  repeat
+    local n = 0
+    debug.sethook(function() n = n + 1 end, "", 1)
+    done = walk.step()
+    debug.sethook()
+    steps = steps + 1
+    if n > worst then worst = n end
+  until done
+  check("walk: one directory per step (root + 80 + finish)", steps == 82, "steps " .. steps)
+  check("walk: worst step far below 20000 instructions", worst < 2000, "worst " .. worst)
+  check("walk: all 80 sources found", walk.sources ~= nil and #walk.sources == 80)
+end
+
+-- A missing suite folder is a failed walk, not an empty suite.
+do
+  local walk = cache.newSourceWalk(function() return nil end, "R")
+  check("walk: unreadable root fails", walk.step() == true and walk.failed == true)
+end
+
+-- An unreadable subdirectory, or a listing that raises, fails the whole walk: a partial list must
+-- never mark the pass as done (CodeRabbit, #2993).
+do
+  local tree = {R = {"sub", "a.lua"}}
+  local walk = cache.newSourceWalk(function(p) return tree[p] end, "R")
+  while not walk.step() do end
+  check("walk: an unreadable subdirectory fails the whole walk", walk.failed == true and #walk.sources == 0)
+
+  local raising = cache.newSourceWalk(function(p) if p == "R" then return {"sub"} end error("boom") end, "R")
+  while not raising.step() do end
+  check("walk: a listing that raises fails the whole walk", raising.failed == true and #raising.sources == 0)
+end
+
 print(string.format("%d checks, %d failed", checks, failures))
 if failures > 0 then os.exit(1) end
 print("ALL CHECKS PASSED")
