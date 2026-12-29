@@ -161,6 +161,62 @@ local function runAudioSwitches() audioSwitches.wakeup(protocol) end
 local function runStatusToasts() statusToasts.wakeup() end
 local function runSimSensors() simSensors.wakeup() end
 
+-- Background bytecode pass (#2977): one source per step, and only while the model is known to be
+-- disarmed. The session tells us through session.update.
+local luacPass = nil
+-- Facts that last until the radio restarts. They sit at the top of this chunk, which an unload does
+-- not run again: unloadTask throws the task's state away, and a reloaded task must still know them
+-- (CodeRabbit, #2987). There is no shared suite table (main.lua) to keep them in.
+local BOOT_FACTS = {seenArmed = false, restartNeeded = false}
+local function bootFacts()
+  return BOOT_FACTS
+end
+local luacState = {isArmed = nil, connected = false, seenArmed = BOOT_FACTS.seenArmed}
+local function luacIdle()
+  return requireModule("lib/luac_pass.lua").idle(luacState)
+end
+local function onSessionForLuac(snapshot)
+  if type(snapshot) ~= "table" then return end
+  luacState.isArmed = snapshot.isArmed
+  luacState.connected = snapshot.connected == true
+  if snapshot.isArmed == true or snapshot.armedUnconfirmed == true then
+    luacState.seenArmed = true
+    bootFacts().seenArmed = true
+  end
+end
+-- The pass reports to the dashboard over "luac.progress": after every compile, and every five
+-- seconds while a restart is still needed, so a dashboard opened later gets the notice too.
+local luacLastPublish = -math.huge
+local function publishLuacProgress(result)
+  local processed, total = luacPass.progress()
+  -- A pass of this boot that compiled, or the sources loaded at boot: the notice holds until the
+  -- radio restarts, also when this task was unloaded and a new pass finds the bytecode in place.
+  if luacPass.restartNeeded() then bootFacts().restartNeeded = true end
+  local state = {
+    running = result == "compiled",
+    processed = processed,
+    total = total,
+    restartNeeded = bootFacts().restartNeeded,
+  }
+  state.notice = requireModule("lib/luac_pass.lua").notice(state)
+  luacLastPublish = os.clock()
+  bus.publish("luac.progress", state)
+end
+-- Set while the last published state was "compiling": the pass then has to say when it pauses, or
+-- the dashboard keeps the progress banner through the pause (CodeRabbit, #2987).
+local luacShowingProgress = false
+local function runLuacPass()
+  if luacPass == nil then luacPass = requireModule("lib/luac_precompile.lua").new(luacIdle) end
+  local result = nil
+  if not luacPass.isDone() then result = luacPass.step() end
+  local settled = result ~= nil and result ~= "compiled" and result ~= "done" and luacShowingProgress
+  if result == "compiled" then luacShowingProgress = true end
+  if settled or result == "done" then luacShowingProgress = false end
+  if result == "compiled" or result == "done" or settled or (bootFacts().restartNeeded and os.clock() - luacLastPublish >= 5) then
+    publishLuacProgress(result)
+  end
+end
+
 local function registerSubtasks()
   scheduler:clear()
   scheduler:add("transport_recheck", TRANSPORT_RECHECK_INTERVAL, checkTransportChange)
@@ -171,6 +227,7 @@ local function registerSubtasks()
   scheduler:add("audio_events", 0.25, runAudioEvents)
   scheduler:add("audio_switches", 0.25, runAudioSwitches)
   scheduler:add("status_toasts", 0.25, runStatusToasts)
+  scheduler:add("luac_pass", 0.25, runLuacPass)
   -- Only ever loadfile'd in taskInit, behind its own simulation check -- see
   -- tasks/sim_sensors.lua's own header for why it costs nothing otherwise.
   if simSensors then
@@ -373,6 +430,8 @@ end
 local appOpen = false
 local function onAppState(state)
   appOpen = state ~= nil and state.running == true
+  -- The bytecode pass waits while the tool is open (Motor Override, the setup wizard).
+  luacState.toolOpen = appOpen
 end
 
 local function startTask()
@@ -381,6 +440,7 @@ local function startTask()
   bus.subscribe("settings.update", onSettingsUpdate)
   bus.subscribe("msp.request", onMspRequest)
   bus.subscribe("app.state", onAppState)
+  bus.subscribe("session.update", onSessionForLuac)
 end
 
 -- Called by another suite's task once this one's tick is stale. Lets go of
@@ -393,6 +453,9 @@ local function unloadTask()
   bus.unsubscribe("settings.update", onSettingsUpdate)
   bus.unsubscribe("msp.request", onMspRequest)
   bus.unsubscribe("app.state", onAppState)
+  bus.unsubscribe("session.update", onSessionForLuac)
+  luacPass = nil
+  luacState = {isArmed = nil, connected = false, seenArmed = BOOT_FACTS.seenArmed}
   -- A module the tool or the dashboard asked for too stays, with its
   -- subscriptions; it is not loaded again, so nothing is added twice.
   for i = 1, #capturedSubscriptions, 3 do

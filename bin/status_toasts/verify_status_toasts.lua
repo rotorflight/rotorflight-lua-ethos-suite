@@ -184,14 +184,18 @@ check("the background task schedules it",
 
 local dashboard = read("widgets/dashboard.lua")
 local footer = dashboard:match("local function drawFooterAlert%(widget, w, h%)(.-)\nend")
-check("the dashboard footer alert is found", footer ~= nil)
-if footer then
+local statusAlert = dashboard:match("local function drawStatusAlert%(widget, w, h%)(.-)\nend")
+check("the dashboard footer alert and its status alert are found", footer ~= nil and statusAlert ~= nil)
+if footer and statusAlert then
+  -- The status alert moved into drawStatusAlert (#2977): the background-task banner comes first in
+  -- drawFooterAlert, then the status alert is called, and inside it the toast check comes before the draw.
   local missing = footer:find("msg_background_task_missing_title", 1, true)
-  local skip = footer:find("toastAvailable()", 1, true)
-  local current = footer:find(".current(widget)", 1, true)
+  local call = footer:find("drawStatusAlert(widget, w, h)", 1, true)
+  local skip = statusAlert:find("toastAvailable()", 1, true)
+  local current = statusAlert:find(".current(widget)", 1, true)
   check("the background-task banner is kept", missing ~= nil)
   check("the alert banner is skipped when system.toast exists (after the background-task banner)",
-    missing and skip and missing < skip)
+    missing and call and skip and missing < call)
   check("and before the alert is drawn", skip and current and skip < current)
 end
 

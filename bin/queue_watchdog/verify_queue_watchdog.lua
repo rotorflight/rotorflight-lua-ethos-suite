@@ -142,8 +142,9 @@ do
       and background:find("  registerSubtasks()", 1, true) ~= nil
       and select(2, background:gsub("\n  registerSubtasks()", "")) == 3,
     select(2, background:gsub("\n  registerSubtasks()", "")) .. " call sites")
-  check("the task keeps its three bus subscriptions",
-    select(2, background:gsub("bus%.subscribe%(", "")) == 3)
+  -- Four: the bytecode pass (#2977) also listens to session.update, to know whether the model is armed.
+  check("the task keeps its four bus subscriptions",
+    select(2, background:gsub("bus%.subscribe%(", "")) == 4)
   check("taskInit still loads sim_sensors only in the simulator",
     orderPin(background, "if system.getVersion().simulation == true then",
              "simSensors = simSensors or requireModule(\"tasks/sim_sensors.lua\")"))

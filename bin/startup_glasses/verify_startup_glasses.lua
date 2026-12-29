@@ -143,6 +143,8 @@ local startupStore = {
 }
 env.package.loaded["rfsuite.lib.require"] = function(path)
   if path == "lib/settings_store.lua" then return startupStore end
+  -- lib/luac_loader.lua: main.lua loads the bytecode loader at boot (#2977). It does nothing here.
+  if path == "lib/luac_loader.lua" then return {installFromCard = function() return false end} end
   -- The real module: the widget gate reads the Ethos version through system.getVersion().
   if path == "lib/ethos_version.lua" then return requireModule(path) end
   assert(path == "tasks/background.lua" or path == "app/tool.lua"
