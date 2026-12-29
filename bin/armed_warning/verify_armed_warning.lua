@@ -238,15 +238,18 @@ end
 -- One full paint, retried over wakeups until the theme has drawn something.
 -- Returns false, and records a failed check, when the paint raises or never draws.
 -- The drawing checks after it must not pass against an empty or partial record.
+-- The splash the dashboard shows while it is still loading (#2973) is not the theme:
+-- a frame drawn with dashboardShowLoading set is discarded, and the next one recorded
+-- from empty.
 local function paintFrame()
-  rects, texts = {}, {}
   for _ = 1, 20 do
+    rects, texts = {}, {}
     local ok, err = pcall(descriptor.paint, state)
     if not ok then
       check("paint: the dashboard paints without error", false, err)
       return false
     end
-    if #rects > 0 then return true end
+    if #rects > 0 and state.dashboardShowLoading ~= true then return true end
     descriptor.wakeup(state)
   end
   check("paint: the dashboard draws within 20 wakeups", false)

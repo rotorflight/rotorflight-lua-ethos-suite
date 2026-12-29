@@ -42,7 +42,6 @@ local getParam = utils.getParam
 local resolveThemeColor = utils.resolveThemeColor
 local prepareTextLayout = utils.prepareTextLayout
 local paintTextLayout = utils.paintTextLayout
-local lastValue = 0
 
 function render.invalidate(box)
     box._cfg = nil
@@ -93,9 +92,10 @@ function render.wakeup(box)
     local value
     if telemetryActive and session and session.modelPreferences then
         value = rfsuite.ini.getvalue(session.modelPreferences, "general", "totalflighttime")
-        lastValue = value
     else
-        value = lastValue or 0
+        -- Last total seen while connected, held on the widget (session.totalFlightLast)
+        -- so it survives a release of this module (#2973).
+        value = session and session.totalFlightLast or 0
     end
 
     local displayValue

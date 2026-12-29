@@ -22,7 +22,8 @@ local context = {
   },
   session = {
     modelPreferences = {},
-    timer = {live = 0},
+    timer = {live = 0, last = 0},
+    totalFlightLast = 0,
     isConnected = false,
     isArmed = false,
   },
@@ -2295,6 +2296,21 @@ function context.setWidget(widget)
   modelPrefs.general.lastflighttime = widget and widget.modelStats and widget.modelStats.lastflighttime or 0
   modelPrefs.battery.smartfuel_model_type = widget and widget.smartfuelModelType or 0
   context.flightmode.current = widget and widget.flightmodeState or "preflight"
+  -- The last flight time and total seen while connected live on the widget, so
+  -- they survive a release of this module before a tool opens (#2973). Taken on
+  -- every connected update, zero included, as objects/time/flight.lua and total.lua
+  -- did with their own copy: a newly connected model with no total shows 0, not the
+  -- previous model's.
+  if widget then
+    if context.session.isConnected then
+      widget.flightTimeLast = tonumber(widget.timerLive) or 0
+      widget.totalFlightLast = tonumber(context.ini.getvalue(modelPrefs, "general", "totalflighttime")) or 0
+    elseif context.flightmode.current ~= "postflight" then
+      widget.flightTimeLast = 0
+    end
+  end
+  context.session.timer.last = widget and widget.flightTimeLast or 0
+  context.session.totalFlightLast = widget and widget.totalFlightLast or 0
 end
 
 context.widgets.dashboard.utils = utils
