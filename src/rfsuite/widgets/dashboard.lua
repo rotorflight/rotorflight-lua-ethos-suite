@@ -1608,6 +1608,9 @@ local function markForRebuild(widget)
   -- below; it starts over, and only after the first frame (see wakeup()).
   widget.dashboardEverPainted = false
   resetDashboardPrewarm(widget)
+  -- A partial frame's retry cursor points into the engine that is freed below; the
+  -- new engine starts at the first box, as after requestThemeReload().
+  resetDashboardPaintRetry(widget)
   widget.loadingLogo = nil
   requestPaint(widget)
 end
@@ -2224,7 +2227,10 @@ local function paint(widget)
   if paintDashboard(widget, w, h) == false then
     -- Until the first frame after a (re)build is drawn, the splash stays: the bar can be
     -- full while the engine's first pass still runs, and that gap was blank before.
-    if widget.dashboardShowLoading == true then
+    -- Not over a partial frame: when the theme's paint stopped at the instruction limit,
+    -- the engine continues from that box on the next paint and skips what it already
+    -- drew, so the splash must not erase it in between.
+    if widget.dashboardShowLoading == true and widget.dashboardPaintRetryPending ~= true then
       drawLoadingScreen(widget, w, h)
       drawFocusFrame(w, h)
       -- The armed bar and the footer warning do not wait for the theme (#2973): they

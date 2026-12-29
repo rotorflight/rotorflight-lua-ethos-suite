@@ -627,5 +627,52 @@ do
     paintFrame() and state.dashboardShowLoading ~= true)
 end
 
+-- 8. A partial frame and a tool opening (#2973). When the theme's paint stops at the
+--    instruction limit, the engine continues from that box on the next paint and skips
+--    what it drew before, so the splash must not be drawn over that partial frame. A tool
+--    opening while a retry is pending starts the new engine at the first box.
+--    The splash is recognised by its bar: 6 px high, on the grey (60, 60, 60) track.
+do
+  local function splashDrawn()
+    for _, r in ipairs(rects) do
+      local c = r.color
+      if type(c) == "table" and c.r == 60 and c.g == 60 and c.b == 60 and r.h == 6 then return true end
+    end
+    return false
+  end
+  setArmed(false)
+  state.dashboardPaintRetryPending = true
+  state.dashboardPaintRetryIndex = 2
+  bus.publish("tool.opening", {})
+  check("tool opened during a retry: the retry cursor starts over",
+    state.dashboardPaintRetryPending ~= true and state.dashboardPaintRetryIndex == nil)
+
+  rects, texts = {}, {}
+  pcall(descriptor.paint, state)
+  check("rebuilding: the splash is drawn", splashDrawn())
+  for _ = 1, 20 do
+    if state.dashboardWarm == true then break end
+    descriptor.wakeup(state)
+  end
+  check("rebuilding: the dashboard is warm again", state.dashboardWarm == true)
+
+  local engine = package.loaded["rfsuite.widgets.dashboard.engine"]
+  check("rebuilding: the engine is loaded again", engine ~= nil)
+  if engine then
+    local realPaint = engine.paint
+    engine.paint = function()
+      engine.paint = realPaint
+      error("Max instructions count reached", 0)
+    end
+    rects, texts = {}, {}
+    local ok = pcall(descriptor.paint, state)
+    check("partial frame: paint returns without error", ok)
+    check("partial frame: the engine waits to continue it", state.dashboardPaintRetryPending == true)
+    check("partial frame: the splash is not drawn over it", not splashDrawn())
+    check("after the retry: the dashboard draws its theme",
+      paintFrame() and state.dashboardShowLoading ~= true)
+  end
+end
+
 print(string.format("\n%d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)
