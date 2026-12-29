@@ -758,15 +758,30 @@ local function runTests()
   realArming.release(function(m) queue[#queue + 1] = m end, key27)
   local sent27 = seqOf(queue)
   queue = {}
-  now = 7.0
+  now = 12.0
   sessionTick()
-  check("27a. a release not yet answered is sent again by the session tick",
+  check("27a. a release not yet answered is sent again by the session tick, after its in-flight window",
     sent27 == "ARM_BLOCK 0" and seqOf(queue) == "ARM_BLOCK 0", "first: " .. sent27 .. ", then: " .. seqOf(queue))
   pump(nil)
   queue = {}
-  now = 9.0
+  now = 14.0
   sessionTick()
   check("27b. once answered, the session tick sends nothing more", seqOf(queue) == "", "queued: " .. seqOf(queue))
+
+  -- 27c. A release that is never answered is not handed to the queue again every second: the queue
+  -- does not deduplicate, and each unanswered request holds its place for several reply windows.
+  openPage()
+  now = 5.0
+  local _, key27c = realArming.hold(nil, nil)
+  realArming.release(function(m) queue[#queue + 1] = m end, key27c)
+  queue = {}
+  for t = 6, 17 do
+    now = t
+    sessionTick()
+  end
+  check("27c. an unanswered release is handed to the queue again only after the in-flight window",
+    #queue <= 2, "published in 12 ticks: " .. #queue)
+  queue = {}
 
   -- 24. The wizard is open on A, B answers on the same link and takes the block sent again.
   -- Closing the wizard must release B.

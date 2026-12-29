@@ -58,6 +58,11 @@ local curProtocol, curModule, curBoard = nil, nil, nil
 local holders, owed, epochs = {}, {}, {}
 -- When the last release was sent. Retries are at most RETRY_SECONDS apart.
 local sentAt = 0
+-- Per link key: when the release for it was last handed to the queue, while no answer or error has
+-- come back. The queue does not deduplicate, and an unanswered request holds its place for about
+-- six reply windows, so a release is handed over again only after that (CodeRabbit, #2967).
+local RELEASE_IN_FLIGHT_SECONDS = 6.0
+local inFlightAt = {}
 -- Per link (protocol and RF module bay, no MCU id), while no board id has been read on it:
 --   pending[link].blocked is true when a block went out; pending[link].holds lists the
 --   holds taken then. attribute() moves both to the key of the id read next.
@@ -158,13 +163,16 @@ local function sendRelease(publish, key)
   local myEpoch = epochs[key] or 0
   sentAt = os.clock()
   owed[key] = nextSeq()
+  inFlightAt[key] = sentAt
   -- The debt stays until the release is answered. Cleared before the send, a late answer to an
   -- earlier request could confirm this release, which then never took effect, and nothing would
   -- send it again (CodeRabbit, #2967). A block sent on this link since then holds the bit now, so
   -- neither answer touches the debt of that block.
   publish(M.buildWriteMessage(false, function()
+    inFlightAt[key] = nil
     if (epochs[key] or 0) == myEpoch then owed[key] = nil end
   end, function()
+    inFlightAt[key] = nil
     if (epochs[key] or 0) == myEpoch then owed[key] = nextSeq() end
   end))
 end
@@ -175,7 +183,10 @@ function M.retryOwed(publish)
   if next(owed) == nil or os.clock() - sentAt < RETRY_SECONDS then return end
   if curProtocol == nil or curBoard == nil then return end
   local key = linkKey(curProtocol, curModule, curBoard)
-  if owed[key] then sendRelease(publish, key) end
+  if not owed[key] then return end
+  local since = inFlightAt[key]
+  if since ~= nil and os.clock() - since < RELEASE_IN_FLIGHT_SECONDS then return end
+  sendRelease(publish, key)
 end
 
 -- What lib/msp_arming_hold.lua needs of the state kept here. The pages' half (hold, release,
