@@ -83,6 +83,26 @@ do
   check("empty list: nothing next", cache.nextToCompile({}, statFn) == nil)
 end
 
+-- Source list from the card: a directory listing only, no build file.
+do
+  local tree = {
+    ["R"] = {"main.lua", "lib", "app", ".", "..", "README.txt", "._main.lua", "bus.luac"},
+    ["R/lib"] = {"bus.lua", "._bus.lua", "sub", "."},
+    ["R/lib/sub"] = {"deep.lua"},
+    ["R/app"] = {"page.lua", "gfx"},
+    ["R/app/gfx"] = {"icon.png", "x.luac"},
+  }
+  local function listFiles(path) return tree[path] end
+  local got = cache.collectSources(listFiles, "R")
+  local want = {"app/page.lua", "lib/bus.lua", "lib/sub/deep.lua", "main.lua"}
+  local same = #got == #want
+  for i = 1, #want do if got[i] ~= want[i] then same = false end end
+  check("sources: .lua files, sorted, relative to root", same, table.concat(got, " "))
+  check("sources: a missing folder gives no files", #cache.collectSources(function() return nil end, "R") == 0)
+  check("sources: a file name is not walked into", #cache.collectSources(function(p) if p == "R" then return {"x.png"} end return nil end, "R") == 0)
+  check("pass identity is a fixed scheme name", type(cache.PASS_IDENTITY) == "string" and cache.PASS_IDENTITY ~= "")
+end
+
 print(string.format("%d checks, %d failed", checks, failures))
 if failures > 0 then os.exit(1) end
 print("ALL CHECKS PASSED")

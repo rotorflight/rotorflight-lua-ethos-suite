@@ -13,11 +13,13 @@ local M = {}
 -- The progress of an unfinished pass (see lib/luac_pass.lua): identity, next index, failed sources.
 local PROGRESS_PATH = "SCRIPTS:/rfsuite.user/luac_progress.txt"
 
--- The source list is a Lua table (luac_files.lua), loaded with one loadfile: no text is split here.
--- nil when it cannot be loaded: the pass then defers and stores nothing (CodeRabbit, #2987), so a
--- build whose list is missing is never marked as done.
+-- The source list is read from the card: every .lua below the suite folder (cache.collectSources).
+-- nil when the folder cannot be read: the pass then defers and stores nothing (CodeRabbit, #2987),
+-- so an unreadable folder is never marked as done.
 local function sourceList()
-  local ok, list = pcall(function() return loadfile(loader.SUITE_DIR .. "luac_files.lua")() end)
+  local ok, list = pcall(function()
+    return cache.collectSources(system.listFiles, loader.SUITE_DIR:sub(1, -2))
+  end)
   if ok and type(list) == "table" then return list end
   return nil
 end
@@ -32,8 +34,9 @@ end
 
 -- A new pass. idleFn() returns true when compiling may run (disarmed and known).
 function M.new(idleFn)
-  local build = loader.readText(loader.SUITE_DIR .. "build.txt")
-  local installed = build and build:match("^%s*(.-)%s*$") or nil
+  -- The scheme name, not a build file: the pass compiles on every radio, whatever installer put the
+  -- sources there. Timestamps decide per file (cache.stale), the stored name decides a full pass.
+  local installed = cache.PASS_IDENTITY
   local stored = loader.parseStored(loader.readText(loader.STORED_PATH))
   local files = sourceList()
   return pass.new({
