@@ -27,7 +27,7 @@ local suite = ...
 local parts = suite.load("parts.lua")
 ```
 
-`init.lua` itself is handed nothing. A theme without `contract` is loaded as before and is handed nothing either.
+`contract = 1` stands in `init.lua` itself, not in a file it loads. `init.lua` is handed nothing. A theme without `contract` is loaded as before and is handed nothing either.
 
 The number rises when a theme can rely on something more or on something else. A suite goes on serving every lower
 number. Something that is to go is announced here a release before it does. `suite.contract` is the number of the
@@ -43,7 +43,7 @@ suite has is not run: the Default theme takes its place.
 | `dir` | The theme's folder, ending in `/`. |
 | `load(file)` | What the file returned. It is run with the same `suite`, and what it returned is kept for all phases until the theme is loaded anew. A file that is missing or fails raises here and is not kept. A file that returns nothing is run at each call. |
 | `run(file, ...)` | What the file returned, run anew and not kept. It is handed `suite` and whatever else is given. For a page that is let go when it closes. |
-| `image(file)` | A picture from the theme's folder, or from a full path such as `suite.logo("dark")`. See [Pictures](#pictures). |
+| `image(file)` | On the dashboard only. A picture from the theme's folder, or from a full path such as `suite.logo("dark")`. See [Pictures](#pictures). |
 | `logo(scheme)` | The full path of the Rotorflight logo for a `"light"` or a `"dark"` ground. |
 | `state` | What the helicopter and the radio are doing. See [State](#state). |
 | `getSensor(name)` | A reading and its unit, for example `local volts, unit = suite.getSensor("voltage")`. `nil` while nothing was read and without a link. Temperatures come in the pilot's unit. |
@@ -188,7 +188,7 @@ The page is *Settings* → *Dashboard* → *Settings*. The dashboard loads the t
 
 ## When something goes wrong
 
-- A file for a phase that is missing or fails while it loads: the Default theme is drawn in that phase until the theme is
+- In a theme of the pilot's own, a file for a phase that is missing or fails while it loads: the Default theme is drawn in that phase until the theme is
   loaded anew. If `init.lua` fails, in all of them.
 - An error in a box, in `tap` or in `swipe` ends that call alone. If `boxes` is a function and
   fails, nothing is drawn, what the suite lays over a theme included.

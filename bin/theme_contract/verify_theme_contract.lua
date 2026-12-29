@@ -19,6 +19,10 @@ local CONTRACT, DASHBOARD, PAGE = "widgets/dashboard/theme_contract.lua", "widge
 local MUTATIONS = {
   {"the declaration", DASHBOARD, 'if def and type(def.contract) == "number" then', "if def then def.contract = 1"},
   {"the declaration on the settings page", PAGE, "if declared then", "if true then declared = 1"},
+  {"a load from before the caches were emptied", DASHBOARD, "if clears ~= themeClears then return loadThemeDef(theme) end", ""},
+  {"a failed load from before the caches were emptied", DASHBOARD, "if clears ~= themeClears then return", "if def and clears ~= themeClears then return"},
+  {"a touch that keeps no layout", CONTRACT, 'local WEAK = {__mode = "v"}', "local WEAK = {}"},
+  {"a later contract on the settings page", PAGE, "if not suite then\n", "if false then\n"},
   {"a contract of a later suite", CONTRACT, "if wanted > CONTRACT then", "if false then"},
   {"other themes' manifests on the settings page", PAGE, 'line:find("contract", 1, true) ~= nil', "true"},
   {"a number on the settings page", PAGE, 'return type(contract) == "number" and contract or nil', "return contract and 1 or nil"},
@@ -43,7 +47,7 @@ local MUTATIONS = {
   {"asking for a paint with the picture", DASHBOARD, "themeContract.makeRoom(widget) or", ""},
   {"a paint of every dashboard behind it", CONTRACT, "rooms ~= (widget.themeRooms or 0)", "rooms ~= (contract.seen or 0) contract.seen = rooms"},
   {"asking twice in one paint", CONTRACT, "asked[file] and roomWanted or", ""},
-  {"the first manifest stands", DASHBOARD, "if themeDefs[theme] then return themeDefs[theme] end\n  themeSuites", "themeSuites"},
+  {"the first manifest stands", DASHBOARD, "if themeDefs[theme] then return themeDefs[theme] end\n  if clears", "if clears"},
   {"a pause between two tries", CONTRACT, "clock() + PICTURE_RETRY", "0"},
   {"another try later", CONTRACT, "clock() + PICTURE_RETRY", "math.huge"},
   {"a move that begins a touch", CONTRACT, "(value == TOUCH_MOVE and not (from and now - from.at < TOUCH_GAP))", "false"},
@@ -68,7 +72,7 @@ local MUTATIONS = {
   {"paints that take turns", CONTRACT, "if box <= widget.themePaintBox or", "if box ~= widget.themePaintBox then widget.themePaints = 0 end if box == widget.themePaintBox or"},
   {"a paint that gets on", CONTRACT, "if box <= widget.themePaintBox or widget.themePaintBox == 0 then", "if true then"},
   {"saving only on the settings page", CONTRACT, "settings and dashboard.savePreference or nil", "dashboard.savePreference"},
-  {"suite for the settings page", PAGE, "(assert(themeContract.create(declared, dashboardContext, dashboardThemes.path(theme.key), dir, true)))", "()"},
+  {"suite for the settings page", PAGE, "themeModule = assert(loadfile(theme.configure))(suite)", "themeModule = assert(loadfile(theme.configure))()"},
 }
 
 if arg[1] ~= "--run" then
@@ -118,7 +122,7 @@ end
 -- The themes
 -- ---------------------------------------------------------------------------
 T = {}   -- what the themes report
-local MANIFEST = 'T.initArgs = select("#", ...) if T.pauseInit then T.pauseInit = false coroutine.yield() end return {contract = 1, preflight = "ground.lua", inflight = "flight.lua", postflight = "ground.lua", armed_badge = "left"}'
+local MANIFEST = 'T.initArgs = select("#", ...) if T.pauseInit then T.pauseInit = false coroutine.yield() elseif T.inits then T.inits = T.inits + 1 end return {contract = 1, preflight = "ground.lua", inflight = "flight.lua", postflight = "ground.lua", armed_badge = "left"}'
 local FILES = {
   ["plain/init.lua"] = 'T.initArgs = select("#", ...) return {suite = 5, stopped = true, preflight = "ground.lua", inflight = "ground.lua", postflight = "ground.lua"}',
   ["plain/ground.lua"] = 'T.plain = select("#", ...) T.drawn = "plain" return {boxes = {}, tap = function() T.plainTap = true end}',
@@ -683,6 +687,39 @@ do
   D.session({isArmed = true, flightState = "inflight"})
   D.tick(12)
   check(paused and T.sharedRuns == 1 and T.shared and T.sharedInFlight == T.shared, "a manifest that is read twice at a time leaves one suite", T.sharedRuns)
+
+  -- The caches are emptied while init.lua is paused, and nothing is loaded meanwhile
+  D.session()
+  D.bus.publish("settings.update", D.requireModule("lib/settings_store.lua").load())
+  T.pauseInit, T.inits, paused = true, 0, nil
+  for _ = 1, 12 do
+    H.advance(0.05)
+    local _, co = D.call("wakeup")
+    paused = co
+    if paused then break end
+  end
+  D.bus.publish("settings.update", D.requireModule("lib/settings_store.lua").load())
+  if paused then coroutine.resume(paused) end
+  check(paused and T.inits == 1, "a manifest from before the caches were emptied is read again", T.inits)
+
+  -- The same with a manifest that fails: Default does not stay once the file is right again
+  local manifest = FILES["mine/init.lua"]
+  FILES["mine/init.lua"] = "coroutine.yield() error('half a file')"
+  D.bus.publish("settings.update", D.requireModule("lib/settings_store.lua").load())
+  for _ = 1, 12 do
+    H.advance(0.05)
+    local _, co = D.call("wakeup")
+    paused = co
+    if paused then break end
+  end
+  FILES["mine/init.lua"] = manifest
+  D.bus.publish("settings.update", D.requireModule("lib/settings_store.lua").load())
+  if paused then coroutine.resume(paused) end
+  T.drawn = nil
+  D.tick(12)
+  check(paused and T.drawn, "a manifest that failed before the caches were emptied does not leave Default behind")
+  D.tick(12)
+  D.touch({DOWN, 100, 90})
   local layout = T.layout
   T.suite, T.drawn, T.shared, T.sharedInFlight = nil, nil, nil, nil
   D.bus.publish("settings.update", D.requireModule("lib/settings_store.lua").load())
@@ -722,6 +759,9 @@ do
     return ok, err
   end
   T.initArgs = nil
+  FILES["later/configure.lua"] = "T.laterConfigure = true return {configure = function() end}"
+  local quiet, why = openPage("later")
+  check(quiet and not T.laterConfigure, "the settings of a theme that needs a later contract are not opened, without an error", why)
   local ok, err = openPage("plain")
   check(T.initArgs == nil, "the manifest of a theme without a contract is not run there")
   check(ok and T.plainConfigure == 0, "the configure.lua of a theme without a contract is handed nothing", err or T.plainConfigure)

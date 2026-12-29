@@ -35,6 +35,9 @@ local DRAWING = {
 
 local contract = {}
 
+-- What a widget remembers of a touch names a layout and does not keep it.
+local WEAK = {__mode = "v"}
+
 -- There is one flight controller, so every theme and every dashboard reads the same table.
 local state = {units = {}, fuelLevels = {low = 30, critical = 15}}
 
@@ -171,6 +174,9 @@ function contract.create(wanted, context, path, dir, settings)
     return picture
   end
 
+  -- Room is made between the dashboard's paints, so pictures are the dashboard's alone.
+  if settings then suite.image = nil end
+
   function suite.standardHeaderBoxes()
     return utils.standardHeaderBoxes(nil, nil, nil, context.preferences.general.txbatt_type)
   end
@@ -188,7 +194,7 @@ function contract.touch(widget, layout, value, x, y)
   -- window. So a move begins a new touch where none is going on. A touch belongs to one layout.
   if from and from.layout ~= layout then from = nil end
   if value == TOUCH_START or (value == TOUCH_MOVE and not (from and now - from.at < TOUCH_GAP)) then
-    from = {layout = layout, x = x, y = y}
+    from = setmetatable({layout = layout, x = x, y = y}, WEAK)
   end
   widget.themeTouch = from
   if not from then return false end
@@ -201,7 +207,7 @@ function contract.touch(widget, layout, value, x, y)
       from.over = false
     elseif wide >= SWIPE_MIN_DX and wide > high then
       from.over = true
-      widget.themeGesture = {layout = layout, name = "swipe", dx < 0 and "left" or "right"}
+      widget.themeGesture = setmetatable({layout = layout, name = "swipe", dx < 0 and "left" or "right"}, WEAK)
     end
   end
   if value == TOUCH_START then return false end
@@ -209,7 +215,7 @@ function contract.touch(widget, layout, value, x, y)
     widget.themeTouch = nil
     if from.over == nil and not from.moved then
       if not layout.tap then return false end
-      widget.themeGesture = {layout = layout, name = "tap", from.x, from.y}
+      widget.themeGesture = setmetatable({layout = layout, name = "tap", from.x, from.y}, WEAK)
     end
   end
   -- over: true for a swipe that was handed on, false for a touch that is not the theme's.

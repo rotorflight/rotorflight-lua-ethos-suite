@@ -72,6 +72,8 @@ local dashboardEngine = nil
 -- theme that did the `suite` its files are run with, or false once the theme is given up.
 local themeContract = nil
 local themeSuites = {}
+-- Counts the times the caches were emptied, for a load that Ethos paused meanwhile.
+local themeClears = 0
 local loadedTheme = nil
 local loadedState = nil
 local systemToolHandle = nil
@@ -213,6 +215,7 @@ local function clearThemeCache()
   for key in pairs(stateDefs) do stateDefs[key] = nil end
   for key in pairs(stateOwners) do stateOwners[key] = nil end
   for key in pairs(themeSuites) do themeSuites[key] = nil end
+  themeClears = themeClears + 1
   loadedTheme = nil
   loadedState = nil
 end
@@ -301,6 +304,7 @@ local function loadThemeDef(theme)
     return themeDefs[theme]
   end
   local dir, isUser = dashboardThemes.dir(theme)
+  local clears = themeClears
   local def, suite, err
   if isUser then
     def, err = loadUserChunk(dir, "init.lua")
@@ -312,6 +316,10 @@ local function loadThemeDef(theme)
     suite, err = themeContract.create(def.contract, ensureDashboardContext(), dashboardThemes.path(theme), dir)
     if not suite then def = nil end
   end
+  -- Ethos can pause this wakeup() at a load and run others: the first result stands, and one from before
+  -- the caches were emptied is not kept.
+  if themeDefs[theme] then return themeDefs[theme] end
+  if clears ~= themeClears then return loadThemeDef(theme) end
   if not def then
     print("[dashboard] user theme " .. theme .. " not loaded, using Default: " .. tostring(err))
     def = loadThemeDef(dashboardThemes.DEFAULT_KEY)
@@ -321,8 +329,6 @@ local function loadThemeDef(theme)
   end
   def.user = isUser or nil
   def.dir = dir
-  -- Ethos can pause this wakeup() at a load and run the one of another dashboard: the first result stands.
-  if themeDefs[theme] then return themeDefs[theme] end
   themeSuites[theme] = suite
   themeDefs[theme] = def
   loadedTheme = theme
@@ -2516,7 +2522,7 @@ local function wakeup(widget)
     if gesture then
       widget.themeGesture = nil
       -- The layout can have changed since the touch.
-      if widget.themeTouchKey and stateDefs[widget.themeTouchKey] == gesture.layout then
+      if gesture.layout and widget.themeTouchKey and stateDefs[widget.themeTouchKey] == gesture.layout then
         dashboardContext.setWidget(widget)
         setDashboardPreferences(widget, widget.themeTouchKey:match("^(.+):"))
         themeContract.deliver(gesture)

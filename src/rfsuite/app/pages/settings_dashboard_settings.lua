@@ -235,9 +235,14 @@ local function open(opts)
     if declared then
       -- A theme with a contract takes `suite` from its first line (docs/dashboard-theme-contract.md).
       local themeContract = assert(loadfile("widgets/dashboard/theme_contract.lua"))()
+      local suite, err = themeContract.create(declared, dashboardContext, dashboardThemes.path(theme.key), dir, true)
+      if not suite then
+        print("[settings] theme " .. theme.key .. " not opened: " .. err)
+        return
+      end
       dashboardContext.widgets.dashboard.setPreferences(settingsStore.dashboardTheme(settings, theme.key))
       themeContract.refresh({settingsSnapshot = settings})
-      themeModule = assert(loadfile(theme.configure))(assert(themeContract.create(declared, dashboardContext, dashboardThemes.path(theme.key), dir, true)))
+      themeModule = assert(loadfile(theme.configure))(suite)
     else
       themeModule = assert(loadfile(theme.configure))()
     end
