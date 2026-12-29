@@ -2224,8 +2224,16 @@ local function paint(widget)
   if paintDashboard(widget, w, h) == false then
     -- Until the first frame after a (re)build is drawn, the splash stays: the bar can be
     -- full while the engine's first pass still runs, and that gap was blank before.
-    if widget.dashboardShowLoading == true then drawLoadingScreen(widget, w, h) end
-    drawFocusFrame(w, h)
+    if widget.dashboardShowLoading == true then
+      drawLoadingScreen(widget, w, h)
+      drawFocusFrame(w, h)
+      -- The armed bar and the footer warning do not wait for the theme (#2973): they
+      -- need only the widget's own state, and draw over the splash as over a theme.
+      drawArmedWarning(widget, w, h)
+      drawFooterAlert(widget, w, h)
+    else
+      drawFocusFrame(w, h)
+    end
     requestPaint(widget)
     invalidateWidgetGlobal(widget)
     return

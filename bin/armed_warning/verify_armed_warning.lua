@@ -589,5 +589,43 @@ do
   check("failed paint: no side kept from the frame before, the label is centred", labelCentred())
 end
 
+-- 7. A tool opening frees the dashboard, and it rebuilds behind the splash (#2973). The
+--    armed bar and the footer banner do not wait for the theme: both are drawn over the
+--    splash frame as over a theme frame. The footer is the Lua pass's restart notice,
+--    shown while the background task reports in.
+do
+  local FOOTER_TEXT = "@i18n(app.msg_luac_restart)@"
+  local function hasText(s)
+    for _, t in ipairs(texts) do
+      if t.text == s then return true end
+    end
+    return false
+  end
+  setArmed(true)
+  state.luacNotice = {notice = "restart"}
+  state.taskStatusAt = os.clock()
+  paintFrame()
+  check("theme frame, armed: the red bar is drawn", redRects().bar)
+  check("theme frame: the footer banner is drawn", hasText(FOOTER_TEXT))
+
+  bus.publish("tool.opening", {})
+  check("tool opened: the dashboard rebuilds behind the splash",
+    state.dashboardShowLoading == true and state.dashboardWarm ~= true)
+  state.taskStatusAt = os.clock()
+  rects, texts = {}, {}
+  local ok, err = pcall(descriptor.paint, state)
+  check("splash frame: the dashboard paints without error", ok, err)
+  check("splash frame: the splash is still showing", state.dashboardShowLoading == true)
+  local splash = redRects()
+  check("splash frame, armed: the red bar is drawn across the top edge", splash.bar)
+  check("splash frame, armed: the Armed label is drawn", hasLabel())
+  check("splash frame: the footer banner is drawn", hasText(FOOTER_TEXT))
+
+  state.luacNotice = nil
+  state.taskStatusAt = os.clock()
+  check("after the splash: the dashboard draws its theme again",
+    paintFrame() and state.dashboardShowLoading ~= true)
+end
+
 print(string.format("\n%d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)
