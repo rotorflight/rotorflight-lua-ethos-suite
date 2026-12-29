@@ -21,6 +21,7 @@ are described in the [README](../README.md).
 | [dashboard/controls.md](dashboard/controls.md) | The dashboard widget's toolbar and slide-down info panel: gestures, keys, and what each row shows. |
 | [i18n-locales.md](i18n-locales.md) | Supported languages, locale codes, and translation workflows. |
 | [memory-and-module-lifecycle.md](memory-and-module-lifecycle.md) | Ethos Lua runtime memory architecture, closure caches, GC behavior, and lifecycle management. |
+| [heap-budget.md](heap-budget.md) | The CI heap budget check: what its figures mean, how to read a failure, and how to recalibrate a budget. |
 | [reference/storage.md](reference/storage.md) | What RFSuite stores on the SD card, where, and how a save survives the radio being switched off mid-write. |
 
 ## How page documentation is organized

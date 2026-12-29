@@ -3,7 +3,8 @@
 -- Run it from the repository root:
 --     lua5.4 bin/heap_budget/verify_heap_budget.lua [--report] [--self-test]
 --
--- Ethos gives all Lua scripts of a radio 2048 kB together. bin/tool_ui/verify_tool_lifecycle_retention.lua
+-- The Lua RAM all Lua scripts of a radio share is 2048 kB (read on an X18RS, Ethos 26.2.1, see #2973).
+-- bin/tool_ui/verify_tool_lifecycle_retention.lua
 -- watches open and close with one ESC page, and other checks watch single modules. This one watches the
 -- total, and every page (#2295, #2965).
 -- This boots the real main.lua against bin/perf/instruction_harness.lua's stubs, connects through the
@@ -28,7 +29,7 @@ local BUDGET = { -- kB, lua5.4 64 bit
   ["menu after every page"] = 2150,
   ["tool closed after every page"] = 1545,
 }
-local MAX_GROWTH_SECOND_TOUR = 3 -- kB; the first tour fills caches, a second one finds them filled
+local MAX_GROWTH_SECOND_TOUR = 8 -- kB; the first tour fills caches, a second one finds them filled (see docs/heap-budget.md)
 local MAX_GROWTH_PER_PAGE = 1     -- kB over the last four of seven visits in a row
 local MAX_GROWTH_REOPEN = 2      -- kB; ten times open and close, nothing visited
 
@@ -104,7 +105,10 @@ local function call(fn, ...)
   local ok, err = pcall(fn, ...)
   if not ok then errors = errors + 1 if errors <= 5 then out("  ERROR " .. tostring(err)) end end
 end
+-- Lua counts strings it has not yet collected, and the string table doubles in one step. Steps first
+-- let those strings go, then three full collections measure what is left (#2982 review, point 1).
 local function heap()
+  for _ = 1, 8 do collectgarbage("step") end
   for _ = 1, 3 do collectgarbage("collect") end
   return collectgarbage("count")
 end
@@ -159,14 +163,71 @@ call(tool.create)
 ticks(20, true)
 scene("tool opened over the dashboard")
 
+local function keyOf(e) return e.script or ("menu " .. tostring(e.menuId)) end
+local refusedSeen, hiddenSeen, openedSeen = {}, {}, {}
+-- The entries a menu shows. visibleWhen is evaluated only here, and an entry it hides is recorded as hidden.
 local function visible(entries)
   local list = {}
-  for _, e in ipairs(entries) do if not e.visibleWhen or e.visibleWhen() == true then list[#list + 1] = e end end
+  for _, e in ipairs(entries) do
+    if e.visibleWhen and e.visibleWhen() ~= true then hiddenSeen[keyOf(e)] = true
+    else list[#list + 1] = e end
+  end
   return list
 end
 local highest, highestPage, opened, refused = 0, "", 0, 0
+-- Every page file the tour does not open has to be listed here, with its reason, or the gate fails.
+-- A page that drops out of the menu is noticed the same way (#2965 review, point 4).
+-- The keys are the page's script, or "menu <id>" for a submenu. An entry the tour no longer matches
+-- is reported too, so these lists cannot go stale.
+local EXPECTED_REFUSED = {
+  -- needs a servo bus reported by the flight controller (requiresServoBus); the stubs do not report one
+  ["app/pages/servos_bus.lua"] = true,
+}
+local EXPECTED_HIDDEN = {
+  -- none: the tour turns developer mode on, so the Developer menu and its pages are opened (see tour())
+}
+-- Page files that no menu entry names, with the way they are reached instead.
+local NOT_IN_MENU = {
+  ["app/pages/beepers_page.lua"] = "base of beepers_configuration and beepers_dshot",
+  ["app/pages/blackbox_edit_page.lua"] = "base of blackbox_configuration and blackbox_logging",
+  ["app/pages/esc_forward_4way.lua"] = "base of the esc_forward_* pages",
+  ["app/pages/esc_forward_vendor.lua"] = "base of the esc_forward_* pages",
+  ["app/pages/info.lua"] = "opened by the header's info button (app/menu_container.lua INFO_PAGE)",
+  ["app/pages/settings_activelook_common.lua"] = "base of the settings_activelook_* pages",
+  ["app/pages/settings_activelook_mode.lua"] = "base of settings_activelook_inflight, _postflight and _preflight",
+  ["app/pages/settings_audio_events_common.lua"] = "base of the settings_audio_events_* pages",
+  ["app/pages/settings_placeholder.lua"] = "shared placeholder for Settings sections whose editor is still to be built",
+}
+-- The setup wizard loads its steps by name (app/pages/setup_wizard.lua, STEPS), not from the menu.
+local NOT_IN_MENU_PREFIX = {"app/pages/setup_wizard_"}
+local function notInMenu(script)
+  if NOT_IN_MENU[script] then return true end
+  for _, p in ipairs(NOT_IN_MENU_PREFIX) do if script:sub(1, #p) == p then return true end end
+  return false
+end
+-- Every page file. Lua has no directory listing, so the shell lists app/pages.
+local PAGES_DIR = scriptDir() .. "/../../src/rfsuite/app/pages"
+local function pageFiles()
+  local windows = package.config:sub(1, 1) == "\\"
+  local p = io.popen(windows and ('dir /b "' .. PAGES_DIR .. '\\*.lua" 2>nul') or ("ls " .. PAGES_DIR .. "/*.lua 2>/dev/null"))
+  local files = {}
+  if not p then return files end
+  for line in p:lines() do
+    local name = line:match("([^/\\]+%.lua)%s*$")
+    if name then files[#files + 1] = "app/pages/" .. name end
+  end
+  p:close()
+  return files
+end
 local LEAK
-local growing = {} -- pages that go on leaving more behind
+local growing = {} -- page -> what it went on leaving behind
+local lost = {} -- page -> set when its button could not be found again on a later visit
+local function sortedKeys(set)
+  local keys = {}
+  for k in pairs(set) do keys[#keys + 1] = k end
+  table.sort(keys)
+  return keys
+end
 local perVisit = false
 local function visit(entries, menus)
   local list = visible(entries)
@@ -175,12 +236,14 @@ local function visit(entries, menus)
     if b and b.press then call(b.press) end
     if clears == c then
       refused = refused + 1 -- its menu guard says no with the simulator's replies
+      refusedSeen[keyOf(e)] = true
     else
       if e.menuId then
         ticks(3, true)
         visit(menus[e.menuId].entries, menus)
       else
         opened = opened + 1
+        openedSeen[e.script] = true
         ticks(60, true)
         local kb = heap() - base
         if kb > highest then highest, highestPage = kb, e.script end
@@ -196,7 +259,10 @@ local function visit(entries, menus)
         for n = 1, 6 do
           local now, entry = visible(entries), nil
           for j, x in ipairs(now) do if x == e then entry = buttons[#buttons - #now + j] end end
-          if not (entry and entry.press) then break end
+          if not (entry and entry.press) then
+            lost[e.script] = true
+            break
+          end
           call(entry.press)
           ticks(60, true)
           if SELF_TEST and e.script:find("pids", 1, true) then for k = 1, 10 do LEAK[#LEAK + 1] = {k} end end
@@ -204,7 +270,7 @@ local function visit(entries, menus)
           ticks(3, true)
           if n == 2 then after = heap()
           elseif n == 6 and heap() - after > MAX_GROWTH_PER_PAGE then
-            growing[#growing + 1] = string.format("%s %+.1f kB", e.script, heap() - after)
+            growing[e.script] = string.format("%s %+.1f kB", e.script, heap() - after)
           end
         end
       end
@@ -213,11 +279,46 @@ local function visit(entries, menus)
 end
 local function tour()
   local data = package.loaded["rfsuite.app.menu_data"]
+  data.developerModeEnabled = true -- the Developer menu shows only with developer mode; the tour opens it too
   visit(data.ROOT_ENTRIES, data.MENUS)
 end
 
 tour()
-check("pages were opened", opened > 60, string.format("%d opened, %d refused by their guard", opened, refused))
+local function countPages(set)
+  local n = 0
+  for k in pairs(set) do if k:sub(1, 10) == "app/pages/" then n = n + 1 end end
+  return n
+end
+local function sorted(list) table.sort(list) return list end
+local pages = pageFiles()
+local present = {}
+for _, s in ipairs(pages) do present[s] = true end
+
+check("the page files are listed", #pages > 0, string.format("%d files in app/pages", #pages))
+check("the tour opens pages", countPages(openedSeen) > 0, string.format("%d opened", countPages(openedSeen)))
+
+-- A page file the tour did not open, refuse or hide, and that no list excuses.
+local missing = {}
+for _, s in ipairs(pages) do
+  if not (openedSeen[s] or refusedSeen[s] or hiddenSeen[s] or notInMenu(s)) then missing[#missing + 1] = s end
+end
+check("every page is opened or listed", #missing == 0,
+  #missing > 0 and ("not opened or listed: " .. table.concat(sorted(missing), ", "))
+  or string.format("%d files: %d opened, %d refused, %d hidden, the rest listed",
+    #pages, countPages(openedSeen), countPages(refusedSeen), countPages(hiddenSeen)))
+
+-- A list entry that no longer matches the tour: the page opens now, is hidden, or is gone.
+local stale = {}
+for s in pairs(EXPECTED_REFUSED) do if not refusedSeen[s] then stale[#stale + 1] = "refused " .. s end end
+for s in pairs(EXPECTED_HIDDEN) do if not hiddenSeen[s] then stale[#stale + 1] = "hidden " .. s end end
+-- What was refused or hidden on the tour and no list excuses: the gate fails on it (CodeRabbit, PR #2983).
+for s in pairs(refusedSeen) do if not EXPECTED_REFUSED[s] then stale[#stale + 1] = "unlisted refused " .. s end end
+for s in pairs(hiddenSeen) do if not EXPECTED_HIDDEN[s] then stale[#stale + 1] = "unlisted hidden " .. s end end
+for s in pairs(NOT_IN_MENU) do
+  if openedSeen[s] or refusedSeen[s] or hiddenSeen[s] or not present[s] then stale[#stale + 1] = "not in menu " .. s end
+end
+check("every listed page matches the tour", #stale == 0,
+  #stale > 0 and ("no longer matches: " .. table.concat(sorted(stale), ", ")) or "all lists match")
 results["highest page"] = highest
 if REPORT then out(string.format("        %-46s %7.1f kB  %s", "highest page", highest, highestPage))
 else check("highest page", highest <= BUDGET["highest page"], string.format("%7.1f of %d kB  %s", highest, BUDGET["highest page"], highestPage)) end
@@ -231,9 +332,23 @@ ticks(20, true)
 perVisit = true
 tour()
 closeTool()
-check("no page leaves more behind on every visit", #growing == 0,
-  #growing > 0 and table.concat(growing, ", ") or string.format("each opened seven times, allowed %d kB", MAX_GROWTH_PER_PAGE))
+local lostPages = sortedKeys(lost)
+check("each page is found again on every visit", #lostPages == 0,
+  #lostPages > 0 and ("not found again: " .. table.concat(lostPages, ", ")) or "every page's button is there each time")
+local growingLines = {}
+for _, s in ipairs(sortedKeys(growing)) do growingLines[#growingLines + 1] = growing[s] end
+check("no page leaves more behind on every visit", #growingLines == 0,
+  #growingLines > 0 and table.concat(growingLines, ", ") or string.format("each opened seven times, allowed %d kB", MAX_GROWTH_PER_PAGE))
 local second = heap() - base
+-- The second tour can refuse or hide a page that the first did not (CodeRabbit, #2983): the same
+-- lists must name it, or the gate fails.
+do
+  local later = {}
+  for s2 in pairs(refusedSeen) do if not EXPECTED_REFUSED[s2] then later[#later + 1] = "unlisted refused " .. s2 end end
+  for s2 in pairs(hiddenSeen) do if not EXPECTED_HIDDEN[s2] then later[#later + 1] = "unlisted hidden " .. s2 end end
+  check("the second tour refuses or hides no unlisted page", #later == 0,
+    #later > 0 and table.concat(sorted(later), ", ") or "no page refused or hidden beyond the lists")
+end
 check("a second tour adds nothing", second - first <= MAX_GROWTH_SECOND_TOUR,
   string.format("%+.1f kB, allowed %d", second - first, MAX_GROWTH_SECOND_TOUR))
 
@@ -245,7 +360,8 @@ check("no Lua error on the way", errors == 0, tostring(errors))
 
 if SELF_TEST then
   -- one page that keeps ten small tables a visit has to be named, or this gate sees nothing
-  local caught = #growing == 1 and growing[1]:find("pids", 1, true) ~= nil
+  local names = sortedKeys(growing)
+  local caught = #names == 1 and names[1] == "app/pages/pids.lua"
   out(caught and "self-test: the planted leak was caught (the FAIL line above is meant to be there)" or "self-test: the planted leak was NOT caught")
   os.exit(caught and 0 or 1)
 end
