@@ -6,7 +6,10 @@
 -- gains are the ones the FC restarts its statistics on (issue #2832).
 -- tasks/tune_history.lua reads them at each capture.
 -- Loaded on that first read, not at boot: the boot-resident task does not hold
--- the two codecs before a flight is captured.
+-- the codecs before a flight is captured. The codecs are looked up on each
+-- request rather than kept here: the Tune Advisor page releases them from
+-- package.loaded when it closes, and a cached module table would leave an old
+-- copy alive beside the one the task loads next.
 if package.loaded["rfsuite.lib.tune_history_settings"] then
   return package.loaded["rfsuite.lib.tune_history_settings"]
 end
@@ -15,33 +18,26 @@ local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("
 local bus = requireModule("lib/bus.lua")
 
 local settings = {}
-local entries = nil
-
--- minBytes: the reply must hold every field, or the codec reads the missing
--- bytes as 0 and the flight would carry a tune of zeros
-local function list()
-  if not entries then
-    local rcTuning = requireModule("lib/msp_rc_tuning.lua")
-    local pidProfile = requireModule("lib/msp_pid_profile.lua")
-    local pidTuning = requireModule("lib/msp_pid_tuning.lua")
-    entries = {
-      {codec = rcTuning, minBytes = #rcTuning.encode({})},
-      {codec = pidProfile, minBytes = #pidProfile.encode({})},
-      {codec = pidTuning, minBytes = #pidTuning.encode({})},
-    }
-  end
-  return entries
-end
+local CODEC_PATHS = {"lib/msp_rc_tuning.lua", "lib/msp_pid_profile.lua", "lib/msp_pid_tuning.lua"}
+-- minBytes per index: the reply must hold every field, or the codec reads the
+-- missing bytes as 0 and the flight would carry a tune of zeros. The sizes are
+-- plain numbers and safe to keep; the codec modules themselves are not.
+local MIN_BYTES = {}
 
 -- Asks the FC for setting `index`. onData(data) gets the decoded reply;
 -- onError(reason, refused) is the caller's error handler. A reply too short for
 -- every field is refused: the layout is one this suite does not know.
 function settings.request(index, onData, onError)
-  local entry = list()[index]
-  local msg = entry.codec.buildReadMessage(onData, onError)
+  local codec = requireModule(CODEC_PATHS[index])
+  local minBytes = MIN_BYTES[index]
+  if not minBytes then
+    minBytes = #codec.encode({})
+    MIN_BYTES[index] = minBytes
+  end
+  local msg = codec.buildReadMessage(onData, onError)
   local decode = msg.processReply
   msg.processReply = function(self, buf)
-    if type(buf) ~= "table" or #buf < entry.minBytes then
+    if type(buf) ~= "table" or #buf < minBytes then
       onError("settings reply too short", true)
       return
     end

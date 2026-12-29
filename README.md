@@ -191,14 +191,11 @@ RFSuite has been successfully tested on the following receiver models (with X10,
 
 ### Radio Updater (GUI)
 
-For Windows, Mac & Linux users, a prebuilt GUI updater is available to simplify updating files on the radio without using VS Code or Python.
+The [Rotorflight Radio Updater](https://radio-updater.rotorflight.org/) installs and updates RFSuite for Ethos, and RFSuite and the Rotorflight Lua Scripts for EdgeTX, on the radio's SD card. Models, preferences and logs stay as they are.
 
-- **Download:** https://github.com/rotorflight/rotorflight-lua-ethos-suite-updater/releases
-- Standalone Windows executable (plus macOS/Linux builds)
-- Intended for end users or quick updates
+Open the page, connect the radio in USB storage mode, choose its card and install. If several drives appear, take the first with a `scripts` folder in this order: SD card, internal storage, flash storage. Writing to the card needs Chrome, Edge or Opera. In other browsers the page checks the release and downloads the ZIP, which you unpack by hand into the card's `scripts` folder (the ZIP contains `rfsuite/`).
 
-<img src="https://raw.githubusercontent.com/rotorflight/rotorflight-lua-ethos-suite-updater/master/src/README.png" alt="Updater" width="600">
-
+A desktop app for Windows, macOS and Linux is on the [releases page](https://github.com/rotorflight/radio-updater/releases). On Linux, switching an Ethos radio to storage mode needs a udev rule for the USB device `0483:5750`.
 
 ### Alternative: Manual Installation via FrSky Suite
 

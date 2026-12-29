@@ -75,9 +75,10 @@ local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("
 -- the page closes, as app/page_runtime.lua's unloadPackageKeys does. The
 -- modules the background task also uses are freed only if they were not
 -- already loaded before this visit (app/setup_wizard_ui.lua's notLoaded()
--- pattern). tasks/tune_history.lua looks them up in package.loaded on each
--- use instead of keeping its own reference, so freeing them here while a
--- capture has used them does not leave a second copy behind.
+-- pattern). tasks/tune_history.lua and lib/tune_history_settings.lua look
+-- them up in package.loaded on each use instead of keeping their own
+-- reference, so freeing them here while a capture has used them does not
+-- leave a second copy behind.
 local UNLOAD_PACKAGE_KEYS = {
   "rfsuite.lib.msp_pid_tuning",
   "rfsuite.lib.msp_pid_profile",
@@ -721,6 +722,7 @@ local function open(opts)
   local flights = nil             -- the saved flights, nil until loaded
   local changeLog = nil           -- the Apply record by setting (reader.byKey), loaded with flights
   local loader = nil              -- lib/tune_history_reader.lua while it reads both
+  local deferredLoad = false      -- a load (or record-only read) was asked for while the capture is reading
   local selected = 1              -- index into AXES
   local section = SECTION_CHANGES -- compact screens only
   local actions, whys = {}, {}
@@ -886,8 +888,21 @@ local function open(opts)
       for k in pairs(applied) do applied[k] = nil end
     end
     changeLog = nil
-    -- flights is still nil when this replaces a read that had not finished
-    if mcuId then loader = historyReader.new(mcuId, flights == nil, true) end
+    if mcuId then
+      if capture == "reading" then
+        -- Reading the files now would be thrown away: render() shows the
+        -- capture until it ends. Wait for it, so opening the page, Reload or
+        -- a saved flight during a capture parses the flight files once, after
+        -- the capture has finished, rather than holding them beside it.
+        deferredLoad = true
+      else
+        deferredLoad = false
+        -- flights is still nil when this replaces a read that had not finished
+        loader = historyReader.new(mcuId, flights == nil, true)
+      end
+    else
+      deferredLoad = false
+    end
     render()
   end
 
@@ -920,7 +935,10 @@ local function open(opts)
   local probedFor = nil
 
   local function probe()
-    if disposed or probing or not mcuId or probedFor == mcuId then return end
+    -- The capture owns the MSP queue while it reads and paces its requests so
+    -- telemetry keeps flowing; a probe would compete with them for the same
+    -- command. It is asked once the capture ends (onCaptureState).
+    if disposed or probing or not mcuId or probedFor == mcuId or capture == "reading" then return end
     local support = tuneAdvisor.supportFor(fcVersion)
     if support == false then
       probedFor = mcuId
@@ -968,8 +986,28 @@ local function open(opts)
 
   local function onCaptureState(nextState)
     if disposed or nextState == capture then return end
+    local wasReading = capture == "reading"
     capture = nextState
-    render()
+    if nextState == "reading" then
+      -- Stop a read that is still going, and let it start again when the
+      -- capture ends: the advice is hidden until then.
+      if loader then
+        stopLoad()
+        deferredLoad = true
+      end
+      render()
+      return
+    end
+    if wasReading and deferredLoad then
+      deferredLoad = false
+      -- false keeps flights and applied when this was the Apply record's read.
+      -- A full load() that cleared them before deferring reads them again here
+      -- because flights is nil.
+      load(false)                   -- renders
+    else
+      render()
+    end
+    if wasReading then probe() end
   end
 
   local function unsubscribe()
@@ -1337,7 +1375,7 @@ local function open(opts)
     onSave = confirmApply,
     onReload = function()
       unsupported = false         -- ask again, e.g. after a firmware update
-      load()
+      load()                      -- waits for the capture when it is reading
       probe()
       if headerHandle then headerHandle.focusReload() end
     end,
@@ -1418,11 +1456,12 @@ local function open(opts)
   end
 
   changed()
+  -- Retained: this delivers the capture's current state now, before the
+  -- retained session.update below can start a read or a probe during a capture.
+  bus.subscribe("tune_history.state", onCaptureState)
   -- session.update is retained: this delivers the current aircraft now
   bus.subscribe("session.update", onSession)
   bus.subscribe("tune_history.saved", onSaved)
-  -- Retained: this delivers the capture's current state now
-  bus.subscribe("tune_history.state", onCaptureState)
   if not mcuId then render() end
 end
 

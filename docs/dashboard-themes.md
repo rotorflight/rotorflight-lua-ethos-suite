@@ -187,7 +187,7 @@ Outputs static or telemetry-based text. Subtypes located in `objects/text/`:
 | `telemetry`  | Telemetry value (`source` required).   | –                 |
 | `apiversion` | Shows Rotorflight API version (auto).  | –                 |
 | `craftname`  | Shows current model name (auto).       | –                 |
-| `escstatus`  | Speed controller health in words, coloured by level (auto). | – |
+| `escstatus`  | Speed controller health in words, coloured by level (auto). A protocol that sends no status word (BLHeli32, Hobbywing V4, Castle; BLHeli_S and AM32 likewise, though the firmware sends their signatures only while programming) shows its name instead of NO STATUS. | – |
 | `blackbox`   | Used/total Blackbox storage (auto).    | –                 |
 | `governor`   | Governor state (auto).                 | –                 |
 | `armflags`   | Armed status flags (auto).             | –                 |
@@ -204,7 +204,9 @@ Drawing a dashboard does not add samples.
 The minimum headspeed and the minimum current are taken only while the rotor is under power, so
 the spool-up and the spool-down do not set them: with the flight controller's governor state, after
 2 s in ACTIVE or BYPASS; without it, after the head has turned at 100 rpm or more and been driven
-(throttle at 25 % or more, or current at 1.5 A or more) for 2 s, from the readings of 2 s earlier.
+(throttle at 25 % or more, or current at 1.5 A or more) for 3.5 s. Either way a reading counts 2 s
+after it was taken, and only if the rotor is still under power then. So a throttle cut that the
+governor state reports within 2 s of the cut does not set the minimum; a report that comes later can.
 Until then these two minima read `--`. The maxima and all other values cover the whole flight.
 
 **Common Parameters:**
