@@ -1,0 +1,240 @@
+-- What the suite hands a dashboard theme that says `contract = 1` in its init.lua: `suite`, the
+-- argument each of its other files is run with (`local suite = ...`). docs/dashboard-theme-contract.md
+-- promises what is in it; a name leaves it only after a release that announced so.
+--
+-- One `suite` belongs to one loaded theme and hangs on the theme's definition. What load() keeps
+-- and the pictures hang on it, so they go when the dashboard drops the definition.
+--
+-- Loaded with the first theme that declares a contract, so it costs nothing without one.
+
+-- The version of the contract, on a line of its own: the themes repository reads it from here.
+local CONTRACT = 1
+
+local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local batteryProfileIndex = requireModule("lib/battery_profile_index.lua")
+
+local clock = os.clock
+
+-- The travel of a sideways swipe, and how far a finger may move in a tap.
+local SWIPE_MIN_DX = 50
+local TAP_MAX_TRAVEL = 16
+-- The dashboard's own swipes: GESTURE_MIN_DY and GESTURE_MAX_DX in widgets/dashboard.lua.
+local UPDOWN_MIN_DY = 20
+local UPDOWN_MAX_DX = 40
+-- A finger on the glass sends an event every 16 ms once it has moved.
+local TOUCH_GAP = 0.3
+-- A paint that Ethos stops at the same box this often in a row is given up.
+local PAINT_ATTEMPTS = 3
+-- Seconds before a picture that found no room twice is tried again.
+local PICTURE_RETRY = 5
+
+local DRAWING = {
+  "themeColors", "resolveThemeColor", "resolveFont", "isFullScreen", "drawBoxBackground", "drawArc",
+  "standardHeaderLayout",
+}
+
+local contract = {}
+
+-- There is one flight controller, so every theme and every dashboard reads the same table.
+local state = {units = {}, fuelLevels = {low = 30, critical = 15}}
+
+--- Brings suite.state up to date. The dashboard calls it before it calls a theme.
+function contract.refresh(widget)
+  local general = widget.settingsSnapshot and widget.settingsSnapshot.general or {}
+  local stats = widget.modelStats or {}
+  local battery = widget.batteryConfig or {}
+  -- isArmed is nil while nothing was read and over a lost link. The session remembers whether the
+  -- last answer was "armed" (sessionArmed), also for a dashboard that is opened later.
+  local armed = widget.isArmed == true or (widget.isArmed == nil and widget.sessionArmed == true)
+  local mode = widget.flightmodeState or "preflight"
+  -- The session calls every flight without a link "offline", and "postflight" or "preflight" when the
+  -- link is back until the arm state is read. One that was not landed goes on.
+  if armed and widget.isArmed == nil then mode = "inflight" end
+  state.flightMode = mode
+  state.rfConnected = widget.connected == true
+  state.armed = armed
+  state.armedSeen = armed or widget.isArmed ~= nil
+  state.flightSeconds = widget.timerLive or 0
+  state.lastFlightSeconds = stats.lastflighttime or 0
+  state.totalFlightSeconds = stats.totalflighttime or 0
+  state.flights = stats.flightcount or 0
+  state.craftName = widget.craftName
+  state.mcuId = widget.mcuId
+  -- As tasks/session.lua and lib/live_sensors.lua read them: the active profile's capacity once the
+  -- profile is known, and the counted cells where 0 is configured.
+  local profile = batteryProfileIndex.index0(widget.batteryProfile)
+  local capacity = profile and battery.profiles and tonumber(battery.profiles[profile]) or 0
+  state.batteryCapacity = capacity > 0 and capacity or tonumber(battery.batteryCapacity)
+  local cells = tonumber(battery.cellCount) or 0
+  state.batteryCellCount = cells > 0 and cells or tonumber(widget.telemetryCellCount)
+  state.scheme = lcd.darkMode and lcd.darkMode() and "dark" or "light"
+  state.units.temperature = tonumber(general.temperature_unit) == 1 and "F" or "C"
+end
+
+-- Ethos answers a file that is missing and a store without room alike, with a picture of width 0.
+-- The store takes a dropped picture back only when Lua collects, and Ethos does not start that. So
+-- a picture that found no room asks for room and is tried a second time.
+local shelves = setmetatable({}, {__mode = "k"})
+local roomWanted = false
+-- Counts the times room was made, so that every dashboard is painted again behind it.
+local rooms = 0
+-- Counts the paints, to tell the pictures of the last one from those of another phase or page.
+local paints = 0
+
+--- Makes room for a picture that found none: every picture that the last paint did not ask for is let
+--- go, and Lua collects. True when the widget was not painted since. Called from wakeup(), not from paint().
+function contract.makeRoom(widget)
+  if roomWanted then
+    for pictures in pairs(shelves) do
+      for file, entry in pairs(pictures) do
+        if entry.paint < paints then pictures[file] = nil end
+      end
+    end
+    collectgarbage("collect")
+    -- Not before: Ethos can pause this wakeup() and paint, and image() waits for the room meanwhile.
+    roomWanted = false
+    rooms = rooms + 1
+  end
+  local made = rooms ~= (widget.themeRooms or 0)
+  widget.themeRooms = rooms
+  return made
+end
+
+--- The `suite` of the theme `path` ("user/mine") in the folder `dir`, or nil and the reason for one
+--- that is written for a later version than this one (`wanted`). `settings` is true for the theme's
+--- settings page, the one place where a theme's settings are written.
+function contract.create(wanted, context, path, dir, settings)
+  if wanted > CONTRACT then return nil, "it needs version " .. wanted .. " of the theme contract, this suite has " .. CONTRACT end
+  local dashboard = context.widgets.dashboard
+  local telemetry = context.tasks.telemetry
+  local utils = dashboard.utils
+  local modules, pictures, asked, retryAt = {}, {}, {}, {}
+  shelves[pictures] = true
+  dir = dir .. "/"
+
+  local suite = {
+    contract = CONTRACT,
+    path = path,
+    dir = dir,
+    state = state,
+    getSensorStats = telemetry.getSensorStats,
+    getLanding = telemetry.getLanding,
+    getPreference = dashboard.getPreference,
+    savePreference = settings and dashboard.savePreference or nil,
+  }
+  for i = 1, #DRAWING do suite[DRAWING[i]] = utils[DRAWING[i]] end
+
+  -- Both raise where the file cannot be read or fails.
+  function suite.run(file, ...)
+    return assert(loadfile(dir .. file))(suite, ...)
+  end
+
+  -- Ethos can pause a load and run another callback, so the first result stands.
+  function suite.load(file)
+    if modules[file] == nil then
+      local module = suite.run(file)
+      if modules[file] == nil then modules[file] = module end
+    end
+    return modules[file]
+  end
+
+  function suite.getSensor(name)
+    local value, _, unit = telemetry.getSensor(name)
+    return value, unit
+  end
+
+  function suite.logo(scheme)
+    return "SCRIPTS:/" .. context.config.baseDir .. "/widgets/dashboard/gfx/logo-" .. (scheme == "dark" and "light" or "dark") .. ".png"
+  end
+
+  function suite.image(file)
+    local entry = pictures[file]
+    if entry then
+      entry.paint = paints
+      return entry.picture
+    end
+    if asked[file] and roomWanted or retryAt[file] and clock() < retryAt[file] then return nil end
+    local full = file:find(":", 1, true) and file or dir .. file
+    local picture = nil
+    if os.stat(full) and not utils.isImageTooLarge(full) then picture = lcd.loadBitmap(full) end
+    if picture and picture:width() == 0 then
+      if asked[file] then
+        -- No room behind the collection either: somebody else holds the store.
+        asked[file], retryAt[file] = nil, clock() + PICTURE_RETRY
+      else
+        asked[file], roomWanted = true, true
+      end
+      return nil
+    end
+    asked[file] = nil
+    pictures[file] = {picture = picture, paint = paints}
+    return picture
+  end
+
+  function suite.standardHeaderBoxes()
+    return utils.standardHeaderBoxes(nil, nil, nil, context.preferences.general.txbatt_type)
+  end
+
+  return suite
+end
+
+--- One touch event over a layout that has `tap` or `swipe`. True keeps the event from Ethos.
+-- Up and down are the dashboard's own gestures, so those are let go as soon as they show. The theme
+-- is not called here: Ethos ends an event at 20000 instructions, a wakeup it only pauses. What was
+-- recognized waits in widget.themeGesture.
+function contract.touch(widget, layout, value, x, y)
+  local now, from = clock(), widget.themeTouch
+  -- A busy radio leaves out the start of a quick swipe, and no end comes when the finger leaves the
+  -- window. So a move begins a new touch where none is going on. A touch belongs to one layout.
+  if from and from.layout ~= layout then from = nil end
+  if value == TOUCH_START or (value == TOUCH_MOVE and not (from and now - from.at < TOUCH_GAP)) then
+    from = {layout = layout, x = x, y = y}
+  end
+  widget.themeTouch = from
+  if not from then return false end
+  from.at = now
+  if from.over == nil then
+    local dx, dy = x - from.x, y - from.y
+    local wide, high = math.abs(dx), math.abs(dy)
+    if wide > TAP_MAX_TRAVEL or high > TAP_MAX_TRAVEL then from.moved = true end
+    if high >= UPDOWN_MIN_DY and wide <= UPDOWN_MAX_DX or from.moved and not layout.swipe then
+      from.over = false
+    elseif wide >= SWIPE_MIN_DX and wide > high then
+      from.over = true
+      widget.themeGesture = {layout = layout, name = "swipe", dx < 0 and "left" or "right"}
+    end
+  end
+  if value == TOUCH_START then return false end
+  if value == TOUCH_END then
+    widget.themeTouch = nil
+    if from.over == nil and not from.moved then
+      if not layout.tap then return false end
+      widget.themeGesture = {layout = layout, name = "tap", from.x, from.y}
+    end
+  end
+  -- over: true for a swipe that was handed on, false for a touch that is not the theme's.
+  return from.over ~= false
+end
+
+--- Hands a recognized gesture to the layout it was made on.
+function contract.deliver(gesture)
+  local ok, err = pcall(gesture.layout[gesture.name], gesture[1], gesture[2])
+  if not ok then print("[dashboard] theme " .. gesture.name .. " failed: " .. tostring(err)) end
+end
+
+--- Called before a paint. False when the last ones of this layout were stopped and got no further.
+-- Nothing behind a stopped paint runs, the dashboard's own overlays and its armed warning included.
+-- So the attempt is counted before it, and paintDone() behind the last overlay clears the count.
+function contract.paintStarts(widget, key)
+  paints = paints + 1
+  if widget.themePainting ~= key then widget.themePainting, widget.themePaints, widget.themePaintBox = key, 0, 0 end
+  -- A paint goes on at the box where the last one was stopped, so a later box is progress.
+  local box = widget.dashboardPaintRetryIndex or 1
+  if box <= widget.themePaintBox or widget.themePaintBox == 0 then widget.themePaints = widget.themePaints + 1 end
+  widget.themePaintBox = box
+  return widget.themePaints <= PAINT_ATTEMPTS
+end
+
+function contract.paintDone(widget) widget.themePainting = nil end
+
+return contract

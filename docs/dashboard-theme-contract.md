@@ -1,0 +1,197 @@
+# The contract for dashboard themes
+
+A dashboard theme of a pilot's own lies in `SCRIPTS:/rfsuite.user/dashboard/<folder>/`. Without a contract it reaches
+into the suite's own files, and a change there can break it. A theme that declares the contract is handed one table,
+`suite`, with everything it may rely on. This page is that promise. Boxes and layouts are described in
+[dashboard-themes.md](dashboard-themes.md).
+
+## Declaring it
+
+`init.lua` names the version the theme is written for:
+
+```lua
+return {
+  name = "My Theme",
+  contract = 1,
+  preflight = "ground.lua",
+  inflight = "flight.lua",
+  postflight = "ground.lua",
+  configure = "configure.lua",
+}
+```
+
+Every other file of the theme takes `suite` in its first line:
+
+```lua
+local suite = ...
+local parts = suite.load("parts.lua")
+```
+
+`init.lua` itself is handed nothing. A theme without `contract` is loaded as before and is handed nothing either.
+
+The number rises when a theme can rely on something more or on something else. A suite goes on serving every lower
+number. Something that is to go is announced here a release before it does. `suite.contract` is the number of the
+installed suite, so a theme can ask for it before it uses something newer. A theme that declares a higher number than the
+suite has is not run: the Default theme takes its place.
+
+## What `suite` holds
+
+| `suite.` | What it is |
+| --- | --- |
+| `contract` | The version of the contract this suite keeps. |
+| `path` | The theme as the settings name it: `user/<folder>`, or `system/<folder>` for a theme shipped with the suite. |
+| `dir` | The theme's folder, ending in `/`. |
+| `load(file)` | What the file returned. It is run with the same `suite`, and what it returned is kept for all phases until the theme is loaded anew. A file that is missing or fails raises here and is not kept. A file that returns nothing is run at each call. |
+| `run(file, ...)` | What the file returned, run anew and not kept. It is handed `suite` and whatever else is given. For a page that is let go when it closes. |
+| `image(file)` | A picture from the theme's folder, or from a full path such as `suite.logo("dark")`. See [Pictures](#pictures). |
+| `logo(scheme)` | The full path of the Rotorflight logo for a `"light"` or a `"dark"` ground. |
+| `state` | What the helicopter and the radio are doing. See [State](#state). |
+| `getSensor(name)` | A reading and its unit, for example `local volts, unit = suite.getSensor("voltage")`. `nil` while nothing was read and without a link. Temperatures come in the pilot's unit. |
+| `getSensorStats(name)` | A table with `min`, `max` and `avg` of the flight, `nil` for a name it does not know. Each of the three is `nil` until it was taken: the lowest headspeed and current are taken only under power. Read the table at once and do not keep it. |
+| `getLanding()` | A table with `voltage` and, where the count is known, `cells` as they were at the landing, or `nil`. |
+| `getPreference(key)` | A setting of the theme, `nil` where the pilot has saved none. |
+| `savePreference(key, value)` | In the `write` of `configure.lua` only. Let a key begin with a letter and have letters, digits and `_` only: others can be lost. |
+| `themeColors()` | The colours of the suite's own boxes for the radio's theme, among them `textcolor`, `titlecolor`, `bgcolor`, `panelbg`, `fillcolor`, `fillwarncolor`, `fillcritcolor` and `fillbgcolor`. |
+| `resolveThemeColor(key, color)` | `color` where it is a number, a table `{red, green, blue}` or the name of a colour, nothing where it is `"transparent"`, else the one of these named `key`. |
+| `resolveFont(name, fallback)` | A font by its name, `"FONT_L"`. |
+| `isFullScreen(w, h)` | `true` where a window of about this size is the whole screen, `false` where it is the part below the title bar, `nil` for any other size. |
+| `drawArc(cx, cy, radius, thickness, startAngle, endAngle, color)` | An arc, in degrees, clockwise from the top. |
+| `drawBoxBackground(x, y, w, h, color)` | A filled box, nothing without a colour. |
+| `standardHeaderLayout()`, `standardHeaderBoxes()` | The header of the shipped themes, for `header_layout` and `header_boxes`. |
+
+`getSensor` knows `voltage`, `cell_voltage`, `current`, `watts`, `consumption`, `fuel`, `rpm`, `tailspeed`,
+`throttle_percent`, `esc_load`, `temp_esc`, `temp_mcu`, `bec_voltage`, `altitude`, `link`, `rssi`, `vfr`, `governor` (the
+number of its state), `pid_profile`, `rate_profile` and `battery_profile`, where the flight controller or the receiver
+sends them. `getSensorStats` knows the measured ones.
+
+Other parts of the suite can be reached from Lua, but they change without notice. A theme does not talk to the flight
+controller: its settings belong to the suite's pages, which know when it may be written.
+
+## State
+
+`suite.state` is one table for the whole time. The dashboard brings it up to date before it calls the theme. On the
+theme's settings page only `scheme`, `units` and `fuelLevels` say something.
+
+| `suite.` | What it holds |
+| --- | --- |
+| `state.flightMode` | `"preflight"`, `"armed"` (armed, not flown yet), `"inflight"`, `"postflight"` or `"offline"` (landed, and the link is gone). |
+| `state.rfConnected` | `true` while the flight controller is connected. |
+| `state.armed`, `state.armedSeen` | Whether the model is armed, as last read. While `armedSeen` is `false` nothing was read on this connection, and `armed` being `false` says nothing. |
+| `state.flightSeconds` | The flight timer. |
+| `state.lastFlightSeconds`, `state.totalFlightSeconds`, `state.flights` | The last flight, all flights together, and their number. |
+| `state.craftName`, `state.mcuId` | The name and the id of the flight controller, `nil` until read. A theme that remembers something for a helicopter keeps it by `mcuId`. |
+| `state.batteryCapacity`, `state.batteryCellCount` | The capacity of the active battery profile in mAh and the number of cells, `nil` until read. |
+| `state.fuelLevels` | `low` and `critical`, in percent: at and below them a theme shows the battery yellow and red. 30 and 15. |
+| `state.scheme` | `"dark"` or `"light"`, as the radio's theme is. |
+| `state.units.temperature` | `"C"` or `"F"`, as set on *Settings* → *General*. |
+
+**A link lost in flight** is not a landing. `flightMode` stays `"inflight"` and `rfConnected` is `false`. That holds for every
+model that was armed when the link went, also one that had not taken off, until its arm state is read again. The dashboard
+draws the file for `postflight` then, so that file looks for this case:
+
+```lua
+if suite.state.flightMode == "inflight" and not suite.state.rfConnected then
+  -- the link is lost and the model was armed when it went
+end
+```
+
+There is one helicopter, so two dashboards read the same `suite.state`. They also share what a theme remembers in its
+files, an open page for example. A theme forgets that when it is loaded anew: when a setting is saved, the radio's own
+theme changes, a helicopter with another theme connects or a dashboard is closed.
+
+## Drawing
+
+A theme can describe its screen with the suite's boxes, or draw it with a box of the type `func`:
+
+```lua
+return {
+  boxes = {{
+    type = "func", col = 1, row = 1,
+    paint = function(x, y, w, h)
+      lcd.color(suite.state.scheme == "dark" and lcd.RGB(16, 18, 22) or lcd.RGB(240, 243, 246))
+      lcd.drawFilledRectangle(x, y, w, h)
+    end,
+  }},
+}
+```
+
+Ethos stops a paint after 20000 instructions. From Ethos 26.2 on nothing behind that point runs, not even behind a
+`pcall`. So load files before you draw and keep what is expensive to work out. A paint that gets no further
+in three tries in a row is given up, and the Default theme takes its place in all phases until the
+theme is loaded anew.
+
+While the model is armed, the suite draws a red line along the top edge and hangs its "Armed" label from it, over the theme,
+unless the pilot has switched that off. The label is in the middle. `armed_badge = "left"` or `"right"` in `init.lua` or in
+the file of a phase moves it, so that it does not cover a logo or a value there. Under a header row it stays in the middle.
+
+The dashboard is painted when a value has changed. A theme that moves by itself calls `lcd.invalidate()` in its paint.
+
+## Pictures
+
+Ask for a picture each time you draw it, and do not keep it yourself. `suite.image(file)` loads it the first time and
+keeps it for you, as long as there is room. It returns `nil` where the file is missing, is larger than 250 KiB or finds no room:
+
+```lua
+paint = function(x, y, w, h)
+  local background = suite.image("background.png")
+  if background then lcd.drawBitmap(x, y, background, w, h) end
+end
+```
+
+A picture takes two bytes for each pixel, whatever the size of its file, and all scripts of the radio share 2.5 MB. That
+is three pictures of 800x480. If a picture finds no room, every picture that the last paint did not ask for is given back,
+whatever theme it is of, and the dashboards are painted again. If there is no room then either, the picture is tried again
+by the first paint five seconds later.
+
+## Taps and swipes
+
+A layout can have two functions beside its boxes:
+
+```lua
+return {
+  boxes = boxes,
+  tap = function(x, y) detail = not detail end,
+  swipe = function(direction) page = direction == "left" and 2 or 1 end,
+}
+```
+
+`tap` is handed the place where the finger came down, in the window. `swipe` is handed `"left"` or `"right"` as soon as
+the finger has moved 50 pixels to that side, and further than up or down. Both are called just after the touch, in the dashboard's `wakeup`, so
+`suite.load` may be used in them. The dashboard is painted again behind them. A touch is dropped when another layout is on
+the screen by then.
+
+- Swipes up and down belong to the suite, and so does a touch that begins as one. A theme does not see them, and nothing while the toolbar, the info panel or the
+  battery choice is open.
+- Over a layout with `swipe`, a sideways swipe no longer changes the screens of Ethos. The PAGE key does.
+- Over a layout with `tap`, a tap no longer opens Ethos' menu for the widget. The ENTER key does.
+
+## Settings
+
+The file is always called `configure.lua`. It returns `configure`, which adds its fields to the page, and `write`, which
+is called when the pilot saves:
+
+```lua
+local suite = ...
+local headspeed
+
+return {
+  configure = function()
+    headspeed = tonumber(suite.getPreference("headspeed")) or 2000
+    form.addNumberField(form.addLine("Headspeed"), nil, 500, 4000,
+      function() return headspeed end, function(value) headspeed = value end)
+  end,
+  write = function() suite.savePreference("headspeed", headspeed) end,
+}
+```
+
+The page is *Settings* → *Dashboard* → *Settings*. The dashboard loads the theme anew when they are saved.
+
+## When something goes wrong
+
+- A file for a phase that is missing or fails while it loads: the Default theme is drawn in that phase until the theme is
+  loaded anew. If `init.lua` fails, in all of them.
+- An error in a box, in `tap` or in `swipe` ends that call alone. If `boxes` is a function and
+  fails, nothing is drawn, what the suite lays over a theme included.
+- A `configure.lua` that fails while it loads does not open. If its `configure` fails, the page ends there.
+
+The reason is printed to the log of Ethos.

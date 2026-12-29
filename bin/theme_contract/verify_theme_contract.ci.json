@@ -1,0 +1,7 @@
+{
+  "id": "theme-contract",
+  "name": "A dashboard theme with a contract gets what the contract promises",
+  "step": "Check the contract for dashboard themes",
+  "script": "bin/theme_contract/verify_theme_contract.lua",
+  "rationale": "A theme that says contract = 1 in its init.lua is handed one table, suite, by\nwidgets/dashboard/theme_contract.lua. docs/dashboard-theme-contract.md promises what is in it.\n\nThe harness runs the real dashboard widget and the real settings page on themes written in the\nscript: what a theme's files are handed and when, the state on the ground, in flight, over a lost\nlink and behind the landing, taps and swipes beside the suite's own gestures, pictures when the\npicture store is full, a paint that Ethos stops at its instruction limit, and a load that Ethos\npauses while a settings change empties the caches. A theme without a contract gets nothing of it.\n\n--self-test takes out one piece at a time and requires a check to go red for each."
+}

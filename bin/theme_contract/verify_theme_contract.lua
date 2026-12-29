@@ -1,0 +1,746 @@
+-- Checks what widgets/dashboard/theme_contract.lua promises a dashboard theme that says
+-- `contract = 1` (docs/dashboard-theme-contract.md), on the real dashboard widget.
+--
+-- Run it from anywhere:
+--     lua5.4 bin/theme_contract/verify_theme_contract.lua [--self-test]
+--
+-- The themes are written below and served from SCRIPTS:/rfsuite.user/dashboard. The widget runs on
+-- bin/perf/instruction_harness.lua's Ethos stubs. Two things Ethos does are played with coroutines:
+-- a paint it stops at the instruction limit never goes on, and a wakeup it pauses goes on after
+-- other callbacks have run.
+--
+-- --self-test takes out one piece at a time and requires a check to go red for each.
+
+local DIR = arg[0]:match("^(.*)[/\\]") or "."
+local USER = "SCRIPTS:/rfsuite.user/dashboard/"
+local CONTRACT, DASHBOARD, PAGE = "widgets/dashboard/theme_contract.lua", "widgets/dashboard.lua", "app/pages/settings_dashboard_settings.lua"
+
+-- name, file, text taken out, text put in
+local MUTATIONS = {
+  {"the declaration", DASHBOARD, 'if def and type(def.contract) == "number" then', "if def then def.contract = 1"},
+  {"the declaration on the settings page", PAGE, "if declared then", "if true then declared = 1"},
+  {"a contract of a later suite", CONTRACT, "if wanted > CONTRACT then", "if false then"},
+  {"other themes' manifests on the settings page", PAGE, 'line:find("contract", 1, true) ~= nil', "true"},
+  {"a number on the settings page", PAGE, 'return type(contract) == "number" and contract or nil', "return contract and 1 or nil"},
+  {"no argument for other themes", DASHBOARD, "if themeSuites[theme] then return themeSuites[theme] end", "return themeSuites[theme]"},
+  {"handing over suite", DASHBOARD, "pcall(chunk, ...)", "pcall(chunk)"},
+  {"keeping a loaded file", CONTRACT, "if modules[file] == nil then modules[file] = module end", ""},
+  {"the first result stands", CONTRACT, "if modules[file] == nil then modules[file] = module end", "modules[file] = module"},
+  {"a flight that goes on without a link", CONTRACT, 'if armed and widget.isArmed == nil then mode', "if false then mode"},
+  {"the session's memory of the arm state", DASHBOARD, "widget.sessionArmed = snapshot.armedUnconfirmed == true", ""},
+  {"an arm state that was not read", CONTRACT, "armed or widget.isArmed ~= nil", "true"},
+  {"the active battery profile", CONTRACT, "state.batteryCapacity = capacity > 0 and capacity or", "state.batteryCapacity ="},
+  {"state before the files load", DASHBOARD, "if themeSuites[theme] then\n        dashboardContext", "if false then\n        dashboardContext"},
+  {"the first layout stands", DASHBOARD, "if stateDefs[key] then return stateDefs[key] end\n  stateDefs", "stateDefs"},
+  {"a flight that goes on behind a lost link", CONTRACT, "if armed and widget.isArmed == nil then mode", 'if armed and mode == "offline" then mode'},
+  {"room only behind the collection", CONTRACT, "  if roomWanted then\n    for", "  if roomWanted then\n    roomWanted = false\n    for"},
+  {"a dropped theme's layout", DASHBOARD, "if suite and themeSuites[themeKey(theme)] ~= suite then return stateDef end", ""},
+  {"the logo's ground", CONTRACT, 'scheme == "dark" and "light" or "dark"', 'scheme == "dark" and "dark" or "light"'},
+  {"a picture without room", CONTRACT, "picture:width() == 0", "false"},
+  {"collecting for a picture", CONTRACT, 'collectgarbage("collect")', ""},
+  {"room from other phases", CONTRACT, "if entry.paint < paints then", "if false then"},
+  {"the pictures of this paint", CONTRACT, "if entry.paint < paints then", "if true then"},
+  {"asking for a paint with the picture", DASHBOARD, "themeContract.makeRoom(widget) or", ""},
+  {"a paint of every dashboard behind it", CONTRACT, "rooms ~= (widget.themeRooms or 0)", "rooms ~= (contract.seen or 0) contract.seen = rooms"},
+  {"asking twice in one paint", CONTRACT, "asked[file] and roomWanted or", ""},
+  {"the first manifest stands", DASHBOARD, "if themeDefs[theme] then return themeDefs[theme] end\n  themeSuites", "themeSuites"},
+  {"a pause between two tries", CONTRACT, "clock() + PICTURE_RETRY", "0"},
+  {"another try later", CONTRACT, "clock() + PICTURE_RETRY", "math.huge"},
+  {"a move that begins a touch", CONTRACT, "(value == TOUCH_MOVE and not (from and now - from.at < TOUCH_GAP))", "false"},
+  {"an end to a touch that got lost", CONTRACT, "(from and now - from.at < TOUCH_GAP)", "from"},
+  {"moves for a dashboard that is not seen", DASHBOARD, "or not lcd.isVisible() then", "then"},
+  {"up and down stay the suite's", CONTRACT, "high >= UPDOWN_MIN_DY and wide <= UPDOWN_MAX_DX or", ""},
+  {"one swipe for each gesture", CONTRACT, "if from.over == nil then", "if true then"},
+  {"no tap behind a swipe", CONTRACT, "if from.over == nil and not from.moved then", "if true then"},
+  {"a touch on one layout alone", CONTRACT, "if from and from.layout ~= layout then from = nil end", ""},
+  {"the toolbar over a theme", DASHBOARD, "if widget.toolbarVisible or widget.infoPanelVisible or", "if"},
+  {"handing a gesture over", DASHBOARD, "themeContract.deliver(gesture)", ""},
+  {"the layout a gesture was made on", DASHBOARD, "stateDefs[widget.themeTouchKey] == gesture.layout then", "true then"},
+  {"counting stopped paints", CONTRACT, "return widget.themePaints <= PAINT_ATTEMPTS", "return true"},
+  {"asking again after a stopped paint", DASHBOARD, "or widget.themePainting then", "then"},
+  {"Default from its first box", DASHBOARD, "    resetDashboardPaintRetry(widget)\n    return false", "    return false"},
+  {"a stop behind the theme", DASHBOARD, "  local result = dashboardEngine.paint(widget, def, sdef, state, w, h)\n",
+    "  local result = dashboardEngine.paint(widget, def, sdef, state, w, h)\n  if themeContract then themeContract.paintDone(widget) end\n"},
+  {"the armed warning", DASHBOARD, "if widget.isArmed ~= true then return end", "if true then return end"},
+  {"Default in its place", DASHBOARD, "loaded = loadStateDef(dashboardThemes.DEFAULT_KEY, state)", "loaded = {boxes = {}}"},
+  {"write() on the settings page", PAGE, "if themeModule and themeModule.write then themeModule.write() end", ""},
+  {"a paint that got through", CONTRACT, "function contract.paintDone(widget) widget.themePainting = nil end", "function contract.paintDone() end"},
+  {"paints that take turns", CONTRACT, "if box <= widget.themePaintBox or", "if box ~= widget.themePaintBox then widget.themePaints = 0 end if box == widget.themePaintBox or"},
+  {"a paint that gets on", CONTRACT, "if box <= widget.themePaintBox or widget.themePaintBox == 0 then", "if true then"},
+  {"saving only on the settings page", CONTRACT, "settings and dashboard.savePreference or nil", "dashboard.savePreference"},
+  {"suite for the settings page", PAGE, "(assert(themeContract.create(declared, dashboardContext, dashboardThemes.path(theme.key), dir, true)))", "()"},
+}
+
+if arg[1] ~= "--run" then
+  local lua = os.getenv("LUA") or arg[-1] or "lua5.4"
+  local function run(mutation, quiet)
+    local pipe = assert(io.popen(string.format('%s "%s" --run %d 2>&1', lua, arg[0], mutation)))
+    local text = pipe:read("a")
+    pipe:close()
+    local checks, failed = 0, 0
+    for flag, label in text:gmatch("CHECK (%d) ([^\n]*)") do
+      checks = checks + 1
+      if flag == "0" then failed = failed + 1 end
+      if not quiet then print((flag == "1" and "  ok    " or "  FAIL  ") .. label) end
+    end
+    -- Under a mutation only a check that turned red counts: a run that breaks off proves nothing.
+    if not quiet and not text:find("DONE", 1, true) then
+      failed = failed + 1
+      print("  FAIL  ran to the end\n" .. text:sub(-800))
+    end
+    return failed, checks
+  end
+  print("Dashboard theme contract:")
+  local failed, checks = run(0)
+  print(string.format("\n%d checks, %d failed", checks, failed))
+  if failed > 0 then os.exit(1) end
+  if arg[1] == "--self-test" then
+    print("\nSelf-test (each piece taken out must turn a check red):")
+    local missed = 0
+    for i, mutation in ipairs(MUTATIONS) do
+      local red = run(i, true)
+      print(string.format("  %s  without %s: %d red", red > 0 and "ok  " or "FAIL", mutation[1], red))
+      if red == 0 then missed = missed + 1 end
+    end
+    if missed > 0 then os.exit(1) end
+    print("\nself-test passed")
+  end
+  os.exit(0)
+end
+
+local mutation = MUTATIONS[tonumber(arg[2])]
+local H = dofile(DIR .. "/../perf/instruction_harness.lua")
+local function check(ok, label, detail)
+  H.print(string.format("CHECK %d %s%s", ok and 1 or 0, label, not ok and detail ~= nil and " (" .. tostring(detail) .. ")" or ""))
+end
+
+-- ---------------------------------------------------------------------------
+-- The themes
+-- ---------------------------------------------------------------------------
+T = {}   -- what the themes report
+local MANIFEST = 'T.initArgs = select("#", ...) if T.pauseInit then T.pauseInit = false coroutine.yield() end return {contract = 1, preflight = "ground.lua", inflight = "flight.lua", postflight = "ground.lua", armed_badge = "left"}'
+local FILES = {
+  ["plain/init.lua"] = 'T.initArgs = select("#", ...) return {suite = 5, stopped = true, preflight = "ground.lua", inflight = "ground.lua", postflight = "ground.lua"}',
+  ["plain/ground.lua"] = 'T.plain = select("#", ...) T.drawn = "plain" return {boxes = {}, tap = function() T.plainTap = true end}',
+  ["words/init.lua"] = '-- a later one, contract = 1\nreturn {preflight = "ground.lua"}',
+  ["words/configure.lua"] = 'T.wordsConfigure = select("#", ...) return {configure = function() end}',
+  ["other-kind/init.lua"] = 'local contract = 1 return {contract = "none", preflight = "ground.lua"}',
+  ["lines/init.lua"] = 'return {\n  name = "A--B", contract = -- the first\n    1,\n  preflight = "ground.lua",\n}',
+  ["lines/configure.lua"] = 'T.linesSuite = ... return {configure = function() end}',
+  ["other-kind/configure.lua"] = 'T.otherKind = select("#", ...) return {configure = function() end}',
+  ["later/init.lua"] = 'return {contract = 2, preflight = "ground.lua", inflight = "ground.lua", postflight = "ground.lua"}',
+  ["later/ground.lua"] = 'T.later = true return {boxes = {}}',
+  ["plain/configure.lua"] = 'T.plainConfigure = select("#", ...) return {configure = function() end}',
+  ["mine/init.lua"] = MANIFEST,
+  ["mine/shared.lua"] = "T.sharedRuns = (T.sharedRuns or 0) + 1 return {}",
+  ["mine/ground.lua"] = [[
+    local suite = ...
+    T.suite, T.groundRuns = suite, (T.groundRuns or 0) + 1
+    T.atLoad = {phase = suite.state.flightMode, setting = suite.getPreference("v")}
+    local run = T.groundRuns
+    if T.pauseLoad then T.pauseLoad = false coroutine.yield() end
+    T.shared = suite.load("shared.lua")
+    local layout = {boxes = {{type = "func", col = 1, row = 1, paint = function()
+      T.paints, T.drawn, T.drawnRun = (T.paints or 0) + 1, suite, run
+      if T.stop == 1 then coroutine.yield() end
+      if T.picture then T.got = suite.image(T.picture) end
+      if T.second then T.gotSecond = suite.image(T.second) end
+      if T.twice then T.got = suite.image(T.picture) end
+    end}, {type = "func", x = 0, y = 0, w = 9, h = 9, paint = function() if T.stop == 2 then coroutine.yield() end end}}}
+    layout.tap = function(x, y) T.taps = (T.taps or 0) + 1 T.tapAt = x .. "," .. y T.tapIn = T.callback end
+    layout.swipe = function(direction) T.swipes = (T.swipes or "") .. direction .. " " end
+    T.layout = setmetatable({layout}, {__mode = "v"})
+    return layout]],
+  ["mine/flight.lua"] = 'local suite = ... T.sharedInFlight = suite.load("shared.lua") return {boxes = {}, tap = function() T.flightTap = true end}',
+  ["mine/configure.lua"] = 'T.configureSuite = ... return {configure = function() end, write = function() T.configureSuite.savePreference("v", 8) end}',
+  ["other/init.lua"] = MANIFEST,
+  ["other/ground.lua"] = "return {boxes = {}}",
+  ["other/flight.lua"] = [[
+    local suite = ...
+    return {boxes = {{type = "func", col = 1, row = 1, paint = function()
+      T.otherGot = suite.image("big.png")
+      if not T.otherGot then T.otherEmpty = (T.otherEmpty or 0) + 1 end
+    end}}}]],
+}
+
+local hLoadfile, loads = loadfile, {}
+loadfile = function(path, ...)
+  loads[path] = (loads[path] or 0) + 1
+  local file = tostring(path):sub(1, #USER) == USER and path:sub(#USER + 1)
+  if file then
+    if not FILES[file] then return nil, "cannot open " .. path end
+    return load(FILES[file], "@" .. path)
+  end
+  if mutation and path == mutation[2] then
+    local f = assert(io.open(path, "r"))
+    local source = f:read("a"):gsub("\r\n", "\n")
+    f:close()
+    local from, to = source:find(mutation[3], 1, true)
+    assert(from, "text to take out not found: " .. mutation[1])
+    return load(source:sub(1, from - 1) .. mutation[4] .. source:sub(to + 1), "@" .. path)
+  end
+  return hLoadfile(path, ...)
+end
+
+-- ---------------------------------------------------------------------------
+-- Ethos' picture store: room for one large picture, given back by the collector alone
+-- ---------------------------------------------------------------------------
+lcd.invalidate = function() T.invalid = true end
+local store = setmetatable({}, {__mode = "k"})
+local onCard = {["mine/big.png"] = true, ["mine/more.png"] = true, ["other/big.png"] = true}
+os.stat = function(path)
+  local file = path:sub(1, #USER) == USER and path:sub(#USER + 1)
+  if file and not onCard[file] then return nil end
+  return {size = 1000}
+end
+lcd.loadBitmap = function(path)
+  local held = 0
+  for _ in pairs(store) do held = held + 1 end
+  local wide = held == 0 and 800 or 0
+  local picture = {width = function() return wide end, path = path}
+  if wide > 0 then store[picture] = true end
+  return picture
+end
+
+-- ---------------------------------------------------------------------------
+-- One dashboard
+-- ---------------------------------------------------------------------------
+local function dashboard(settings)
+  for key in pairs(package.loaded) do
+    if key:find("^rfsuite%.") and key ~= "rfsuite.lib.ini" then package.loaded[key] = nil end
+  end
+  H.registered.widgets = {}
+  H.settings = settings
+  T = {}
+  local requireModule = assert(loadfile("lib/require.lua"))()
+  local D = {bus = requireModule("lib/bus.lua"), requireModule = requireModule}
+  requireModule(DASHBOARD).init({})
+  local def = H.registered.widgets[1]
+  D.widget = def.create()
+
+  -- One callback. It comes back as a coroutine where it was left in the middle.
+  function D.call(name, ...)
+    T.callback = name
+    local co = coroutine.create(def[name])
+    local ok, result = coroutine.resume(co, D.widget, ...)
+    T.callback = nil
+    if not ok then D.err = D.err or tostring(result) end
+    return result, coroutine.status(co) == "suspended" and co or nil
+  end
+  function D.create() return def.create() end
+  function D.call2(widget, name, ...)
+    local own = D.widget
+    D.widget = widget
+    local result, co = D.call(name, ...)
+    D.widget = own
+    return result, co
+  end
+  function D.tick(n)
+    for _ = 1, n or 1 do
+      H.advance(0.05)
+      D.call("wakeup")
+      D.call("paint")
+    end
+  end
+  function D.session(fields)
+    local snapshot = H.sessionSnapshot(false)
+    snapshot.flightState = "preflight"
+    for k, v in pairs(fields or {}) do if v == "nil" then snapshot[k] = nil else snapshot[k] = v end end
+    D.bus.publish("session.update", snapshot)
+  end
+  function D.touch(...)
+    local taken
+    for _, e in ipairs({...}) do
+      taken = D.call("event", EVT_TOUCH, e[1], e[2], e[3])
+      -- Ethos sends an event that nobody takes a second time.
+      if taken ~= true then D.call("event", EVT_TOUCH, e[1], e[2], e[3]) end
+    end
+    return taken
+  end
+  return D
+end
+
+local function chosen(theme, extra)
+  local settings = {dashboard = {use_same_theme = true, theme_preflight = "user/" .. theme}}
+  for k, v in pairs(extra or {}) do settings[k] = v end
+  return settings
+end
+local DOWN, MOVE, UP = TOUCH_START, TOUCH_MOVE, TOUCH_END
+
+-- A theme without a contract
+do
+  local D = dashboard(chosen("plain"))
+  D.session()
+  D.tick(12)
+  check(T.drawn == "plain" and T.plain == 0 and T.initArgs == 0 and D.err == nil, "a theme without a contract is handed nothing", D.err)
+  D.touch({DOWN, 100, 100}, {UP, 100, 100})
+  D.tick(2)
+  check(not T.plainTap, "a theme without a contract gets no tap")
+  check(package.loaded["rfsuite.widgets.dashboard.theme_contract"] == nil, "without a contract the module is not loaded")
+end
+
+-- A theme that needs a later contract
+do
+  local D = dashboard(chosen("later"))
+  loads["widgets/dashboard/themes/default/preflight.lua"] = nil
+  D.session()
+  D.tick(12)
+  check(not T.later and loads["widgets/dashboard/themes/default/preflight.lua"] == 1 and D.err == nil, "a theme that needs a later contract is not run, Default stands in its place", D.err)
+end
+
+-- What a theme is handed
+do
+  local D = dashboard(chosen("mine", {["dashboard.user/mine"] = {v = 7}, general = {temperature_unit = 1}}))
+  D.session()
+  D.tick(12)
+  local suite = T.suite
+  check(D.err == nil, "a theme with a contract is drawn without an error", D.err)
+  check(T.initArgs == 0, "init.lua is handed nothing")
+  check(suite and suite.contract == 1 and suite.path == "user/mine" and suite.dir == USER .. "mine/", "suite names the contract, the theme and its folder")
+  if not suite then H.print("DONE") os.exit(0) end
+  check(tonumber(T.atLoad.setting) == 7 and T.atLoad.phase == "preflight", "a file can read the settings and the state as it loads", T.atLoad.setting)
+  check(suite.savePreference == nil, "a theme on the dashboard saves nothing")
+  check(suite.logo("dark"):find("logo-light.png", 1, true) and suite.logo("light"):find("logo-dark.png", 1, true), "the logo for a dark ground is the light one")
+  for _, name in ipairs({"getSensor", "getSensorStats", "getLanding", "getPreference", "themeColors", "resolveThemeColor", "resolveFont",
+      "isFullScreen", "drawBoxBackground", "drawArc", "standardHeaderLayout", "standardHeaderBoxes", "image", "load", "logo"}) do
+    if type(suite[name]) ~= "function" then check(false, "suite." .. name .. " is there") end
+  end
+  check(#suite.standardHeaderBoxes() == 4 and type(suite.standardHeaderLayout()) == "table", "the standard header can be drawn")
+
+  local ok, err = pcall(suite.load, "none.lua")
+  check(not ok and tostring(err):find("none.lua", 1, true), "a file that is missing raises", err)
+  FILES["mine/none.lua"] = "return 5"
+  check(suite.load("none.lua") == 5, "and is read once it is there")
+  FILES["mine/none.lua"] = nil
+  check(suite.load("none.lua") == 5, "a file that was read is kept")
+  FILES["mine/page.lua"] = "local suite, more = ... return {suite, more}"
+  local page, again = suite.run("page.lua", 4), suite.run("page.lua", 4)
+  check(page[1] == suite and page[2] == 4 and page ~= again, "run() keeps nothing and hands on what it is given")
+  FILES["mine/slow.lua"] = "local suite = ... T.slow = (T.slow or 0) + 1 local me = {T.slow} if T.slow == 1 then coroutine.yield() end return me"
+  local slow = coroutine.create(function() return suite.load("slow.lua") end)
+  coroutine.resume(slow)
+  local first = suite.load("slow.lua")
+  local _, second = coroutine.resume(slow)
+  check(first == second and suite.load("slow.lua") == first, "two loads of one file at a time end with one result")
+
+  local state = suite.state
+  check(state.flightMode == "preflight" and state.rfConnected and state.armedSeen and not state.armed, "state on the ground")
+  check(state.batteryCapacity == 5000 and state.batteryCellCount == 6 and state.flights == 3 and state.lastFlightSeconds == 120 and state.totalFlightSeconds == 600
+    and state.craftName == "Bench" and state.mcuId == "abc123", "state has the craft, its battery and its flights")
+  check(state.units.temperature == "F" and state.scheme == "dark" and state.fuelLevels.low == 30 and state.fuelLevels.critical == 15, "state has the pilot's units, scheme and battery levels")
+  D.session({isArmed = "nil"})
+  D.tick(2)
+  check(state.armedSeen == false and state.armed == false, "an arm state that was not read is told apart")
+  D.session({isArmed = true, armedUnconfirmed = true, flightState = "inflight", timerLive = 42})
+  D.tick(4)
+  check(state.flightMode == "inflight" and state.armed and state.flightSeconds == 42, "state in flight")
+  check(T.sharedInFlight == T.shared and T.sharedRuns == 1, "the phases share a loaded file")
+  D.session({connected = false, isArmed = "nil", armedUnconfirmed = true, flightState = "offline"})
+  D.tick(4)
+  check(state.flightMode == "inflight" and state.armed and state.rfConnected == false, "a link lost in flight is still a flight", state.flightMode)
+  D.session({isArmed = "nil", armedUnconfirmed = true, flightState = "postflight"})
+  D.tick(2)
+  local held = state.flightMode
+  D.session({isArmed = "nil", armedUnconfirmed = true})
+  D.tick(2)
+  check(held == "inflight" and state.flightMode == held and state.armed and state.rfConnected, "and still one when the link is back and the arm state is not read yet", state.flightMode)
+  local packs = {cellCount = 0, batteryCapacity = 1800, profiles = {[0] = 5000, 3300}}
+  D.session({batteryConfig = packs, batteryProfile = "nil", telemetryCellCount = 12})
+  D.tick(2)
+  local unknown = state.batteryCapacity
+  D.session({batteryConfig = packs, batteryProfile = 1})
+  D.tick(2)
+  check(unknown == 1800 and state.batteryCapacity == 3300, "the capacity is the active profile's, once that is known", unknown)
+  D.session({batteryConfig = packs, telemetryCellCount = 12})
+  D.tick(2)
+  check(state.batteryCellCount == 12, "cells that are not configured are the counted ones", state.batteryCellCount)
+  D.session({isArmed = false, flightState = "postflight"})
+  D.tick(4)
+  D.session({connected = false, isArmed = "nil", flightState = "offline"})
+  D.tick(4)
+  check(state.flightMode == "offline" and state.armed == false, "a link lost behind the landing is offline", state.flightMode)
+  check(D.err == nil, "no callback raised an error", D.err)
+end
+
+-- A dashboard that is opened while the link of a flight is lost
+do
+  local D = dashboard(chosen("mine"))
+  D.session({connected = false, isArmed = "nil", armedUnconfirmed = true, flightState = "offline"})
+  D.tick(12)
+  local suite = T.suite
+  check(suite and suite.state.flightMode == "inflight" and suite.state.armed, "a dashboard opened later knows that the flight goes on")
+end
+
+-- Touch
+do
+  local D = dashboard(chosen("mine"))
+  D.session()
+  D.tick(12)
+  check(D.touch({DOWN, 100, 90}, {UP, 101, 91}) == true and not T.taps, "a tap is taken and the theme is not called in the event")
+  D.tick()
+  check(T.taps == 1 and T.tapAt == "100,90" and T.tapIn == "wakeup", "the next wakeup hands the tap over, once", T.tapAt)
+  D.touch({DOWN, 400, 100}, {MOVE, 380, 102}, {MOVE, 340, 105})
+  D.tick()
+  D.touch({MOVE, 300, 105}, {MOVE, 200, 105}, {UP, 200, 105})
+  D.tick()
+  D.touch({DOWN, 200, 100}, {MOVE, 260, 102}, {UP, 260, 102})
+  D.tick()
+  check(T.swipes == "left right " and T.taps == 1, "a sideways swipe comes once, with its direction, and is no tap", T.swipes)
+  local moved = D.touch({DOWN, 400, 100}, {MOVE, 380, 101})
+  D.touch({UP, 380, 101})
+  D.tick()
+  check(moved == true and T.swipes == "left right ", "a short sideways move is neither, and Ethos does not get it")
+  H.advance(1)
+  D.touch({MOVE, 100, 100}, {MOVE, 160, 100}, {UP, 160, 100})
+  D.tick()
+  check(T.swipes == "left right right ", "a quick swipe whose start is missing is one", T.swipes)
+  D.touch({DOWN, 100, 100}, {MOVE, 110, 100})
+  H.advance(1)
+  D.touch({MOVE, 300, 100}, {MOVE, 310, 100}, {UP, 310, 100})
+  D.tick()
+  check(T.swipes == "left right right ", "a touch that never ended does not reach into the next one", T.swipes)
+  T.taps = 1
+  lcd.isVisible = function() return false end
+  D.touch({MOVE, 100, 100}, {MOVE, 300, 100}, {UP, 300, 100})
+  lcd.isVisible = function() return true end
+  D.tick()
+  check(T.taps == 1 and T.swipes == "left right right ", "moves over another page are not the theme's")
+  D.session({isArmed = true, flightState = "inflight"})
+  D.tick(4)
+  D.session()
+  D.tick(4)
+  D.touch({DOWN, 100, 90}, {UP, 100, 90})
+  D.session({isArmed = true, flightState = "inflight"})
+  for _ = 1, 4 do D.call("paint") end
+  D.tick(3)
+  check(T.taps == 1 and D.widget.themeTouchKey == "user/mine:inflight", "a tap is not handed over once another layout is on the screen")
+  D.session()
+  D.tick(4)
+  D.touch({DOWN, 100, 90})
+  D.session({isArmed = true, flightState = "inflight"})
+  for _ = 1, 4 do D.call("paint") end
+  D.touch({UP, 100, 90})
+  D.tick(2)
+  check(not T.flightTap and T.taps == 1, "a finger that came down on another layout taps none")
+  D.session()
+  D.tick(4)
+  D.touch({DOWN, 400, 300}, {MOVE, 417, 300}, {MOVE, 425, 270}, {MOVE, 430, 240})
+  check(D.widget.toolbarVisible == true, "a swipe up opens the toolbar")
+  D.touch({UP, 430, 240}, {DOWN, 100, 90}, {UP, 100, 90})
+  D.tick()
+  check(T.taps == 1, "a tap beside the open toolbar is not the theme's")
+  check(D.err == nil, "no touch raised an error", D.err)
+end
+
+-- Pictures
+do
+  local D = dashboard({dashboard = {use_same_theme = false, theme_preflight = "user/mine", theme_inflight = "user/other", theme_postflight = "user/mine"}})
+  D.session()
+  D.tick(12)
+  collectgarbage("stop")
+  T.picture = "none.png"
+  D.session()
+  D.tick(2)
+  check(T.got == nil, "a picture that is missing is nil")
+  T.picture = "big.png"
+  D.session()
+  D.tick(2)
+  check(T.got and T.got.width() == 800 and T.suite.image("big.png") == T.got, "a picture is loaded and kept", T.got)
+  local first = T.got
+  T.second = "more.png"
+  for _ = 1, 4 do D.session() D.tick() end
+  check(T.got == first and T.gotSecond == nil, "a picture on the screen is not given up for a second one")
+  -- No room, asked for twice in one paint: it is tried again behind the collection, not seconds later.
+  T.picture, T.second, T.got, first = "more.png", nil, nil, nil
+  T.twice = true
+  H.advance(6)
+  D.session()
+  D.tick(1)
+  local missing = T.got == nil
+  D.tick(2)
+  check(missing and T.got and T.got.width() == 800, "a picture drawn twice in one paint gets its room at once")
+  -- A paint while Ethos has the collection paused
+  T.got, T.twice, T.picture = nil, nil, "big.png"
+  H.advance(6)
+  D.session()
+  D.tick(1)
+  local hPause = collectgarbage
+  collectgarbage = function(...)
+    if (...) == "collect" then collectgarbage = hPause coroutine.yield() end
+    return hPause(...)
+  end
+  H.advance(0.05)
+  local _, collecting = D.call("wakeup")
+  collectgarbage = hPause
+  D.call("paint")
+  if collecting then coroutine.resume(collecting) end
+  D.tick(2)
+  check(collecting and T.got and T.got.width() == 800, "a paint in the middle of the collection does not put the picture off")
+  T.got = nil
+  D.session({isArmed = true, flightState = "inflight"})
+  D.tick(12)
+  check(T.otherGot and T.otherGot.width() == 800 and T.otherEmpty == 1, "the next phase's theme has its own picture with its second paint", T.otherEmpty)
+
+  -- Somebody else holds the store: no collection for each paint, and the picture comes when there is room.
+  local held = T.otherGot
+  T.otherGot = nil
+  D.session({isArmed = false, flightState = "postflight"})
+  local collections, hCollect = 0, collectgarbage
+  collectgarbage = function(...) if (...) == "collect" then collections = collections + 1 end return hCollect(...) end
+  for _ = 1, 20 do D.session({isArmed = false, flightState = "postflight"}) D.tick() end
+  check(T.got == nil and collections == 1, "a store that stays full is not collected for every paint", collections)
+  held = nil
+  H.advance(6)
+  D.session({isArmed = false, flightState = "postflight"})
+  D.tick(3)
+  check(T.got and T.got.width() == 800, "and the picture comes once there is room")
+  collectgarbage = hCollect
+  collectgarbage("restart")
+  check(D.err == nil and held == nil, "no picture raised an error", D.err)
+end
+
+-- Two dashboards: room that was made for one lets go of pictures of the other
+do
+  local D = dashboard(chosen("mine"))
+  local second = D.create()
+  D.session()
+  D.tick(12)
+  for _ = 1, 12 do H.advance(0.05) D.call2(second, "wakeup") D.call2(second, "paint") end
+  collectgarbage("stop")
+  local held = lcd.loadBitmap("full")
+  T.picture = "big.png"
+  D.session()
+  D.call("wakeup")
+  D.call2(second, "wakeup")
+  D.call("paint")
+  D.call2(second, "paint")
+  held = nil
+  D.widget.needsPaint, second.needsPaint, T.invalid = false, false, false
+  D.call("wakeup")
+  local one = T.invalid
+  T.invalid = false
+  D.call2(second, "wakeup")
+  check(held == nil and one and T.invalid, "both are painted again when there is room for a picture", tostring(one) .. "/" .. tostring(T.invalid))
+  collectgarbage("restart")
+  check(D.err == nil, "two dashboards raised no error", D.err)
+end
+
+-- A paint that Ethos stops: in the first box, in the second, and behind the theme's boxes
+for where = 1, 3 do
+  local D = dashboard(chosen("mine"))
+  D.session()
+  D.tick(12)
+  local hDraw, hRectangle, rectangles, ground = lcd.drawText, lcd.drawFilledRectangle, 0, false
+  local label, labels = "@i18n(widgets.dashboard.info_armed)@", 0
+  lcd.drawText = function(x, y, text, ...)
+    if text == label then
+      if where == 3 and T.stop then coroutine.yield() end
+      labels = labels + 1
+    end
+    return hDraw(x, y, text, ...)
+  end
+  loads["widgets/dashboard/themes/default/preflight.lua"] = nil
+  lcd.drawFilledRectangle = function(x, y, w, h)
+    rectangles = rectangles + 1
+    if rectangles == 1 then ground = x == 0 and y == 0 and w == 800 and h == 480 end
+  end
+  T.stop = where
+  D.session({isArmed = where == 3})
+  local before, whole = T.paints, nil
+  for _ = 1, 12 do
+    H.advance(0.05)
+    D.call("wakeup")
+    if T.invalid then
+      T.invalid, rectangles, T.drawn = false, 0, nil
+      D.call("paint")
+      -- The first paint of Default has to begin with the ground, not with the box the theme stopped at.
+      if where < 3 and T.paints > before and not D.widget.themePainting and whole == nil and rectangles > 0 then whole = ground end
+    end
+  end
+  local place = ({"in the first box", "in the second box", "in the armed warning"})[where]
+  check(T.paints - before == (where == 2 and 1 or 3), "a paint that is stopped three times " .. place .. " is given up", T.paints - before)
+  T.stop, labels = nil, 0
+  check(loads["widgets/dashboard/themes/default/preflight.lua"] == 1, "the Default theme is loaded, " .. place)
+  D.session({isArmed = true})
+  D.tick(6)
+  check(labels > 0, "and the armed warning is drawn over it, " .. place)
+  lcd.drawText, lcd.drawFilledRectangle = hDraw, hRectangle
+  before = T.paints
+  D.session({flightState = "postflight"})
+  D.tick(6)
+  D.session()
+  D.tick(6)
+  check(T.paints == before and D.widget.themePainting == nil and (where == 3 or whole), "Default stands in its place, whole and in every phase, " .. place, whole)
+end
+-- Ethos' limit as it is: the paint is stopped in the second box, the next one finishes that box and is
+-- stopped in the armed warning, and the third begins anew.
+do
+  local D = dashboard(chosen("mine"))
+  D.session()
+  D.tick(12)
+  local hDraw, label, labels = lcd.drawText, "@i18n(widgets.dashboard.info_armed)@", 0
+  lcd.drawText = function(x, y, text, ...)
+    if text == label then
+      if T.stop == 3 then coroutine.yield() end
+      labels = labels + 1
+    end
+    return hDraw(x, y, text, ...)
+  end
+  D.session({isArmed = true})
+  for _ = 1, 24 do
+    H.advance(0.05)
+    D.call("wakeup")
+    T.stop = (D.widget.dashboardPaintRetryIndex or 1) > 1 and 3 or 2
+    D.call("paint")
+  end
+  check(labels > 0, "paints that are stopped by turns in the second box and in the armed warning are given up", labels)
+  lcd.drawText = hDraw
+end
+-- A theme with many heavy boxes: each paint gets one box further, and all of them come to an end.
+do
+  FILES["mine/many.lua"] = [[
+    local boxes = {}
+    for i = 1, 8 do boxes[i] = {type = "func", x = 0, y = 0, w = 9, h = 9, paint = function()
+      if T.heavy and T.heavy ~= i then T.heavy = i coroutine.yield() end
+      if i == 8 then T.frames = (T.frames or 0) + 1 end
+    end} end
+    return {boxes = boxes}]]
+  FILES["mine/init.lua"] = MANIFEST:gsub('preflight = "ground.lua"', 'preflight = "many.lua"')
+  local D = dashboard(chosen("mine"))
+  D.session()
+  D.tick(12)
+  T.heavy, T.frames = 0, 0
+  D.session()
+  for _ = 1, 36 do H.advance(0.05) D.call("wakeup") D.call("paint") end
+  check(T.frames >= 4, "a paint that gets one box further each time is not given up", T.frames)
+  FILES["mine/init.lua"], FILES["mine/many.lua"] = MANIFEST, nil
+end
+do
+  local D = dashboard(chosen("mine"))
+  D.session()
+  D.tick(12)
+  for _ = 1, 6 do
+    T.stop = 1
+    D.call("paint")
+    T.stop = nil
+    D.call("wakeup")
+    D.call("paint")
+  end
+  local before = T.paints
+  D.session()
+  D.tick(2)
+  check(T.paints > before, "a paint that gets through on the next try keeps the theme")
+end
+
+-- A wakeup that Ethos pauses in the middle of a load, and a settings change meanwhile
+do
+  local D = dashboard(chosen("mine"))
+  D.session()
+  T.pauseLoad = true
+  local paused
+  for _ = 1, 12 do
+    H.advance(0.05)
+    local _, co = D.call("wakeup")
+    paused = paused or co
+    D.call("paint")
+    if paused then break end
+  end
+  check(paused ~= nil, "a load can be paused")
+  local old = T.suite
+  D.bus.publish("settings.update", D.requireModule("lib/settings_store.lua").load())
+  if paused then coroutine.resume(paused) end
+  D.tick(12)
+  check(T.drawn and T.drawn ~= old, "the layout of a dropped theme is not drawn")
+  check(D.err == nil, "a paused load raised no error", D.err)
+
+  -- A load that is overtaken by another one
+  D.bus.publish("settings.update", D.requireModule("lib/settings_store.lua").load())
+  T.pauseLoad, T.drawnRun, paused = true, nil, nil
+  for _ = 1, 12 do
+    H.advance(0.05)
+    local _, co = D.call("wakeup")
+    paused = co
+    if paused then break end
+  end
+  D.tick(6)
+  local painted = T.drawnRun
+  if paused then coroutine.resume(paused) end
+  D.session()
+  D.tick(6)
+  check(paused and painted and T.drawnRun == painted, "a layout that is on the screen is not replaced by a slower load of the same file", T.drawnRun)
+
+  -- The same in the middle of init.lua: one suite for all phases
+  D.bus.publish("settings.update", D.requireModule("lib/settings_store.lua").load())
+  T.pauseInit, T.shared, T.sharedRuns, T.sharedInFlight, paused = true, nil, 0, nil, nil
+  for _ = 1, 12 do
+    H.advance(0.05)
+    local _, co = D.call("wakeup")
+    paused = co
+    if paused then break end
+  end
+  D.tick(6)
+  if paused then coroutine.resume(paused) end
+  D.session({isArmed = true, flightState = "inflight"})
+  D.tick(12)
+  check(paused and T.sharedRuns == 1 and T.shared and T.sharedInFlight == T.shared, "a manifest that is read twice at a time leaves one suite", T.sharedRuns)
+  local layout = T.layout
+  T.suite, T.drawn, T.shared, T.sharedInFlight = nil, nil, nil, nil
+  D.bus.publish("settings.update", D.requireModule("lib/settings_store.lua").load())
+  collectgarbage()
+  collectgarbage()
+  check(layout[1] == nil, "a dropped theme leaves nothing behind")
+end
+
+-- The settings page
+do
+  local D = dashboard(chosen("mine", {["dashboard.user/mine"] = {v = 7}}))
+  local hOpen, presses, opened, saved = io.open, {}, nil, nil
+  io.open = function(path, mode)
+    if tostring(path):sub(1, #USER) == USER then
+      local text = FILES[path:sub(#USER + 1)]
+      return text and {close = function() end, read = function() local line, rest = text:match("^([^\n]*\n?)(.*)$") text = rest return line ~= "" and line or nil end} or nil
+    end
+    return hOpen(path, mode)
+  end
+  form = H.permissive({
+    height = function() return 400 end,
+    getFieldSlots = function() return setmetatable({}, {__index = function() return {x = 0, y = 0, w = 60, h = 40} end}) end,
+    addButton = function(_, _, options) presses[#presses + 1] = options return H.permissive({}) end,
+    openDialog = function(dialog)
+      for _, button in ipairs(dialog.buttons) do
+        if button.label == "@i18n(app.btn_ok)@" then button.action() end
+      end
+    end,
+  })
+  local function openPage(folder)
+    system.listFiles = function() return {folder} end
+    local page = assert(loadfile(PAGE))()
+    presses = {}
+    local ok, err = pcall(type(page) == "table" and page.open or page, {})
+    opened = #presses
+    if ok then ok, err = pcall(presses[opened].press) end
+    return ok, err
+  end
+  T.initArgs = nil
+  local ok, err = openPage("plain")
+  check(T.initArgs == nil, "the manifest of a theme without a contract is not run there")
+  check(ok and T.plainConfigure == 0, "the configure.lua of a theme without a contract is handed nothing", err or T.plainConfigure)
+  ok, err = openPage("words")
+  check(ok and T.wordsConfigure == 0, "nor is that of one that only speaks of it", err or T.wordsConfigure)
+  ok, err = openPage("other-kind")
+  check(ok and T.otherKind == 0, "nor is one that is no number", err or T.otherKind)
+  ok, err = openPage("lines")
+  check(ok and T.linesSuite and T.linesSuite.contract == 1, "a contract is found however it is written", err)
+  ok, err = openPage("mine")
+  local suite = T.configureSuite
+  check(ok and suite and suite.path == "user/mine" and suite.dir == USER .. "mine/", "configure.lua is handed a suite", err)
+  if suite then
+    check(tonumber(suite.getPreference("v")) == 7 and suite.state.scheme == "dark", "it reads the theme's settings and the radio's scheme")
+    -- The page's own row stands behind the button that opened it: Back, then Save.
+    D.requireModule("lib/settings_store.lua").commit = function(settings) saved = settings return settings end
+    presses[opened + 2].press()
+    check(saved and tonumber(saved["dashboard.user/mine"].v) == 8, "the page saves what the theme left")
+  end
+end
+
+H.print("DONE")

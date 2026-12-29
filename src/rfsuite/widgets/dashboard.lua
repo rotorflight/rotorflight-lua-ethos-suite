@@ -61,8 +61,6 @@ local DEFAULT_DASHBOARD_SETTINGS = {
   theme_inflight = "system/default",
   theme_postflight = "system/default",
 }
-local themeDef = nil
-local stateDef = nil
 local themeDefs = {}
 local stateDefs = {}
 -- The theme key whose state file a stateDefs entry was loaded from: the theme itself, or
@@ -70,6 +68,10 @@ local stateDefs = {}
 local stateOwners = {}
 local dashboardContext = nil
 local dashboardEngine = nil
+-- widgets/dashboard/theme_contract.lua, once a theme has declared a contract, and for each loaded
+-- theme that did the `suite` its files are run with, or false once the theme is given up.
+local themeContract = nil
+local themeSuites = {}
 local loadedTheme = nil
 local loadedState = nil
 local systemToolHandle = nil
@@ -207,11 +209,10 @@ end
 local function clearThemeCache()
   trimDashboardCaches({theme = true, images = true})
   if dashboardEngine and dashboardEngine.reset then dashboardEngine.reset() end
-  themeDef = nil
-  stateDef = nil
   for key in pairs(themeDefs) do themeDefs[key] = nil end
   for key in pairs(stateDefs) do stateDefs[key] = nil end
   for key in pairs(stateOwners) do stateOwners[key] = nil end
+  for key in pairs(themeSuites) do themeSuites[key] = nil end
   loadedTheme = nil
   loadedState = nil
 end
@@ -252,10 +253,10 @@ end
 -- replaced by Default instead of stopping the widget. Its key keeps pointing
 -- at the Default definition until the theme cache is cleared (a theme or
 -- settings change), so the broken file is not read again every frame.
-local function loadUserChunk(dir, file)
+local function loadUserChunk(dir, file, ...)
   local chunk, err = loadfile(dir .. "/" .. file)
   if not chunk then return nil, err end
-  local ok, result = pcall(chunk)
+  local ok, result = pcall(chunk, ...)
   if not ok then return nil, result end
   if type(result) ~= "table" then return nil, "did not return a table" end
   return result
@@ -288,46 +289,60 @@ local function selectedThemeForState(widget, state)
   return themeKey(phaseTheme(ensureDashboardSettings(widget), state))
 end
 
+-- No value for a theme without a contract, so its files are run without an argument.
+local function suiteOf(theme)
+  if themeSuites[theme] then return themeSuites[theme] end
+end
+
 local function loadThemeDef(theme)
   theme = themeKey(theme)
   if themeDefs[theme] then
-    themeDef = themeDefs[theme]
     loadedTheme = theme
-    return themeDef
+    return themeDefs[theme]
   end
   local dir, isUser = dashboardThemes.dir(theme)
+  local def, suite, err
   if isUser then
-    local def, err = loadUserChunk(dir, "init.lua")
-    if not def then
-      print("[dashboard] user theme " .. theme .. " not loaded, using Default: " .. tostring(err))
-      themeDef = loadThemeDef(dashboardThemes.DEFAULT_KEY)
-      themeDefs[theme] = themeDef
-      loadedTheme = theme
-      return themeDef
-    end
-    themeDef = def
-    themeDef.user = true
+    def, err = loadUserChunk(dir, "init.lua")
   else
-    themeDef = assert(loadfile(dir .. "/init.lua"))()
+    def = assert(loadfile(dir .. "/init.lua"))()
   end
-  themeDef.dir = dir
-  themeDefs[theme] = themeDef
+  if def and type(def.contract) == "number" then
+    themeContract = themeContract or requireModule("widgets/dashboard/theme_contract.lua")
+    suite, err = themeContract.create(def.contract, ensureDashboardContext(), dashboardThemes.path(theme), dir)
+    if not suite then def = nil end
+  end
+  if not def then
+    print("[dashboard] user theme " .. theme .. " not loaded, using Default: " .. tostring(err))
+    def = loadThemeDef(dashboardThemes.DEFAULT_KEY)
+    themeDefs[theme] = def
+    loadedTheme = theme
+    return def
+  end
+  def.user = isUser or nil
+  def.dir = dir
+  -- Ethos can pause this wakeup() at a load and run the one of another dashboard: the first result stands.
+  if themeDefs[theme] then return themeDefs[theme] end
+  themeSuites[theme] = suite
+  themeDefs[theme] = def
   loadedTheme = theme
-  return themeDef
+  return def
 end
 
 local function loadStateDef(theme, state)
   local def = loadThemeDef(theme)
   local key = themeKey(theme) .. ":" .. tostring(state)
   if stateDefs[key] then
-    stateDef = stateDefs[key]
     loadedState = state
-    return stateDef
+    return stateDefs[key]
   end
   local file = def[state] or (state .. ".lua")
   local owner = themeKey(theme)
-  if def.user then
-    local loaded, err = loadUserChunk(def.dir, file)
+  local suite = themeSuites[owner]
+  local stateDef
+  if def.user or suite == false then
+    local loaded, err = nil, "its paint was stopped"
+    if suite ~= false then loaded, err = loadUserChunk(def.dir, file, suiteOf(owner)) end
     if not loaded then
       print("[dashboard] user theme " .. themeKey(theme) .. " " .. tostring(state) .. " not loaded, using Default: " .. tostring(err))
       loaded = loadStateDef(dashboardThemes.DEFAULT_KEY, state)
@@ -335,8 +350,12 @@ local function loadStateDef(theme, state)
     end
     stateDef = loaded
   else
-    stateDef = assert(loadfile(def.dir .. "/" .. file))()
+    stateDef = assert(loadfile(def.dir .. "/" .. file))(suiteOf(owner))
   end
+  -- The caches can have been emptied or filled while Ethos had this wakeup() paused. The layout of a
+  -- theme that was dropped or given up does not go in then, and one that is there already stands.
+  if suite and themeSuites[themeKey(theme)] ~= suite then return stateDef end
+  if stateDefs[key] then return stateDefs[key] end
   stateDefs[key] = stateDef
   stateOwners[key] = owner
   loadedState = state
@@ -1735,6 +1754,7 @@ local function update(widget, snapshot)
   elseif widget.isArmed == false then
     widget.armedUnconfirmed = false
   end
+  widget.sessionArmed = snapshot.armedUnconfirmed == true
   -- The info panel covers most of the dashboard, so arming closes it.
   if widget.isArmed == true and previousArmed ~= true then setInfoPanelVisible(widget, false) end
   -- Arming also closes an open battery picker, because a pack write is refused
@@ -1849,6 +1869,7 @@ local function setDashboardPreferences(widget, theme)
     widget.dashboardPrefsValues = settingsStore.dashboardTheme(snapshot, theme)
   end
   ensureDashboardContext().widgets.dashboard.setPreferences(widget.dashboardPrefsValues)
+  if themeContract then themeContract.refresh(widget) end
 end
 
 -- The dashboard's cold loads: context.lua, engine.lua, the theme's init.lua
@@ -1872,7 +1893,14 @@ local function warmDashboardStep(widget, theme, state, load)
     return false
   end
   if not stateDefs[theme .. ":" .. tostring(state)] then
-    if load then loadStateDef(theme, state) end
+    if load then
+      -- The files of a theme with a contract may read suite.state and the settings as they load.
+      if themeSuites[theme] then
+        dashboardContext.setWidget(widget)
+        setDashboardPreferences(widget, theme)
+      end
+      loadStateDef(theme, state)
+    end
     return false
   end
   return true
@@ -1919,12 +1947,29 @@ local function paintDashboardFrame(widget, theme, state, w, h)
   setDashboardPreferences(widget, theme)
   local def = loadThemeDef(theme)
   local sdef = loadStateDef(theme, state)
+  local key = theme .. ":" .. tostring(state)
+  local owned = themeSuites[theme] and stateOwners[key] == theme
+  if owned and not themeContract.paintStarts(widget, key) then
+    -- Default takes the theme's place in every phase. wakeup() loads it.
+    print("[dashboard] theme " .. theme .. " is given up, its paint was stopped too often")
+    themeSuites[theme] = false
+    for other, owner in pairs(stateOwners) do
+      if owner == theme then stateDefs[other] = nil end
+    end
+    themeContract.paintDone(widget)
+    resetDashboardPaintRetry(widget)
+    return false
+  end
   local result = dashboardEngine.paint(widget, def, sdef, state, w, h)
+  -- Not a stop: the engine is still loading the types of the boxes.
+  if owned and result == false and not widget.dashboardPaintRetryIndex then themeContract.paintDone(widget) end
+  -- Taps and swipes go to the layout that was painted last, and to none without them.
+  if result ~= false then widget.themeTouchKey = owned and (sdef.tap or sdef.swipe) and key or nil end
   -- The armed label is drawn after the theme. engine.paint() has just prepared this
   -- layout, so headerDrawn() answers for the frame painted here. The side comes from the
   -- theme that owns the state drawn: a user theme whose state fell back to Default
   -- takes Default's side, not its own init.lua.
-  local owner = stateOwners[themeKey(theme) .. ":" .. tostring(state)]
+  local owner = stateOwners[key]
   local ownerDef = (owner == nil or owner == themeKey(theme)) and def or loadThemeDef(owner)
   widget.armedBadgeAlign = armedBadgeAlign(ownerDef, sdef)
   return result
@@ -2148,6 +2193,7 @@ local function paint(widget)
     -- until the picker closes. The armed bar stays under the picker, as before.
     drawArmedWarning(widget, w, h)
     drawBatteryPicker(widget, w, h)
+    if themeContract then themeContract.paintDone(widget) end
     return
   end
   -- The panel draws on top of a full theme paint. On a dense theme's first
@@ -2173,6 +2219,7 @@ local function paint(widget)
   -- Last, so the armed bar stays on top of the info panel and the toolbar dim.
   drawArmedWarning(widget, w, h)
   drawFooterAlert(widget, w, h)
+  if themeContract then themeContract.paintDone(widget) end
 end
 
 local function consumeTouchEvents()
@@ -2266,6 +2313,17 @@ local function event(widget, category, value, x, y)
         if value == TOUCH_END and activateToolbarItem(widget, rect.item) then return true end
         return true
       end
+    end
+  end
+
+  -- A tap or a sideways swipe over a theme that asks for them. Up and down stay with the code below.
+  local layout = category == EVT_TOUCH and widget.themeTouchKey and stateDefs[widget.themeTouchKey]
+  if layout then
+    if widget.toolbarVisible or widget.infoPanelVisible or not lcd.isVisible() then
+      widget.themeTouch = nil
+    elseif x and y and themeContract.touch(widget, layout, value, x, y) then
+      if value == TOUCH_END then widget.gestureActive = false end
+      return true
     end
   end
 
@@ -2451,6 +2509,22 @@ local function wakeup(widget)
       themeStateSignature = currentThemeSignature
       if isSwitch then requestThemeReload(widget) end
     end
+  end
+
+  if themeContract then
+    local gesture = widget.themeGesture
+    if gesture then
+      widget.themeGesture = nil
+      -- The layout can have changed since the touch.
+      if widget.themeTouchKey and stateDefs[widget.themeTouchKey] == gesture.layout then
+        dashboardContext.setWidget(widget)
+        setDashboardPreferences(widget, widget.themeTouchKey:match("^(.+):"))
+        themeContract.deliver(gesture)
+        requestPaint(widget)
+      end
+    end
+    -- A paint that Ethos stopped could not ask for the next one itself.
+    if themeContract.makeRoom(widget) or widget.themePainting then requestPaint(widget) end
   end
 
   local forcePaintRetry = widget.dashboardPaintRetryPending == true
