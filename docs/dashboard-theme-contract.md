@@ -123,7 +123,8 @@ return {
 Ethos stops a paint after 20000 instructions. From Ethos 26.2 on nothing behind that point runs, not even behind a
 `pcall`. So load files before you draw and keep what is expensive to work out. A paint that gets no further
 in three tries in a row is given up, and the Default theme takes its place in all phases until the
-theme is loaded anew.
+theme is loaded anew. A paint that is stopped in the toolbar, the info panel or the battery choice over the theme
+does not count: it is tried again until that is closed.
 
 While the model is armed, the suite draws a red line along the top edge and hangs its "Armed" label from it, over the theme,
 unless the pilot has switched that off. The label is in the middle. `armed_badge = "left"` or `"right"` in `init.lua` or in
@@ -168,7 +169,7 @@ the screen by then.
 - Swipes up and down belong to the suite, and so does a touch that begins as one. A theme does not see them, and nothing while the toolbar, the info panel or the
   battery choice is open.
 - Over a layout with `swipe`, a sideways swipe no longer changes the screens of Ethos. The PAGE key does.
-- Over a layout with `tap`, a tap no longer opens Ethos' menu for the widget. The ENTER key does.
+- Over a layout with `tap`, a tap no longer opens Ethos' menu for the widget. The radio's keys still do.
 
 ## Settings
 

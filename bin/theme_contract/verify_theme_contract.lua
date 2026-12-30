@@ -38,8 +38,16 @@ local MUTATIONS = {
   {"fewer words where they do not fit", CONTRACT, "if lcd.getTextSize(text) > w then", "if false then"},
   {"the paint for the notice", DASHBOARD, "if themeNoticeDue(widget) ~= widget.themeNoticeShown then requestPaint(widget) end", ""},
   {"the paint behind the notice", DASHBOARD, "themeNoticeDue(widget) ~= widget.themeNoticeShown", "themeNoticeDue(widget) and not widget.themeNoticeShown"},
-  {"Default for a layout that fails", DASHBOARD, "replaceLayout(widget, key, layout, prepared) end", "error(prepared, 0) end"},
-  {"the error of a theme without a contract", DASHBOARD, "if not themeSuites[theme] or stateOwners[key] ~= theme then return engine.wakeup(widget, layout, w, h) end", ""},
+  {"Default for a layout that fails", DASHBOARD, "replaceLayout(widget, key, layout, result) end", "error(result, 0) end"},
+  {"the error of a theme without a contract", DASHBOARD, "if not themeSuites[theme] or stateOwners[key] ~= theme then return step(widget, layout, w, h) end", ""},
+  {"another dashboard that goes", DASHBOARD, "  clearThemeCache()\n  repaintAll()\n", "  clearThemeCache()\n"},
+  {"another dashboard that loads the themes anew", DASHBOARD, "  repaintAll()\n  resetDashboardPrewarm(widget)\n", "  resetDashboardPaintRetry(widget)\n  requestPaint(widget)\n  resetDashboardPrewarm(widget)\n"},
+  {"a layout that fails behind a tool", DASHBOARD, "if contract and contract.replace(", "if themeContract.replace("},
+  {"a tap that goes on behind a tool", DASHBOARD, "if contract.makeRoom(widget) or", "if themeContract.makeRoom(widget) or"},
+  {"the toolbar's own stops", DASHBOARD, "if widget.toolbarVisible or widget.infoPanelVisible or widget.batteryPicker then widget.themePaints", "if widget.infoPanelVisible or widget.batteryPicker then widget.themePaints"},
+  {"the info panel's own stops", DASHBOARD, "if widget.toolbarVisible or widget.infoPanelVisible or widget.batteryPicker then widget.themePaints", "if widget.toolbarVisible or widget.batteryPicker then widget.themePaints"},
+  {"the battery choice's own stops", DASHBOARD, "if widget.toolbarVisible or widget.infoPanelVisible or widget.batteryPicker then widget.themePaints", "if widget.toolbarVisible or widget.infoPanelVisible then widget.themePaints"},
+  {"asking again behind the info panel", DASHBOARD, "or widget.batteryPicker then widget.themePaints = 0 end", "or widget.batteryPicker then widget.themePainting = nil end"},
   {"a load that goes on under the tool", DASHBOARD, "    if appRunning then\n      -- Ethos", "    if false then\n      -- Ethos"},
   {"the layout that failed", DASHBOARD, "if failed and failed.layout then replaceLayout(widget, failed.key, failed.layout, failed.err) end",
     'if failed then local key = selectedThemeForState(widget, dashboardState(widget)) .. ":" .. dashboardState(widget) replaceLayout(widget, key, stateDefs[key], failed.err) end'},
@@ -80,7 +88,7 @@ local MUTATIONS = {
   {"collecting for a picture", CONTRACT, 'collectgarbage("collect")', ""},
   {"room from other phases", CONTRACT, "if entry.paint < paints then", "if false then"},
   {"the pictures of this paint", CONTRACT, "if entry.paint < paints then", "if true then"},
-  {"asking for a paint with the picture", DASHBOARD, "themeContract.makeRoom(widget) or", ""},
+  {"asking for a paint with the picture", DASHBOARD, "contract.makeRoom(widget) or", ""},
   {"a paint of every dashboard behind it", CONTRACT, "rooms ~= (widget.themeRooms or 0)", "rooms ~= (contract.seen or 0) contract.seen = rooms"},
   {"asking twice in one paint", CONTRACT, "asked[file] and roomWanted or", ""},
   {"the first manifest stands", DASHBOARD, "if themeDefs[theme] then return themeDefs[theme] end\n  if clears", "if clears"},
@@ -94,7 +102,7 @@ local MUTATIONS = {
   {"no tap behind a swipe", CONTRACT, "if from.over == nil and not from.moved then", "if true then"},
   {"a touch on one layout alone", CONTRACT, "if from and from.layout ~= layout then from = nil end", ""},
   {"the toolbar over a theme", DASHBOARD, "if widget.toolbarVisible or widget.infoPanelVisible or", "if"},
-  {"handing a gesture over", DASHBOARD, "themeContract.deliver(gesture)", ""},
+  {"handing a gesture over", DASHBOARD, "contract.deliver(gesture)", ""},
   {"the layout a gesture was made on", DASHBOARD, "stateDefs[widget.themeTouchKey] == gesture.layout then", "true then"},
   {"counting stopped paints", CONTRACT, "return widget.themePaints <= PAINT_ATTEMPTS", "return true"},
   {"asking again after a stopped paint", DASHBOARD, "or widget.themePainting then", "then"},
@@ -197,6 +205,11 @@ local FILES = {
   ["kind/init.lua"] = 'return {contract = 2, preflight = "ground.lua"}',
   ["kind/ground.lua"] = 'return {boxes = {{type = "something_new", col = 1, row = 1}}}',
   ["fails/flight.lua"] = 'local suite = ... return {boxes = function() T.asked = (T.asked or 0) + 1 if T.pauseBoxes then T.pauseBoxes = false coroutine.yield() end return suite.somethingNew() end}',
+  ["taps/init.lua"] = 'return {contract = 1, preflight = "ground.lua"}',
+  ["taps/ground.lua"] = 'local suite = ... return {boxes = {{type = "func", col = 1, row = 1, paint = function() T.drawn = suite end}}, tap = function() suite.load("page.lua") end}',
+  ["taps/page.lua"] = "if T.pausePage then T.pausePage = false coroutine.yield() end return {}",
+  ["room/init.lua"] = 'return {contract = 2, preflight = "ground.lua"}',
+  ["room/ground.lua"] = 'local suite = ... return {boxes = {{type = "func", col = 1, row = 1, paint = function() T.drawn = suite if T.picture then suite.image(T.picture) suite.somethingNew() end end}}}',
   ["bare/init.lua"] = 'return {preflight = "ground.lua", inflight = "ground.lua", postflight = "ground.lua"}',
   ["bare/ground.lua"] = 'return {boxes = function() error("bare") end}',
   ["plain/configure.lua"] = 'T.plainConfigure = select("#", ...) return {configure = function() end}',
@@ -1161,30 +1174,191 @@ do
   check(T.groundRuns == before + 1 and T.drawn and T.taps == 1 and D.err == nil, "and the theme is built again behind it, taps included", D.err or T.groundRuns)
 end
 
--- Ethos opens the tool while a wakeup is paused in a load, and goes on with the wakeup under it
-for _, where in ipairs({"pauseInit", "pauseLoad"}) do
-  local D = dashboard(chosen("mine"))
+-- Ethos opens the tool while a wakeup is paused, and goes on with the wakeup under it, or behind a tool that
+-- could not start: then nothing says that one is running.
+for _, starts in ipairs({true, false}) do
+  for _, where in ipairs({"init.lua", "a phase", "a tap", "a layout that fails", "the collection for a picture"}) do
+    local D = dashboard(chosen(where == "a tap" and "taps" or where == "a layout that fails" and "fails" or where == "the collection for a picture" and "room" or "mine"))
+    local fields = {}
+    D.session()
+    local hCollect = collectgarbage
+    if where == "init.lua" then
+      T.pauseInit = true
+    elseif where == "a phase" then
+      T.pauseLoad = true
+    elseif where == "a tap" then
+      D.tick(12)
+      D.touch({DOWN, 100, 90}, {UP, 100, 90})
+      T.pausePage = true
+    elseif where == "a layout that fails" then
+      D.tick(12)
+      T.pauseBoxes, fields = true, {isArmed = true, flightState = "inflight"}
+      D.session(fields)
+    else
+      -- No room for the picture, and the box fails: the next wakeup() collects, and then gives the phase to Default.
+      D.tick(12)
+      onCard["room/big.png"] = true
+      hCollect("stop")
+      T.held, T.picture = lcd.loadBitmap("full"), "big.png"
+      D.session()
+      D.call("paint")
+      T.picture = nil
+      collectgarbage = function(...)
+        local result = hCollect(...)
+        if (...) == "collect" then collectgarbage = hCollect coroutine.yield() end
+        return result
+      end
+    end
+    local paused
+    for _ = 1, 12 do
+      H.advance(0.05)
+      local _, co = D.call("wakeup")
+      paused = co
+      if paused then break end
+    end
+    D.bus.publish("tool.opening", {})
+    if starts then D.bus.publish("app.state", {running = true}) end
+    D.resume(paused)
+    hCollect("restart")
+    local left = {}
+    if starts then
+      for key in pairs(package.loaded) do
+        if key:find("widgets.dashboard.", 1, true) or key:find("rfsuite.dashboard.", 1, true) then left[#left + 1] = key end
+      end
+      D.bus.publish("app.state", {running = false})
+    end
+    T.drawn, T.held = nil, nil
+    D.session()
+    D.tick(20)
+    check(paused and #left == 0 and (T.drawn or where == "a layout that fails" and D.widget.dashboardEverPainted) and D.err == nil,
+      (starts and "a wakeup that goes on under the tool leaves nothing there, and the theme comes back, " or "and one behind a tool that could not start raises nothing, ")
+      .. "paused in " .. where, D.err or table.concat(left, " "))
+  end
+end
+
+-- One of two dashboards is replaced or deleted. Its destroy() empties the caches they share, also while Ethos
+-- has a wakeup of the other one paused.
+for _, where in ipairs({"no load", "init.lua", "a phase", "a tap"}) do
+  local D = dashboard(chosen(where == "a tap" and "taps" or "mine"))
+  local other = D.create()
   D.session()
-  T[where] = true
-  local paused
-  for _ = 1, 12 do
+  for _ = 1, 12 do D.tick() D.call2(other, "wakeup") D.call2(other, "paint") end
+  local suite, paused = T.drawn, nil
+  if where == "a tap" then
+    D.touch({DOWN, 100, 90}, {UP, 100, 90})
+    T.pausePage = true
+  elseif where ~= "no load" then
+    D.bus.publish("settings.update", D.requireModule("lib/settings_store.lua").load())
+    T[where == "init.lua" and "pauseInit" or "pauseLoad"] = true
+  end
+  for _ = 1, where == "no load" and 0 or 12 do
     H.advance(0.05)
     local _, co = D.call("wakeup")
     paused = co
     if paused then break end
   end
-  D.bus.publish("tool.opening", {})
-  D.bus.publish("app.state", {running = true})
+  D.call2(other, "destroy")
   D.resume(paused)
-  local left = {}
-  for key in pairs(package.loaded) do
-    if key:find("widgets.dashboard.", 1, true) or key:find("rfsuite.dashboard.", 1, true) then left[#left + 1] = key end
+  T.drawn, T.taps = nil, 0
+  D.session()
+  D.tick(12)
+  local fresh = T.drawn and T.drawn ~= suite
+  D.touch({DOWN, 100, 90}, {UP, 100, 90})
+  D.tick()
+  check(suite and (paused or where == "no load") and fresh and (T.taps == 1 or where == "a tap") and D.err == nil,
+    "a dashboard that goes leaves the other one its theme, loaded anew" .. (paused and ", paused in " .. where or ""), D.err or T.taps)
+end
+
+-- What a dashboard remembers of its last layout does not reach into the one that is loaded behind it, also where
+-- another dashboard emptied the caches: by going, because it was the first to see the radio's theme change, or as
+-- it is opened with a helicopter that has a dashboard of its own.
+for _, how in ipairs({"another dashboard goes", "the radio's theme changes", "another dashboard comes"}) do
+  for _, what in ipairs({"stopped paints", "a touch"}) do
+    local D = dashboard(chosen("mine"))
+    local comes = how == "another dashboard comes"
+    if comes then
+      D.requireModule("lib/model_preferences.lua").load = function() return {dashboard = {use_same_theme = true, theme_preflight = "user/mine"}} end
+    end
+    local other = not comes and D.create()
+    D.session()
+    for _ = 1, 12 do D.tick() if other then D.call2(other, "wakeup") D.call2(other, "paint") end end
+    if what == "stopped paints" then
+      T.stop = 1
+      for _ = 1, 3 do
+        D.widget.needsPaint = true
+        H.advance(0.05)
+        D.call("wakeup")
+        D.call("paint")
+      end
+      T.stop = nil
+    end
+    local counted = D.widget.themePaints
+    local hDark = lcd.darkMode
+    if how == "another dashboard goes" then
+      D.call2(other, "destroy")
+    elseif comes then
+      other = D.create()
+      D.call2(other, "wakeup")
+    else
+      lcd.darkMode = function() return false end
+      H.advance(6)
+      D.call2(other, "wakeup")
+    end
+    loads[GROUND], T.taps, T.groundRuns = nil, 0, 0
+    if what == "stopped paints" then
+      D.session()
+      D.tick(12)
+      check(counted == 3 and not loads[GROUND] and T.groundRuns == 1 and D.err == nil, "stopped paints do not count against the theme that is loaded anew when " .. how, D.err or tostring(counted) .. "/" .. tostring(loads[GROUND]))
+    else
+      D.widget.needsPaint = true
+      for _ = 1, 12 do
+        H.advance(0.05)
+        D.call("wakeup")
+        if T.groundRuns > 0 then break end
+      end
+      D.touch({DOWN, 100, 90}, {UP, 100, 90})
+      H.advance(0.05)
+      D.call("wakeup")
+      local early = T.taps
+      D.tick(6)
+      D.touch({DOWN, 100, 90}, {UP, 100, 90})
+      D.tick()
+      check(T.groundRuns == 1 and early == 0 and T.taps == 1 and D.err == nil, "a layout gets no tap before it was painted when " .. how, D.err or tostring(early) .. "/" .. T.taps)
+    end
+    lcd.darkMode = hDark
   end
-  T.drawn = nil
-  D.bus.publish("app.state", {running = false})
-  D.tick(20)
-  check(paused and #left == 0 and T.drawn and D.err == nil,
-    "a load that goes on under the tool leaves nothing there, and the theme comes back, " .. (where == "pauseInit" and "in init.lua" or "in a phase"), D.err or table.concat(left, " "))
+end
+
+-- What the pilot opens over a theme is not the theme's: a paint that is stopped in it does not count, and goes
+-- on being asked for. Up to Ethos 26.1 a pcall gets the error, from 26.2 on nothing behind the stop runs.
+for _, over in ipairs({"the toolbar", "the info panel", "the battery choice"}) do
+  for _, caught in ipairs({true, false}) do
+    local D = dashboard(chosen("mine", {general = {battery_profile_startup = over == "the battery choice"}}))
+    D.session({batteryConfig = {batteryCapacity = 5000, cellCount = 6, profiles = {[0] = 5000, 3300}}, batteryProfile = 0})
+    D.tick(12)
+    if over == "the toolbar" then D.widget.toolbarVisible, D.widget.toolbarLastActive = true, math.huge end
+    if over == "the info panel" then D.widget.infoPanelVisible = true end
+    loads[GROUND] = nil
+    local hDraw, stops = lcd.drawText, 0
+    lcd.drawText = function()
+      stops = stops + 1
+      if caught then error("Max instructions count reached", 0) end
+      coroutine.yield()
+    end
+    -- One paint is asked for from outside, the others have to come from the stop itself.
+    D.widget.needsPaint = true
+    for _ = 1, 12 do
+      T.invalid = false
+      H.advance(0.05)
+      D.call("wakeup")
+      if T.invalid then D.call("paint") end
+    end
+    lcd.drawText = hDraw
+    local open = D.widget.toolbarVisible or D.widget.infoPanelVisible or D.widget.batteryPicker
+    local how = over .. " is stopped, " .. (caught and "with" or "without") .. " the error caught"
+    check(open and stops > 0 and not loads[GROUND], "a theme keeps its place when " .. how, tostring(open) .. "/" .. stops)
+    check(stops > 3, "and the paint is tried again when " .. how, stops)
+  end
 end
 
 H.print("DONE")
