@@ -72,6 +72,8 @@ local dashboardEngine = nil
 -- theme that did the `suite` its files are run with, or false once the theme is given up.
 local themeContract = nil
 local themeSuites = {}
+-- Themes written for a later contract that the pilot was told of (theme_contract.lua's note()).
+local laterThemes = {}
 -- Counts the times the caches were emptied, for a load that Ethos paused meanwhile.
 local themeClears = 0
 local loadedTheme = nil
@@ -313,8 +315,7 @@ local function loadThemeDef(theme)
   end
   if def and type(def.contract) == "number" then
     themeContract = themeContract or requireModule("widgets/dashboard/theme_contract.lua")
-    suite, err = themeContract.create(def.contract, ensureDashboardContext(), dashboardThemes.path(theme), dir)
-    if not suite then def = nil end
+    suite = themeContract.create(ensureDashboardContext(), dashboardThemes.path(theme), dir)
   end
   -- Ethos can pause this wakeup() at a load and run others: the first result stands, and one from before
   -- the caches were emptied is not kept.
@@ -330,6 +331,7 @@ local function loadThemeDef(theme)
   def.user = isUser or nil
   def.dir = dir
   themeSuites[theme] = suite
+  if suite then themeContract.note(laterThemes, theme, def.contract) end
   themeDefs[theme] = def
   loadedTheme = theme
   return def
@@ -410,6 +412,9 @@ local function resetDashboardPaintRetry(widget)
   widget.dashboardPaintRetryPending = false
   widget.dashboardPaintRetryIndex = nil
   widget.dashboardInstructionBudgetRetryLogged = false
+  -- What the last layout left (theme_contract.lua): its stopped paints and its touches. Not themeFailed:
+  -- that names its layout, and can be of another phase than the one that begins anew.
+  widget.themePainting, widget.themeTouchKey = nil, nil
 end
 
 local function isInstructionBudgetError(err)
@@ -1974,6 +1979,20 @@ local function warmDashboardStep(widget, theme, state, load)
   return false
 end
 
+-- Another layout stands in for one that every dashboard may be in the middle of: they begin anew.
+local function repaintAll()
+  for widget in pairs(liveWidgets) do
+    resetDashboardPaintRetry(widget)
+    requestPaint(widget)
+  end
+end
+
+-- Default for the phase of a layout that failed, a theme's with a contract.
+local function replaceLayout(widget, key, layout, err)
+  if themeContract.replace(stateDefs, stateOwners, key, layout, err, dashboardThemes.DEFAULT_KEY, loadStateDef) then repaintAll() end
+  requestPaint(widget)
+end
+
 local function warmDashboard(widget)
   local state = dashboardState(widget)
   return warmDashboardStep(widget, selectedThemeForState(widget, state), state, true)
@@ -1986,7 +2005,15 @@ local function prepareDashboard(widget)
   setDashboardPreferences(widget, theme)
   local engine = ensureDashboardEngine()
   if engine.wakeup then
-    return engine.wakeup(widget, loadStateDef(theme, state), w, h)
+    local layout = loadStateDef(theme, state)
+    local key = theme .. ":" .. tostring(state)
+    if not themeSuites[theme] or stateOwners[key] ~= theme then return engine.wakeup(widget, layout, w, h) end
+    -- An error in the layout's own functions would end the wakeup(), and nothing would be painted, the
+    -- armed warning included.
+    local ok, prepared = pcall(engine.wakeup, widget, layout, w, h)
+    if ok then return prepared end
+    if not isInstructionBudgetError(prepared) then replaceLayout(widget, key, layout, prepared) end
+    return false
   end
   return true
 end
@@ -2019,16 +2046,14 @@ local function paintDashboardFrame(widget, theme, state, w, h)
   local owned = themeSuites[theme] and stateOwners[key] == theme
   if owned and not themeContract.paintStarts(widget, key) then
     -- Default takes the theme's place in every phase. wakeup() loads it.
-    print("[dashboard] theme " .. theme .. " is given up, its paint was stopped too often")
     themeSuites[theme] = false
-    for other, owner in pairs(stateOwners) do
-      if owner == theme then stateDefs[other] = nil end
-    end
-    themeContract.paintDone(widget)
-    resetDashboardPaintRetry(widget)
+    themeContract.giveUp(stateDefs, stateOwners, theme)
+    repaintAll()
     return false
   end
-  local result = dashboardEngine.paint(widget, def, sdef, state, w, h)
+  local ok, result = pcall(dashboardEngine.paint, widget, def, sdef, state, w, h)
+  if owned then themeContract.painted(widget, def, key, sdef, not ok and not isInstructionBudgetError(result) and tostring(result)) end
+  if not ok then error(result, 0) end
   -- Not a stop: the engine is still loading the types of the boxes.
   if owned and result == false and not widget.dashboardPaintRetryIndex then themeContract.paintDone(widget) end
   -- Taps and swipes go to the layout that was painted last, and to none without them.
@@ -2235,6 +2260,12 @@ local function releaseSplash(widget)
   end
 end
 
+-- A theme that is written for a later contract: told once, behind every other message.
+local function themeNoticeDue(widget)
+  return themeContract and laterThemes.due and isBackgroundTaskRunning(widget)
+    and themeContract.noticeDue(laterThemes, widget, ensureStatusAlert().current(widget)) or false
+end
+
 local function drawFooterAlert(widget, w, h)
   if not widget then return end
   if not isBackgroundTaskRunning(widget) then
@@ -2249,6 +2280,10 @@ local function drawFooterAlert(widget, w, h)
   -- (tasks/status_toasts.lua), so the banner would only repeat them.
   if drawStatusAlert(widget, w, h) then return end
   drawLuacNotice(widget, w, h)
+  if themeNoticeDue(widget) then
+    drawFooterBanner(w, h, themeContract.notice(laterThemes, w), FOOTER_WARNING_BG, FOOTER_WARNING_TEXT)
+    widget.themeNoticeShown = true
+  end
 end
 
 -- Focus frame: shows which widget receives the rotary and PAGE keys. paint()
@@ -2269,6 +2304,7 @@ end
 
 local function paint(widget)
   sampleStackFromPaint()
+  widget.themeNoticeShown = false
   local w, h = lcd.getWindowSize()
   -- A pending theme reload is finished by wakeup() (requestThemeReload() sets
   -- needsPaint), not here. Preparing here as well ran a second first-wake pass
@@ -2640,6 +2676,10 @@ local function wakeup(widget)
     end
     -- A paint that Ethos stopped could not ask for the next one itself.
     if themeContract.makeRoom(widget) or widget.themePainting then requestPaint(widget) end
+    if themeNoticeDue(widget) ~= widget.themeNoticeShown then requestPaint(widget) end
+    local failed = widget.themeFailed
+    widget.themeFailed = nil
+    if failed and failed.layout then replaceLayout(widget, failed.key, failed.layout, failed.err) end
   end
 
   local forcePaintRetry = widget.dashboardPaintRetryPending == true
@@ -2657,6 +2697,12 @@ local function wakeup(widget)
     -- engine's first wake pass yet, and paint() would otherwise do it.
     widget.dashboardWarm = ok and prepared == true
     if ok and prepared then ok, prepared = pcall(prepareDashboard, widget) end
+    if appRunning then
+      -- Ethos opened the tool while this wakeup() was paused in a load: what came in behind the release goes too.
+      markForRebuild(widget)
+      releaseDashboardModules()
+      return
+    end
     if not ok then
       if not isInstructionBudgetError(prepared) then error(prepared, 0) end
       prepared = false

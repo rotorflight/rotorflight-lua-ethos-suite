@@ -14,6 +14,8 @@
 local DIR = arg[0]:match("^(.*)[/\\]") or "."
 local USER = "SCRIPTS:/rfsuite.user/dashboard/"
 local CONTRACT, DASHBOARD, PAGE = "widgets/dashboard/theme_contract.lua", "widgets/dashboard.lua", "app/pages/settings_dashboard_settings.lua"
+local THEMES, DECLARED, ENGINE = "app/pages/settings_dashboard_theme.lua", "app/declared_contract.lua", "widgets/dashboard/engine.lua"
+local WRAPPER = "widgets/dashboard/lib/wrapper_factory.lua"
 
 -- name, file, text taken out, text put in
 local MUTATIONS = {
@@ -22,10 +24,44 @@ local MUTATIONS = {
   {"a load from before the caches were emptied", DASHBOARD, "if clears ~= themeClears then return loadThemeDef(theme) end", ""},
   {"a failed load from before the caches were emptied", DASHBOARD, "if clears ~= themeClears then return", "if def and clears ~= themeClears then return"},
   {"a touch that keeps no layout", CONTRACT, 'local WEAK = {__mode = "v"}', "local WEAK = {}"},
-  {"a later contract on the settings page", PAGE, "if not suite then\n", "if false then\n"},
-  {"a contract of a later suite", CONTRACT, "if wanted > CONTRACT then", "if false then"},
-  {"other themes' manifests on the settings page", PAGE, 'line:find("contract", 1, true) ~= nil', "true"},
-  {"a number on the settings page", PAGE, 'return type(contract) == "number" and contract or nil', "return contract and 1 or nil"},
+  {"the later contract", CONTRACT, "return declared > CONTRACT end", "return false end"},
+  {"telling once", CONTRACT, "if told[theme] or not", "if not"},
+  {"one notice behind a tool", DASHBOARD, "  themeContract = nil\n", "  themeContract = nil\n  laterThemes = {}\n"},
+  {"the end of the notice", CONTRACT, "if told.till and clock() >= told.till then", "if false then"},
+  {"the time from the first paint", CONTRACT, "told[theme], told.due, told.till = true, true, nil", "told[theme], told.due, told.till = true, true, clock() + NOTICE_SECONDS"},
+  {"ten seconds for each theme", CONTRACT, "told[theme], told.due, told.till = true, true, nil", "told[theme], told.due = true, true"},
+  {"an arm state that was read", CONTRACT, "widget.isArmed == false and", "widget.isArmed ~= true and"},
+  {"the ground", CONTRACT, 'widget.flightmodeState ~= "inflight" and', ""},
+  {"a warning before the notice", CONTRACT, "and alert == nil", ""},
+  {"the bar of the Lua files before the notice", CONTRACT, "and not (widget.luacNotice and widget.luacNotice.notice)", ""},
+  {"the toolbar before the notice", CONTRACT, "widget.toolbarVisible or", ""},
+  {"fewer words where they do not fit", CONTRACT, "if lcd.getTextSize(text) > w then", "if false then"},
+  {"the paint for the notice", DASHBOARD, "if themeNoticeDue(widget) ~= widget.themeNoticeShown then requestPaint(widget) end", ""},
+  {"the paint behind the notice", DASHBOARD, "themeNoticeDue(widget) ~= widget.themeNoticeShown", "themeNoticeDue(widget) and not widget.themeNoticeShown"},
+  {"Default for a layout that fails", DASHBOARD, "replaceLayout(widget, key, layout, prepared) end", "error(prepared, 0) end"},
+  {"the error of a theme without a contract", DASHBOARD, "if not themeSuites[theme] or stateOwners[key] ~= theme then return engine.wakeup(widget, layout, w, h) end", ""},
+  {"a load that goes on under the tool", DASHBOARD, "    if appRunning then\n      -- Ethos", "    if false then\n      -- Ethos"},
+  {"the layout that failed", DASHBOARD, "if failed and failed.layout then replaceLayout(widget, failed.key, failed.layout, failed.err) end",
+    'if failed then local key = selectedThemeForState(widget, dashboardState(widget)) .. ":" .. dashboardState(widget) replaceLayout(widget, key, stateDefs[key], failed.err) end'},
+  {"an error in a box's wakeup", ENGINE, "      box._dashboardFailed = tostring(result)\n", ""},
+  {"a type the suite has not got", ENGINE, '      box._dashboardFailed = "no box of the type " .. tostring(box.type)\n', ""},
+  {"a subtype the suite has not got", WRAPPER, '                box._dashboardFailed = "no box of the subtype " .. tostring(subtype)\n', ""},
+  {"a failure that is over", WRAPPER, "        box._dashboardFailed = nil\n", ""},
+  {"Default for an empty screen", DASHBOARD, "local failed = widget.themeFailed", "local failed = nil"},
+  {"a small box that fails", ENGINE, "if widget and rect.w * rect.h * 2 >= preparedW * preparedH then", "if widget then"},
+  {"a box that fails in a theme for this contract", CONTRACT, "err or contract.isLater(def.contract) and widget.themeBoxError", "err or widget.themeBoxError"},
+  {"a box that failed before the one that was stopped", CONTRACT, "    widget.themeBoxError = nil\n  end\n", "  end\n  widget.themeBoxError = nil\n"},
+  {"a layout that fails in the paint", DASHBOARD, "not ok and not isInstructionBudgetError(result) and tostring(result))", "false)"},
+  {"every dashboard from its first box", DASHBOARD, "  for widget in pairs(liveWidgets) do\n    resetDashboardPaintRetry(widget)\n    requestPaint(widget)\n  end", ""},
+  {"a configure.lua that does not load", PAGE, "local ok, result = pcall(function() return assert(loadfile(theme.configure))(suite) end)", "local ok, result = true, assert(loadfile(theme.configure))(suite)"},
+  {"a settings page that ends early", PAGE, "complete, err = pcall(themeModule.configure)", "themeModule.configure()"},
+  {"no saving of half a page", PAGE, "headerHandle.setSaveEnabled(complete)", "headerHandle.setSaveEnabled(true)"},
+  {"telling where the theme is chosen", THEMES, "if not declared or not", "if true or"},
+  {"telling of a later contract alone", THEMES, 'if not declared or not assert(loadfile("widgets/dashboard/theme_contract.lua"))().isLater(declared) then', "if not declared then"},
+  {"other themes' manifests on the settings page", DECLARED, [[not line:find("^%s*%-%-") and line:find("contract%s*=") ~= nil]], "true"},
+  {"manifests that only speak of a contract", DECLARED, [[not line:find("^%s*%-%-") and]], ""},
+  {"a failure of another phase", DASHBOARD, "  widget.themePainting, widget.themeTouchKey = nil, nil\n", "  widget.themePainting, widget.themeTouchKey, widget.themeFailed = nil, nil, nil\n"},
+  {"a number on the settings page", DECLARED, 'return type(contract) == "number" and contract or nil', "return contract and 1 or nil"},
   {"no argument for other themes", DASHBOARD, "if themeSuites[theme] then return themeSuites[theme] end", "return themeSuites[theme]"},
   {"handing over suite", DASHBOARD, "pcall(chunk, ...)", "pcall(chunk)"},
   {"keeping a loaded file", CONTRACT, "if modules[file] == nil then modules[file] = module end", ""},
@@ -62,9 +98,9 @@ local MUTATIONS = {
   {"the layout a gesture was made on", DASHBOARD, "stateDefs[widget.themeTouchKey] == gesture.layout then", "true then"},
   {"counting stopped paints", CONTRACT, "return widget.themePaints <= PAINT_ATTEMPTS", "return true"},
   {"asking again after a stopped paint", DASHBOARD, "or widget.themePainting then", "then"},
-  {"Default from its first box", DASHBOARD, "    resetDashboardPaintRetry(widget)\n    return false", "    return false"},
-  {"a stop behind the theme", DASHBOARD, "  local result = dashboardEngine.paint(widget, def, sdef, state, w, h)\n",
-    "  local result = dashboardEngine.paint(widget, def, sdef, state, w, h)\n  if themeContract then themeContract.paintDone(widget) end\n"},
+  {"Default from its first box", DASHBOARD, "    repaintAll()\n    return false", "    return false"},
+  {"a stop behind the theme", DASHBOARD, "  local ok, result = pcall(dashboardEngine.paint, widget, def, sdef, state, w, h)\n",
+    "  local ok, result = pcall(dashboardEngine.paint, widget, def, sdef, state, w, h)\n  if themeContract then themeContract.paintDone(widget) end\n"},
   {"the armed warning", DASHBOARD, "if widget.isArmed ~= true then return end", "if true then return end"},
   {"Default in its place", DASHBOARD, "loaded = loadStateDef(dashboardThemes.DEFAULT_KEY, state)", "loaded = {boxes = {}}"},
   {"write() on the settings page", PAGE, "if themeModule and themeModule.write then themeModule.write() end", ""},
@@ -72,7 +108,7 @@ local MUTATIONS = {
   {"paints that take turns", CONTRACT, "if box <= widget.themePaintBox or", "if box ~= widget.themePaintBox then widget.themePaints = 0 end if box == widget.themePaintBox or"},
   {"a paint that gets on", CONTRACT, "if box <= widget.themePaintBox or widget.themePaintBox == 0 then", "if true then"},
   {"saving only on the settings page", CONTRACT, "settings and dashboard.savePreference or nil", "dashboard.savePreference"},
-  {"suite for the settings page", PAGE, "themeModule = assert(loadfile(theme.configure))(suite)", "themeModule = assert(loadfile(theme.configure))()"},
+  {"suite for the settings page", PAGE, "return assert(loadfile(theme.configure))(suite) end", "return assert(loadfile(theme.configure))() end"},
 }
 
 if arg[1] ~= "--run" then
@@ -126,14 +162,43 @@ local MANIFEST = 'T.initArgs = select("#", ...) if T.pauseInit then T.pauseInit 
 local FILES = {
   ["plain/init.lua"] = 'T.initArgs = select("#", ...) return {suite = 5, stopped = true, preflight = "ground.lua", inflight = "ground.lua", postflight = "ground.lua"}',
   ["plain/ground.lua"] = 'T.plain = select("#", ...) T.drawn = "plain" return {boxes = {}, tap = function() T.plainTap = true end}',
-  ["words/init.lua"] = '-- a later one, contract = 1\nreturn {preflight = "ground.lua"}',
+  ["words/init.lua"] = '-- a later one, contract = 1\nT.wordsInit = true return {preflight = "ground.lua"}',
   ["words/configure.lua"] = 'T.wordsConfigure = select("#", ...) return {configure = function() end}',
   ["other-kind/init.lua"] = 'local contract = 1 return {contract = "none", preflight = "ground.lua"}',
   ["lines/init.lua"] = 'return {\n  name = "A--B", contract = -- the first\n    1,\n  preflight = "ground.lua",\n}',
   ["lines/configure.lua"] = 'T.linesSuite = ... return {configure = function() end}',
   ["other-kind/configure.lua"] = 'T.otherKind = select("#", ...) return {configure = function() end}',
   ["later/init.lua"] = 'return {contract = 2, preflight = "ground.lua", inflight = "ground.lua", postflight = "ground.lua"}',
-  ["later/ground.lua"] = 'T.later = true return {boxes = {}}',
+  ["later/ground.lua"] = [[
+    T.later = ...
+    return {boxes = {{type = "func", col = 1, row = 1, paint = function()
+      if T.empty then T.later.somethingNew() end
+      T.laterPaints = (T.laterPaints or 0) + 1
+    end}, {type = "func", x = 0, y = 0, w = 9, h = 9, paint = function()
+      T.small = (T.small or 0) + 1
+      if T.stopSmall then T.stopSmall = false coroutine.yield() end
+      if T.smallFails then T.later.somethingNew() end
+    end}}}]],
+  ["fails/init.lua"] = 'return {contract = 1, preflight = "ground.lua", inflight = "flight.lua", postflight = "ground.lua"}',
+  ["fails/ground.lua"] = "return {boxes = {}}",
+  ["later2/init.lua"] = 'return {contract = 3, preflight = "ground.lua", inflight = "ground.lua", postflight = "ground.lua"}',
+  ["later2/ground.lua"] = "return {boxes = {}}",
+  ["wakes/init.lua"] = 'return {contract = 2, preflight = "ground.lua"}',
+  ["wakes/ground.lua"] = 'local suite = ... return {boxes = {{type = "func", col = 1, row = 1, wakeup = function() return suite.somethingNew() end, paint = function() end}}}',
+  ["subkind/init.lua"] = 'return {contract = 2, preflight = "ground.lua"}',
+  ["subkind/ground.lua"] = 'local boxes = {{type = "text", subtype = "something_new", col = 1, row = 1, wakeupinterval = 0.5}} for i = 2, 9 do boxes[i] = {type = "func", x = 0, y = 0, w = 9, h = 9} end return {boxes = boxes}',
+  ["once/init.lua"] = 'return {contract = 2, preflight = "ground.lua"}',
+  ["once/ground.lua"] = 'return {boxes = {{type = "func", col = 1, row = 1, wakeup = function() if not T.woken then T.woken = true error("not yet") end end, paint = function() T.oncePaints = (T.oncePaints or 0) + 1 end}}}',
+  ["inch/init.lua"] = [[return {name = '6" Rotor', contract = 1, preflight = "ground.lua"}]],
+  ["inch/configure.lua"] = 'T.inchSuite = ... return {configure = function() end}',
+  ["both/init.lua"] = 'return {contract = 2, preflight = "ground.lua", inflight = "flight.lua", postflight = "ground.lua"}',
+  ["both/ground.lua"] = 'local suite = ... return {boxes = {{type = "func", col = 1, row = 1, paint = function() if T.empty then suite.somethingNew() end end}}}',
+  ["both/flight.lua"] = 'local suite = ... return {boxes = function() return suite.somethingNew() end}',
+  ["kind/init.lua"] = 'return {contract = 2, preflight = "ground.lua"}',
+  ["kind/ground.lua"] = 'return {boxes = {{type = "something_new", col = 1, row = 1}}}',
+  ["fails/flight.lua"] = 'local suite = ... return {boxes = function() T.asked = (T.asked or 0) + 1 if T.pauseBoxes then T.pauseBoxes = false coroutine.yield() end return suite.somethingNew() end}',
+  ["bare/init.lua"] = 'return {preflight = "ground.lua", inflight = "ground.lua", postflight = "ground.lua"}',
+  ["bare/ground.lua"] = 'return {boxes = function() error("bare") end}',
   ["plain/configure.lua"] = 'T.plainConfigure = select("#", ...) return {configure = function() end}',
   ["mine/init.lua"] = MANIFEST,
   ["mine/shared.lua"] = "T.sharedRuns = (T.sharedRuns or 0) + 1 return {}",
@@ -170,6 +235,7 @@ local FILES = {
 local hLoadfile, loads = loadfile, {}
 loadfile = function(path, ...)
   loads[path] = (loads[path] or 0) + 1
+  if T.pauseFile == path then T.pauseFile = nil coroutine.yield() end
   local file = tostring(path):sub(1, #USER) == USER and path:sub(#USER + 1)
   if file then
     if not FILES[file] then return nil, "cannot open " .. path end
@@ -231,6 +297,12 @@ local function dashboard(settings)
     if not ok then D.err = D.err or tostring(result) end
     return result, coroutine.status(co) == "suspended" and co or nil
   end
+  -- Goes on with a callback that was left in the middle. An error in it counts like any other.
+  function D.resume(co)
+    if not co then return end
+    local ok, result = coroutine.resume(co)
+    if not ok then D.err = D.err or tostring(result) end
+  end
   function D.create() return def.create() end
   function D.call2(widget, name, ...)
     local own = D.widget
@@ -283,13 +355,260 @@ do
   check(package.loaded["rfsuite.widgets.dashboard.theme_contract"] == nil, "without a contract the module is not loaded")
 end
 
--- A theme that needs a later contract
+-- A theme that is written for a later contract is run with what there is, and the pilot is told
+local GROUND, NOTICE = "widgets/dashboard/themes/default/preflight.lua", "@i18n(widgets.dashboard.theme_later_contract)@"
 do
-  local D = dashboard(chosen("later"))
-  loads["widgets/dashboard/themes/default/preflight.lua"] = nil
+  local hPrint, hDraw, logged, texts = print, lcd.drawText, 0, {}
+  print = function(text, ...)
+    if tostring(text):find("is written for version 2 of the theme contract, this suite has 1", 1, true) then logged = logged + 1 end
+    return hPrint(text, ...)
+  end
+  lcd.drawText = function(x, y, text, ...)
+    texts[tostring(text)] = true
+    return hDraw(x, y, text, ...)
+  end
+  -- As Ethos does it: a paint only where one was asked for. `texts` is what stands on the screen.
+  -- Returns whether it stands there at the end, for how many seconds it did, and the number of paints.
+  local function run(D, seconds, fields)
+    if fields then D.session(fields) end
+    local stood, paints = 0, 0
+    for _ = 1, math.floor(seconds / 0.05 + 0.5) do
+      H.advance(0.05)
+      D.bus.publish("task.status", {running = true})
+      D.call("wakeup")
+      if T.invalid then
+        T.invalid, texts = false, {}
+        paints = paints + 1
+        D.call("paint")
+      end
+      if texts[NOTICE] then stood = stood + 0.05 end
+    end
+    return texts[NOTICE] == true, stood, paints
+  end
+  local function never(...) local _, stood = run(...) return stood == 0 end
+
+  for _, toast in ipairs({false, H.noop}) do
+    local radio = toast and ", with toasts" or ", without toasts"
+    system.toast = toast
+    local D = dashboard(chosen("later"))
+    loads[GROUND], logged = nil, 0
+    local unread = not never(D, 3, {isArmed = "nil"})
+    check(T.later and T.later.contract == 1 and T.laterPaints and not loads[GROUND] and D.err == nil, "a theme for a later contract is run with the suite there is" .. radio, D.err)
+    check(not unread and never(D, 3, {isArmed = true, flightState = "inflight"}) and never(D, 1, {isArmed = false, flightState = "inflight"}),
+      "it is not told while the model is armed, flies or was not read" .. radio)
+    check(never(D, 12, {mainPowerLost = true}), "nor beside a warning" .. radio)
+    D.bus.publish("luac.progress", {notice = "restart"})
+    check(never(D, 12, {}), "nor beside the notice of the Lua files" .. radio)
+    D.bus.publish("luac.progress", {})
+    D.widget.toolbarVisible, D.widget.toolbarLastActive = true, math.huge
+    check(never(D, 12, {}), "nor over the toolbar" .. radio)
+    D.widget.toolbarVisible = false
+    -- Nothing changes on the screen from here on, so the notice has to ask for its paints itself.
+    local after, stood = run(D, 12)
+    check(stood > 9.8 and stood < 10.2 and not after, "the pilot is told on the ground once nothing else is, for ten seconds" .. radio, stood)
+    local _, _, paints = run(D, 2)
+    check(paints == 0, "behind it the dashboard comes to rest" .. radio, paints)
+    D.bus.publish("settings.update", D.requireModule("lib/settings_store.lua").load())
+    local again = not never(D, 3, {})
+    D.bus.publish("tool.opening", true)
+    check(not again and never(D, 3, {}) and logged == 1, "once, also behind saved settings and a tool, with one line in the log" .. radio, logged)
+    check(D.err == nil, "the notice raised no error" .. radio, D.err)
+
+    D = dashboard(chosen("later"))
+    check(run(D, 2, {}) and not run(D, 0.2, {isArmed = true, flightState = "inflight"}), "arming takes it from the screen" .. radio)
+    D = dashboard({dashboard = {use_same_theme = false, theme_preflight = "system/default", theme_inflight = "user/later", theme_postflight = "system/default"}})
+    check(not run(D, 3, {}) and not run(D, 3, {isArmed = true, flightState = "inflight"}) and run(D, 3, {isArmed = false, flightState = "postflight"}),
+      "a theme for the flight alone is told of behind the landing" .. radio)
+    D = dashboard(chosen("mine"))
+    check(never(D, 3, {}) and T.drawn, "a theme for this contract is not told of" .. radio)
+
+    -- Another such theme while the first one's notice stands, and one behind its end before a wakeup saw it
+    D = dashboard({dashboard = {use_same_theme = false, theme_preflight = "user/later", theme_inflight = "system/default", theme_postflight = "user/later2"}})
+    local first = run(D, 8, {})
+    local _, second = run(D, 12, {flightState = "postflight"})
+    check(first and second > 9, "a second theme has ten seconds of its own" .. radio, second)
+  end
+  system.toast = nil
+
+  -- Half a screen
+  local hSize, D = lcd.getTextSize, dashboard(chosen("later"))
+  lcd.getTextSize = function(text) if text == NOTICE then return H.window.w + 1, 16 end return hSize(text) end
+  local whole = run(D, 2, {})
+  check(not whole and texts["@i18n(widgets.dashboard.theme_later_contract_short)@"], "where the words are too wide there are fewer")
+  lcd.getTextSize = hSize
+
+  -- What it asks for and does not get
+  D = dashboard(chosen("later"))
+  loads[GROUND] = nil
+  run(D, 2, {})
+  T.smallFails = true
+  local before = T.laterPaints
+  run(D, 1, {})
+  check(T.laterPaints > before and not loads[GROUND] and D.err == nil, "a small box that fails leaves the rest of the theme", D.err)
+  T.smallFails, T.empty = nil, true
+  run(D, 1, {})
+  local small = T.small
+  check(loads[GROUND] == 1, "a box that is the whole screen and fails gives the phase to Default")
+  local label = "@i18n(widgets.dashboard.info_armed)@"
+  run(D, 1, {})
+  check(T.small == small and D.err == nil, "and Default stays", D.err)
+  for _, name in ipairs({"wakes", "kind", "subkind"}) do
+    local other = dashboard(chosen(name))
+    loads[GROUND] = nil
+    run(other, 2, {})
+    check(loads[GROUND] == 1 and other.err == nil, name == "wakes" and "so does one that fails in its wakeup" or "so does one of a " .. (name == "kind" and "type" or "subtype") .. " the suite has not got", other.err)
+  end
+
+  -- Two dashboards of different sizes: each one makes the engine begin its first pass over all boxes anew
+  D = dashboard(chosen("subkind"))
+  local small2 = D.create()
+  loads[GROUND] = nil
   D.session()
-  D.tick(12)
-  check(not T.later and loads["widgets/dashboard/themes/default/preflight.lua"] == 1 and D.err == nil, "a theme that needs a later contract is not run, Default stands in its place", D.err)
+  for _ = 1, 40 do
+    H.advance(0.05)
+    D.call("wakeup")
+    D.call("paint")
+    H.window.w, H.window.h = 400, 300
+    D.call2(small2, "wakeup")
+    D.call2(small2, "paint")
+    H.window.w, H.window.h = 800, 480
+  end
+  check(loads[GROUND] == 1 and D.err == nil, "so does one that two dashboards of different sizes never get through", D.err)
+  -- A wakeup that failed once, seen by no paint before the next one got through
+  D = dashboard(chosen("once"))
+  loads[GROUND] = nil
+  D.session()
+  for _ = 1, 12 do H.advance(0.05) D.call("wakeup") end
+  run(D, 1, {})
+  check(T.oncePaints and not loads[GROUND] and D.err == nil, "but not one that has got over it by the time it is painted", D.err)
+
+  -- Ethos pauses the load of the box's file and paints meanwhile
+  D = dashboard(chosen("later"))
+  loads[GROUND] = nil
+  T.pauseFile = "widgets/dashboard/objects/func/func.lua"
+  D.session()
+  local loading
+  for _ = 1, 20 do
+    H.advance(0.05)
+    local _, co = D.call("wakeup")
+    loading = co
+    D.call("paint")
+    if loading then break end
+  end
+  D.resume(loading)
+  run(D, 1, {})
+  check(loading and T.laterPaints and not loads[GROUND] and D.err == nil, "nor one whose file is still being loaded", D.err)
+
+  -- The phase changes between the box that fails and the wakeup that acts on it
+  D = dashboard(chosen("later"))
+  run(D, 1, {isArmed = true, flightState = "inflight"})
+  run(D, 1, {})
+  loads[GROUND], loads["widgets/dashboard/themes/default/inflight.lua"] = nil, nil
+  T.empty = true
+  D.call("paint")
+  T.empty = nil
+  run(D, 1, {isArmed = true, flightState = "inflight"})
+  check(loads[GROUND] == 1 and not loads["widgets/dashboard/themes/default/inflight.lua"], "the phase whose box failed is given up, not the one that came meanwhile", loads[GROUND])
+
+  -- The large box fails and Ethos stops the paint in the next one
+  D = dashboard(chosen("later"))
+  run(D, 1, {})
+  loads[GROUND] = nil
+  T.empty = true
+  for _ = 1, 2 do
+    T.stopSmall = true
+    D.session()
+    D.call("wakeup")
+    D.call("paint")
+    T.empty = nil
+    D.call("wakeup")
+    D.call("paint")
+  end
+  run(D, 0.5)
+  check(loads[GROUND] == 1, "a large box that fails counts, also where the paint is stopped behind it")
+
+  -- `boxes` fails in the paint: another dashboard's size made the engine ask again
+  FILES["fails/flight.lua"], T.flight = 'return {boxes = function() if T.failNow then error("now") end return {} end}', FILES["fails/flight.lua"]
+  local kept = T.flight
+  D = dashboard(chosen("fails"))
+  run(D, 2, {isArmed = true, flightState = "inflight"})
+  loads["widgets/dashboard/themes/default/inflight.lua"] = nil
+  T.failNow, H.window.w = true, 400
+  D.call("paint")
+  T.failNow, H.window.w = false, 800
+  local pending = D.widget.themeFailed ~= nil
+  run(D, 1)
+  check(pending and loads["widgets/dashboard/themes/default/inflight.lua"] == 1 and D.err == nil, "a layout that fails in the paint gives its phase to Default as well", D.err)
+  FILES["fails/flight.lua"] = kept
+
+  -- One dashboard has a failure of the ground to act on while another one meets one of the flight
+  D = dashboard(chosen("both"))
+  local other2 = D.create()
+  run(D, 1, {})
+  for _ = 1, 20 do H.advance(0.05) D.call2(other2, "wakeup") D.call2(other2, "paint") end
+  T.empty = true
+  D.session()
+  D.call("wakeup")
+  D.call("paint")
+  local waiting = D.widget.themeFailed
+  T.empty = nil
+  loads[GROUND], loads["widgets/dashboard/themes/default/inflight.lua"] = nil, nil
+  D.session({isArmed = true, flightState = "inflight"})
+  for _ = 1, 8 do H.advance(0.05) D.call2(other2, "wakeup") D.call2(other2, "paint") end
+  local flight = loads["widgets/dashboard/themes/default/inflight.lua"]
+  run(D, 0.5)
+  check(waiting and flight == 1 and loads[GROUND] == 1 and D.err == nil, "a failure is acted on also when another one of another phase was first", D.err or flight)
+
+  -- Two dashboards in the middle of one layout when it is given up
+  D = dashboard(chosen("later"))
+  local other = D.create()
+  run(D, 1, {})
+  for _ = 1, 20 do H.advance(0.05) D.call2(other, "wakeup") D.call2(other, "paint") end
+  T.stopSmall = true
+  D.call2(other, "paint")
+  local middle = other.dashboardPaintRetryIndex
+  T.empty = true
+  run(D, 1, {})
+  check((middle or 0) > 1 and other.dashboardPaintRetryIndex == nil, "the other dashboard begins Default with its first box, too", middle)
+
+  D = dashboard(chosen("mine"))
+  FILES["mine/ground.lua"], T.ground = [[
+    return {boxes = {{type = "func", col = 1, row = 1, paint = function() T.tries = (T.tries or 0) + 1 error("not yet") end}}}]], FILES["mine/ground.lua"]
+  loads[GROUND] = nil
+  run(D, 1, {})
+  before = T.tries
+  run(D, 1, {})
+  check(before and T.tries > before and not loads[GROUND], "a theme for this contract keeps a box that failed once", T.tries)
+  FILES["mine/ground.lua"] = T.ground
+
+  -- A layout whose `boxes` fails takes the armed warning with it, were it not replaced
+  D = dashboard(chosen("fails"))
+  run(D, 3, {})
+  loads["widgets/dashboard/themes/default/inflight.lua"] = nil
+  run(D, 1, {isArmed = true, flightState = "inflight"})
+  check(loads["widgets/dashboard/themes/default/inflight.lua"] == 1 and T.asked == 1 and D.err == nil, "a layout that fails gives its phase to Default", D.err or T.asked)
+  check(texts[label], "and the armed warning is drawn")
+  -- One dashboard is paused in it, the other one meets the same error meanwhile, then the first goes on
+  D = dashboard(chosen("fails"))
+  local second = D.create()
+  run(D, 1, {})
+  T.pauseBoxes = true
+  D.session({isArmed = true, flightState = "inflight"})
+  local paused
+  for _ = 1, 8 do
+    H.advance(0.05)
+    local _, co = D.call("wakeup")
+    paused = paused or co
+    if paused then break end
+  end
+  for _ = 1, 8 do H.advance(0.05) D.call2(second, "wakeup") D.call2(second, "paint") end
+  D.resume(paused)
+  run(D, 1, {isArmed = true, flightState = "inflight"})
+  check(paused and D.err == nil and texts[label], "a layout that fails for two dashboards at a time ends in Default without an error", D.err)
+  D = dashboard(chosen("bare"))
+  run(D, 1, {})
+  check(D.err and D.err:find("bare", 1, true), "a theme without a contract ends its wakeup as before", D.err)
+  print, lcd.drawText = hPrint, hDraw
 end
 
 -- What a theme is handed
@@ -477,7 +796,7 @@ do
   local _, collecting = D.call("wakeup")
   collectgarbage = hPause
   D.call("paint")
-  if collecting then coroutine.resume(collecting) end
+  D.resume(collecting)
   D.tick(2)
   check(collecting and T.got and T.got.width() == 800, "a paint in the middle of the collection does not put the picture off")
   T.got = nil
@@ -652,7 +971,7 @@ do
   check(paused ~= nil, "a load can be paused")
   local old = T.suite
   D.bus.publish("settings.update", D.requireModule("lib/settings_store.lua").load())
-  if paused then coroutine.resume(paused) end
+  D.resume(paused)
   D.tick(12)
   check(T.drawn and T.drawn ~= old, "the layout of a dropped theme is not drawn")
   check(D.err == nil, "a paused load raised no error", D.err)
@@ -668,7 +987,7 @@ do
   end
   D.tick(6)
   local painted = T.drawnRun
-  if paused then coroutine.resume(paused) end
+  D.resume(paused)
   D.session()
   D.tick(6)
   check(paused and painted and T.drawnRun == painted, "a layout that is on the screen is not replaced by a slower load of the same file", T.drawnRun)
@@ -683,7 +1002,7 @@ do
     if paused then break end
   end
   D.tick(6)
-  if paused then coroutine.resume(paused) end
+  D.resume(paused)
   D.session({isArmed = true, flightState = "inflight"})
   D.tick(12)
   check(paused and T.sharedRuns == 1 and T.shared and T.sharedInFlight == T.shared, "a manifest that is read twice at a time leaves one suite", T.sharedRuns)
@@ -699,7 +1018,7 @@ do
     if paused then break end
   end
   D.bus.publish("settings.update", D.requireModule("lib/settings_store.lua").load())
-  if paused then coroutine.resume(paused) end
+  D.resume(paused)
   check(paused and T.inits == 1, "a manifest from before the caches were emptied is read again", T.inits)
 
   -- The same with a manifest that fails: Default does not stay once the file is right again
@@ -714,7 +1033,7 @@ do
   end
   FILES["mine/init.lua"] = manifest
   D.bus.publish("settings.update", D.requireModule("lib/settings_store.lua").load())
-  if paused then coroutine.resume(paused) end
+  D.resume(paused)
   T.drawn = nil
   D.tick(12)
   check(paused and T.drawn, "a manifest that failed before the caches were emptied does not leave Default behind")
@@ -731,7 +1050,7 @@ end
 -- The settings page
 do
   local D = dashboard(chosen("mine", {["dashboard.user/mine"] = {v = 7}}))
-  local hOpen, presses, opened, saved = io.open, {}, nil, nil
+  local hOpen, presses, opened, saved, dialogs, choices, savable = io.open, {}, nil, nil, {}, {}, {}
   io.open = function(path, mode)
     if tostring(path):sub(1, #USER) == USER then
       local text = FILES[path:sub(#USER + 1)]
@@ -741,9 +1060,16 @@ do
   end
   form = H.permissive({
     height = function() return 400 end,
+    addExpansionPanel = function() return H.permissive({}) end,
     getFieldSlots = function() return setmetatable({}, {__index = function() return {x = 0, y = 0, w = 60, h = 40} end}) end,
-    addButton = function(_, _, options) presses[#presses + 1] = options return H.permissive({}) end,
+    addButton = function(_, _, options)
+      presses[#presses + 1] = options
+      local index = #presses
+      return H.permissive({enable = function(_, on) savable[index] = on end})
+    end,
+    addChoiceField = function(_, _, rows, _, set) choices[#choices + 1] = {rows = rows, set = set} return H.permissive({}) end,
     openDialog = function(dialog)
+      dialogs[#dialogs + 1] = dialog.message
       for _, button in ipairs(dialog.buttons) do
         if button.label == "@i18n(app.btn_ok)@" then button.action() end
       end
@@ -759,18 +1085,26 @@ do
     return ok, err
   end
   T.initArgs = nil
-  FILES["later/configure.lua"] = "T.laterConfigure = true return {configure = function() end}"
-  local quiet, why = openPage("later")
-  check(quiet and not T.laterConfigure, "the settings of a theme that needs a later contract are not opened, without an error", why)
-  local ok, err = openPage("plain")
+  FILES["later/configure.lua"] = "T.laterConfigure = ... return {configure = function() end}"
+  local ok, err = openPage("later")
+  check(ok and T.laterConfigure and T.laterConfigure.contract == 1 and savable[opened + 2], "the settings of a theme for a later contract are opened with the suite there is", err)
+  FILES["later/configure.lua"] = "local suite = ... suite.somethingNew()"
+  ok, err = openPage("later")
+  check(ok and #presses == opened, "a configure.lua that fails as it loads does not open, without an error", err)
+  FILES["later/configure.lua"] = "local suite = ... return {configure = function() T.half = true suite.somethingNew() end}"
+  ok, err = openPage("later")
+  check(ok and T.half and savable[opened + 2] == false, "a page that ends early raises no error and cannot be saved", err or savable[opened + 2])
+  ok, err = openPage("plain")
   check(T.initArgs == nil, "the manifest of a theme without a contract is not run there")
   check(ok and T.plainConfigure == 0, "the configure.lua of a theme without a contract is handed nothing", err or T.plainConfigure)
   ok, err = openPage("words")
-  check(ok and T.wordsConfigure == 0, "nor is that of one that only speaks of it", err or T.wordsConfigure)
+  check(ok and T.wordsConfigure == 0 and not T.wordsInit, "nor is that of one that only speaks of it, and its manifest is not run", err or T.wordsConfigure)
   ok, err = openPage("other-kind")
   check(ok and T.otherKind == 0, "nor is one that is no number", err or T.otherKind)
   ok, err = openPage("lines")
   check(ok and T.linesSuite and T.linesSuite.contract == 1, "a contract is found however it is written", err)
+  ok, err = openPage("inch")
+  check(ok and T.inchSuite and T.inchSuite.contract == 1, "whatever else stands in its line", err)
   ok, err = openPage("mine")
   local suite = T.configureSuite
   check(ok and suite and suite.path == "user/mine" and suite.dir == USER .. "mine/", "configure.lua is handed a suite", err)
@@ -781,6 +1115,32 @@ do
     presses[opened + 2].press()
     check(saved and tonumber(saved["dashboard.user/mine"].v) == 8, "the page saves what the theme left")
   end
+
+  -- The page where a theme is chosen
+  system.listFiles = function() return {"later", "mine", "plain", "words"} end
+  FILES["later/init.lua"] = "T.laterRead = (T.laterRead or 0) + 1 " .. FILES["later/init.lua"]
+  T.initArgs, dialogs = nil, {}
+  local page = assert(loadfile(THEMES))()
+  ok, err = pcall(page.open, {})
+  check(ok and #choices == 6 and not T.laterRead, "the page of the themes runs no manifest as it opens", err or #choices)
+  local function choose(field, name)
+    dialogs = {}
+    for _, row in ipairs(choices[field].rows) do
+      if row[1] == name then
+        choices[field].set(row[2])
+        return #dialogs, dialogs[1]
+      end
+    end
+  end
+  local told = true
+  for field = 1, 6 do
+    if #choices[field].rows > 0 then
+      local count, text = choose(field, "later")
+      told = told and count == 1 and text == NOTICE
+    end
+  end
+  check(told, "each of its fields tells of a theme for a later contract")
+  check(choose(1, "mine") == 0 and choose(1, "plain") == 0 and choose(1, "words") == 0 and not T.wordsInit, "and of no other theme")
 end
 
 -- The suite's tool opens over the dashboard: all of a theme goes, and comes back
@@ -799,6 +1159,32 @@ do
   D.touch({DOWN, 100, 90}, {UP, 100, 90})
   D.tick()
   check(T.groundRuns == before + 1 and T.drawn and T.taps == 1 and D.err == nil, "and the theme is built again behind it, taps included", D.err or T.groundRuns)
+end
+
+-- Ethos opens the tool while a wakeup is paused in a load, and goes on with the wakeup under it
+for _, where in ipairs({"pauseInit", "pauseLoad"}) do
+  local D = dashboard(chosen("mine"))
+  D.session()
+  T[where] = true
+  local paused
+  for _ = 1, 12 do
+    H.advance(0.05)
+    local _, co = D.call("wakeup")
+    paused = co
+    if paused then break end
+  end
+  D.bus.publish("tool.opening", {})
+  D.bus.publish("app.state", {running = true})
+  D.resume(paused)
+  local left = {}
+  for key in pairs(package.loaded) do
+    if key:find("widgets.dashboard.", 1, true) or key:find("rfsuite.dashboard.", 1, true) then left[#left + 1] = key end
+  end
+  T.drawn = nil
+  D.bus.publish("app.state", {running = false})
+  D.tick(20)
+  check(paused and #left == 0 and T.drawn and D.err == nil,
+    "a load that goes on under the tool leaves nothing there, and the theme comes back, " .. (where == "pauseInit" and "in init.lua" or "in a phase"), D.err or table.concat(left, " "))
 end
 
 H.print("DONE")

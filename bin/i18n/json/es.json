@@ -15476,6 +15476,18 @@
         "reverse_text": false,
         "max_length": 24
       },
+      "theme_later_contract_short": {
+        "english": "Theme for a newer RFSuite",
+        "translation": "Tema para una RFSuite más nueva",
+        "needs_translation": false,
+        "max_length": 32
+      },
+      "theme_later_contract": {
+        "english": "This theme is written for a newer RFSuite. Some of it may not work.",
+        "translation": "Este tema es para una RFSuite más nueva. Algo puede no funcionar.",
+        "needs_translation": false,
+        "max_length": 72
+      },
       "startup_unsupported_version": {
         "english": "Unsupported firmware",
         "translation": "Firmware no",

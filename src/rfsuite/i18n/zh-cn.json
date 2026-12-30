@@ -15441,6 +15441,18 @@
         "reverse_text": false,
         "translation": "等待Rotorflight 任务。"
       },
+      "theme_later_contract": {
+        "english": "This theme is written for a newer RFSuite. Some of it may not work.",
+        "max_length": 72,
+        "needs_translation": false,
+        "translation": "此主题适用于更新版本的 RFSuite，部分功能可能无法使用。"
+      },
+      "theme_later_contract_short": {
+        "english": "Theme for a newer RFSuite",
+        "max_length": 32,
+        "needs_translation": false,
+        "translation": "主题适用于更新的 RFSuite"
+      },
       "throttle": {
         "english": "Throttle",
         "max_length": 8,

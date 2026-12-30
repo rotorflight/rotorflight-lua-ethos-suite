@@ -27,6 +27,8 @@ local TOUCH_GAP = 0.3
 local PAINT_ATTEMPTS = 3
 -- Seconds before a picture that found no room twice is tried again.
 local PICTURE_RETRY = 5
+-- Seconds the pilot is told that a theme is written for a later contract.
+local NOTICE_SECONDS = 10
 
 local DRAWING = {
   "themeColors", "resolveThemeColor", "resolveFont", "isFullScreen", "drawBoxBackground", "drawArc",
@@ -103,11 +105,51 @@ function contract.makeRoom(widget)
   return made
 end
 
---- The `suite` of the theme `path` ("user/mine") in the folder `dir`, or nil and the reason for one
---- that is written for a later version than this one (`wanted`). `settings` is true for the theme's
+--- True for a theme that is written for a later contract than this suite has. It is handed the `suite`
+--- there is, and the pilot is told that some of it may not work.
+function contract.isLater(declared) return declared > CONTRACT end
+
+--- Notes such a theme, once for each start of the radio. `told` is the dashboard's, because this module
+--- goes while a tool is open.
+function contract.note(told, theme, declared)
+  if told[theme] or not contract.isLater(declared) then return end
+  told[theme], told.due, told.till = true, true, nil
+  print("[dashboard] theme " .. theme .. " is written for version " .. declared .. " of the theme contract, this suite has " .. CONTRACT)
+end
+
+--- Whether the pilot is to be told now: on the ground alone, so only while the arm state is read as
+--- disarmed, and not beside a warning or what the pilot has opened.
+function contract.noticeDue(told, widget, alert)
+  if told.till and clock() >= told.till then told.due, told.till = nil, nil end
+  return told.due == true and widget.isArmed == false and widget.flightmodeState ~= "inflight" and alert == nil
+    and not (widget.luacNotice and widget.luacNotice.notice)
+    and not (widget.toolbarVisible or widget.infoPanelVisible or widget.batteryPicker or widget.dashboardShowLoading)
+end
+
+--- The words for a dashboard `w` wide. Their time begins with the first paint that shows them.
+function contract.notice(told, w)
+  told.till = told.till or clock() + NOTICE_SECONDS
+  local text = "@i18n(widgets.dashboard.theme_later_contract)@"
+  -- The font of drawFooterBanner() in widgets/dashboard.lua.
+  lcd.font(w <= 640 and FONT_XS or FONT_S)
+  if lcd.getTextSize(text) > w then text = "@i18n(widgets.dashboard.theme_later_contract_short)@" end
+  return text
+end
+
+--- Puts the Default theme's layout in the place of one that failed. True when it did. The layout is named,
+--- because the phase, the settings or the entry itself can be others by now, and behind the load in it.
+function contract.replace(layouts, owners, key, layout, err, default, load)
+  if layouts[key] ~= layout then return false end
+  print("[dashboard] theme " .. key .. " failed, using Default: " .. tostring(err))
+  local other = load(default, key:match("[^:]*$"))
+  if layouts[key] ~= layout then return false end
+  layouts[key], owners[key] = other, default
+  return true
+end
+
+--- The `suite` of the theme `path` ("user/mine") in the folder `dir`. `settings` is true for the theme's
 --- settings page, the one place where a theme's settings are written.
-function contract.create(wanted, context, path, dir, settings)
-  if wanted > CONTRACT then return nil, "it needs version " .. wanted .. " of the theme contract, this suite has " .. CONTRACT end
+function contract.create(context, path, dir, settings)
   local dashboard = context.widgets.dashboard
   local telemetry = context.tasks.telemetry
   local utils = dashboard.utils
@@ -233,7 +275,11 @@ end
 -- So the attempt is counted before it, and paintDone() behind the last overlay clears the count.
 function contract.paintStarts(widget, key)
   paints = paints + 1
-  if widget.themePainting ~= key then widget.themePainting, widget.themePaints, widget.themePaintBox = key, 0, 0 end
+  if widget.themePainting ~= key then
+    widget.themePainting, widget.themePaints, widget.themePaintBox = key, 0, 0
+    -- Not in a paint that goes on: the box can have failed before the one that was stopped.
+    widget.themeBoxError = nil
+  end
   -- A paint goes on at the box where the last one was stopped, so a later box is progress.
   local box = widget.dashboardPaintRetryIndex or 1
   if box <= widget.themePaintBox or widget.themePaintBox == 0 then widget.themePaints = widget.themePaints + 1 end
@@ -241,6 +287,23 @@ function contract.paintStarts(widget, key)
   return widget.themePaints <= PAINT_ATTEMPTS
 end
 
+--- Drops every layout of a theme whose paint was stopped too often.
+function contract.giveUp(layouts, owners, theme)
+  print("[dashboard] theme " .. theme .. " is given up, its paint was stopped too often")
+  for key, owner in pairs(owners) do
+    if owner == theme then layouts[key] = nil end
+  end
+end
+
 function contract.paintDone(widget) widget.themePainting = nil end
+
+--- Called behind the paint of a layout. The next wakeup gives the phase to Default where the layout itself
+--- failed (`err`), and in a theme for a later contract also where a box that fills half of the window or
+--- more did (widget.themeBoxError): one for this contract gets on with the next paint, a later one may
+--- never, and the screen would stay empty.
+function contract.painted(widget, def, key, layout, err)
+  err = err or contract.isLater(def.contract) and widget.themeBoxError
+  if err then widget.themeFailed = setmetatable({layout = layout, key = key, err = err}, WEAK) end
+end
 
 return contract

@@ -180,6 +180,8 @@ The "background task not running" and "unsupported firmware" banners take
 priority over these. With older firmware, or without either sensor, there is
 no status banner, and the rest of the dashboard works as before.
 
+A dashboard theme that is written for a newer Suite is told of in a banner across the bottom of the dashboard, once and for ten seconds, while the model is disarmed and no other banner shows. See [Themes](../pages/settings/dashboard/theme.md#user-themes).
+
 ## Lua preparation
 
 After an install or an update the suite prepares its Lua files in the background, one file per step, while the model is disarmed. While it compiles, a banner across the bottom of the dashboard shows the progress: *Preparing Lua files* with the count of files done. When it has finished and new files were written, the banner asks you to restart the radio: *Restart the radio to use the prepared Lua files*. The banner stays until you restart.

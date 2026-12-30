@@ -176,23 +176,6 @@ local function themeTiles()
   return tiles
 end
 
--- The contract the manifest in `dir` declares, nil without one. The manifest is run for that, as the
--- dashboard does, but only where the word stands in it: this page does not run that of any other theme.
-local function declaredContract(dir)
-  local file = io.open((dir:find(":", 1, true) and "" or "SCRIPTS:/rfsuite/") .. dir .. "/init.lua", "rb")
-  if not file then return nil end
-  local named, line = false, file:read("L")
-  while line do
-    named = named or line:find("contract", 1, true) ~= nil
-    line = file:read("L")
-  end
-  file:close()
-  local chunk = named and loadfile(dir .. "/init.lua")
-  local ok, manifest = pcall(chunk or error)
-  local contract = ok and type(manifest) == "table" and manifest.contract
-  return type(contract) == "number" and contract or nil
-end
-
 local function saveThemePrefs(settings, themeModule, key)
   if themeModule and themeModule.write then themeModule.write() end
   settingsStore.setDashboardTheme(settings, key, ensureDashboardContext().widgets.dashboard.preferences())
@@ -231,18 +214,19 @@ local function open(opts)
     local dashboardContext = ensureDashboardContext()
     local themeModule
     local dir = theme.configure:match("^(.*)/")
-    local declared = declaredContract(dir)
+    local declared = assert(loadfile("app/declared_contract.lua"))()(dir)
     if declared then
       -- A theme with a contract takes `suite` from its first line (docs/dashboard-theme-contract.md).
       local themeContract = assert(loadfile("widgets/dashboard/theme_contract.lua"))()
-      local suite, err = themeContract.create(declared, dashboardContext, dashboardThemes.path(theme.key), dir, true)
-      if not suite then
-        print("[settings] theme " .. theme.key .. " not opened: " .. err)
-        return
-      end
+      local suite = themeContract.create(dashboardContext, dashboardThemes.path(theme.key), dir, true)
       dashboardContext.widgets.dashboard.setPreferences(settingsStore.dashboardTheme(settings, theme.key))
       themeContract.refresh({settingsSnapshot = settings})
-      themeModule = assert(loadfile(theme.configure))(suite)
+      local ok, result = pcall(function() return assert(loadfile(theme.configure))(suite) end)
+      if not ok or type(result) ~= "table" then
+        print("[settings] theme " .. theme.key .. " not opened: " .. tostring(ok and "no table" or result))
+        return
+      end
+      themeModule = result
     else
       themeModule = assert(loadfile(theme.configure))()
     end
@@ -281,9 +265,21 @@ local function open(opts)
       end)
     end
 
-    if themeModule.configure then themeModule.configure() end
+    local complete = true
+    if themeModule.configure then
+      if declared then
+        -- A page that ends in the middle is not saved: its write() would find half of the values. Before the
+        -- call, because Ethos can stop it for good.
+        if headerHandle then headerHandle.setSaveEnabled(false) end
+        local err
+        complete, err = pcall(themeModule.configure)
+        if not complete then print("[settings] theme " .. theme.key .. " ends early: " .. tostring(err)) end
+      else
+        themeModule.configure()
+      end
+    end
     if headerHandle then
-      headerHandle.setSaveEnabled(true)
+      headerHandle.setSaveEnabled(complete)
       headerHandle.setReloadEnabled(true)
       headerHandle.focusMenu()
     end

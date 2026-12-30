@@ -15476,6 +15476,18 @@
         "reverse_text": false,
         "max_length": 24
       },
+      "theme_later_contract_short": {
+        "english": "Theme for a newer RFSuite",
+        "translation": "主题适用于更新的 RFSuite",
+        "needs_translation": false,
+        "max_length": 32
+      },
+      "theme_later_contract": {
+        "english": "This theme is written for a newer RFSuite. Some of it may not work.",
+        "translation": "此主题适用于更新版本的 RFSuite，部分功能可能无法使用。",
+        "needs_translation": false,
+        "max_length": 72
+      },
       "startup_unsupported_version": {
         "english": "Unsupported firmware",
         "translation": "不支持的固件",

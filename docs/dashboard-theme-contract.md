@@ -31,8 +31,13 @@ local parts = suite.load("parts.lua")
 
 The number rises when a theme can rely on something more or on something else. A suite goes on serving every lower
 number. Something that is to go is announced here a release before it does. `suite.contract` is the number of the
-installed suite, so a theme can ask for it before it uses something newer. A theme that declares a higher number than the
-suite has is not run: the Default theme takes its place.
+installed suite, so a theme can ask for it before it uses something newer.
+
+A theme that declares a higher number than the suite has is run all the same, with the `suite` there is. What is newer is
+`nil` in it. The pilot is told: *"This theme is written for a newer RFSuite. Some of it may not work."* That stands where the
+theme is chosen, and once along the bottom of the dashboard, for ten seconds, while the model is known to be disarmed. A
+dashboard too narrow for it says "Theme for a newer RFSuite". The log
+names both numbers. See [When something goes wrong](#when-something-goes-wrong) for a theme that fails by it.
 
 ## What `suite` holds
 
@@ -97,7 +102,7 @@ end
 
 There is one helicopter, so two dashboards read the same `suite.state`. They also share what a theme remembers in its
 files, an open page for example. A theme forgets that when it is loaded anew: when the suite's tool is opened, a setting is saved, the radio's own
-theme changes, a helicopter with another theme connects or a dashboard is closed.
+theme changes or a helicopter with another theme connects.
 
 ## Drawing
 
@@ -190,8 +195,10 @@ The page is *Settings* → *Dashboard* → *Settings*. The dashboard loads the t
 
 - In a theme of the pilot's own, a file for a phase that is missing or fails while it loads: the Default theme is drawn in that phase until the theme is
   loaded anew. If `init.lua` fails, in all of them.
-- An error in a box, in `tap` or in `swipe` ends that call alone. If `boxes` is a function and
-  fails, nothing is drawn, what the suite lays over a theme included.
-- A `configure.lua` that fails while it loads does not open. If its `configure` fails, the page ends there.
+- `boxes`, `layout` or another part of a layout that is a function and fails: the Default theme is drawn in that phase, as above.
+- An error in a box, in `tap` or in `swipe` ends that call alone. In a theme for a higher number than the suite has, an
+  error in a box that fills half of the window or more gives the phase to the Default theme, because next to nothing would be
+  left on the screen.
+- A `configure.lua` that fails while it loads does not open. If its `configure` fails, the page ends there and cannot be saved.
 
 The reason is printed to the log of Ethos.

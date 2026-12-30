@@ -204,6 +204,21 @@ local function hasModelDashboardOverride(dashboard)
     or dashboard.theme_postflight ~= "nil"
 end
 
+-- A theme that is written for a later contract than this suite has can be chosen, and the pilot is told.
+local function tellLaterContract(path)
+  local dir, isUser = dashboardThemes.dir(path)
+  local declared = isUser and assert(loadfile("app/declared_contract.lua"))()(dir)
+  if not declared or not assert(loadfile("widgets/dashboard/theme_contract.lua"))().isLater(declared) then return end
+  form.openDialog({
+    title = "@i18n(app.modules.settings.dashboard_theme)@",
+    message = "@i18n(widgets.dashboard.theme_later_contract)@",
+    buttons = {{label = BTN_OK, action = function() return true end}},
+    wakeup = function() end,
+    paint = function() end,
+    options = TEXT_LEFT,
+  })
+end
+
 local function open(opts)
   opts = opts or {}
   local disposed = false
@@ -442,6 +457,7 @@ local function open(opts)
       setTheme(settings.dashboard, "theme_preflight", value, false, pathById)
       if globalUseSame() then copyPreflightToAll(settings.dashboard, false, pathById, idByPath, fallbackId) end
       updateSaveEnabled()
+      tellLaterContract(settings.dashboard.theme_preflight)
     end)
 
   fields.global_inflight = form.addChoiceField(globalPanel:addLine("@i18n(app.modules.settings.dashboard_theme_inflight)@"), nil, choices,
@@ -452,6 +468,7 @@ local function open(opts)
       if not settings then return end
       setTheme(settings.dashboard, "theme_inflight", value, false, pathById)
       updateSaveEnabled()
+      tellLaterContract(settings.dashboard.theme_inflight)
     end)
 
   fields.global_postflight = form.addChoiceField(globalPanel:addLine("@i18n(app.modules.settings.dashboard_theme_postflight)@"), nil, choices,
@@ -462,6 +479,7 @@ local function open(opts)
       if not settings then return end
       setTheme(settings.dashboard, "theme_postflight", value, false, pathById)
       updateSaveEnabled()
+      tellLaterContract(settings.dashboard.theme_postflight)
     end)
 
   local modelPanel = form.addExpansionPanel("@i18n(app.modules.settings.dashboard_theme_panel_model)@")
@@ -486,6 +504,7 @@ local function open(opts)
       setTheme(modelDashboard, "theme_preflight", value, true, modelMaps.pathById)
       if modelUseSame() then copyPreflightToAll(modelDashboard, true, modelMaps.pathById, modelMaps.idByPath, modelMaps.fallbackId) end
       updateSaveEnabled()
+      tellLaterContract(modelDashboard.theme_preflight)
     end)
 
   fields.model_inflight = form.addChoiceField(modelPanel:addLine("@i18n(app.modules.settings.dashboard_theme_inflight)@"), nil, modelChoices,
@@ -496,6 +515,7 @@ local function open(opts)
       if not modelDashboard then return end
       setTheme(modelDashboard, "theme_inflight", value, true, modelMaps.pathById)
       updateSaveEnabled()
+      tellLaterContract(modelDashboard.theme_inflight)
     end)
 
   fields.model_postflight = form.addChoiceField(modelPanel:addLine("@i18n(app.modules.settings.dashboard_theme_postflight)@"), nil, modelChoices,
@@ -506,6 +526,7 @@ local function open(opts)
       if not modelDashboard then return end
       setTheme(modelDashboard, "theme_postflight", value, true, modelMaps.pathById)
       updateSaveEnabled()
+      tellLaterContract(modelDashboard.theme_postflight)
     end)
 
   updateGlobalFields()
