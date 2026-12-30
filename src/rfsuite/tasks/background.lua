@@ -158,7 +158,9 @@ local function runLogging() logging.wakeup(protocol) end
 local function runTuneHistory() tuneHistory.wakeup() end
 local function runAudioEvents() audioEvents.wakeup() end
 local function runAudioSwitches() audioSwitches.wakeup(protocol) end
-local function runStatusToasts() statusToasts.wakeup() end
+local function runStatusToasts()
+  if statusToasts then statusToasts.wakeup() end
+end
 local function runSimSensors() simSensors.wakeup() end
 
 -- Background bytecode pass (#2977): one source per step, and only while the model is known to be
@@ -235,7 +237,7 @@ local function registerSubtasks()
   scheduler:add("tune_history", 0.5, runTuneHistory)
   scheduler:add("audio_events", 0.25, runAudioEvents)
   scheduler:add("audio_switches", 0.25, runAudioSwitches)
-  scheduler:add("status_toasts", 0.25, runStatusToasts)
+  if statusToasts then scheduler:add("status_toasts", 0.25, runStatusToasts) end
   scheduler:add("luac_pass", 0.25, runLuacPass)
   -- Only ever loadfile'd in taskInit, behind its own simulation check -- see
   -- tasks/sim_sensors.lua's own header for why it costs nothing otherwise.
@@ -353,7 +355,13 @@ local loadSteps = {
   function() audioEvents = requireModule("tasks/audio_events.lua") end,
   function() audioSwitches = requireModule("tasks/audio_switches.lua") end,
   -- FC alerts as system toasts (Ethos 26.2+); does nothing without system.toast
-  function() statusToasts = requireModule("tasks/status_toasts.lua") end,
+  -- FC alerts as system toasts, Ethos 26.2+ only: without system.toast the task does
+  -- nothing (lib/status_alert.lua), so its file is not loaded there (#2976).
+  function()
+    if requireModule("lib/status_alert.lua").toastAvailable() then
+      statusToasts = requireModule("tasks/status_toasts.lua")
+    end
+  end,
 }
 local loadStepIndex = 1
 
