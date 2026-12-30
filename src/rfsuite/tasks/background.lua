@@ -100,25 +100,19 @@ local function logMemoryUsage(now)
   ))
 end
 
--- The audio switch task is loaded only when a switch is configured (#2976).
-local ensureAudioSwitches
-
--- True when at least one switch announcement is configured. Same rule as
--- tasks/audio_switches.lua's parseSwitch(): "category,member" with two numbers.
-local function switchesConfigured(settings)
-  for _, value in pairs(settingsStore.audioSwitches(settings)) do
-    if type(value) == "string" then
-      local category, member = value:match("([^,]+),([^,]+)")
-      if tonumber(category) and tonumber(member) then return true end
-    end
-  end
-  return false
-end
+-- tasks/audio_switches.lua is loaded only once a switch announcement is configured (#2976):
+-- about 7 kB of Lua heap that most pilots never need. settings.update only notes the switches
+-- here, and runWakeup() loads the module in the task's own callback, for two reasons. The update
+-- often comes from a page's Save, which is already close to its instruction limit. And what the
+-- task loads while its capture is on is what unloadTask() lets go of again, with the module's
+-- subscription.
+local pendingSwitches = nil -- a copy of the switches, until the module has them
 
 local function onSettingsUpdate(snapshot)
   memoryLogsEnabled = settingsStore.memoryLogsEnabled(snapshot)
   if audioSwitches then return end
-  if switchesConfigured(snapshot) then ensureAudioSwitches() end
+  pendingSwitches = settingsStore.audioSwitchesConfigured(snapshot)
+    and settingsStore.audioSwitches(snapshot) or nil
 end
 
 -- The active model's receiver protocol (S.Port <-> CRSF/ELRS) can change
@@ -174,19 +168,18 @@ local function runSession() session.wakeup(mspQueue, protocol, transport, simSen
 local function runLogging() logging.wakeup(protocol) end
 local function runTuneHistory() tuneHistory.wakeup() end
 local function runAudioEvents() audioEvents.wakeup() end
-local function runAudioSwitches()
-  if audioSwitches then audioSwitches.wakeup(protocol) end
-end
+local function runAudioSwitches() audioSwitches.wakeup(protocol) end
 
--- Loads the audio switch task the first time a switch is configured. Its file costs
--- about 7 kB of Lua heap, so a pilot without switches never loads it.
-ensureAudioSwitches = function()
-  -- Not before the telemetry sensors exist: the task reads switches through them, and
-  -- finishInit() asks again once they do.
-  if audioSwitches or not telemetrySensors then return end
+-- Loads the audio switch task with the switches settings.update noted. They are handed to it:
+-- after a Save the store holds no copy until loadStep() has read the file again, and the
+-- module's own first read would then parse the whole file in one callback.
+local function loadAudioSwitches()
+  local switches = pendingSwitches
+  pendingSwitches = nil
   audioSwitches = requireModule("tasks/audio_switches.lua")
   audioSwitches.setTelemetrySensors(telemetrySensors)
-  if scheduler then scheduler:add("audio_switches", 0.25, runAudioSwitches) end
+  audioSwitches.setSettings({switches = switches})
+  scheduler:add("audio_switches", 0.25, runAudioSwitches)
 end
 local function runStatusToasts() statusToasts.wakeup() end
 local function runSimSensors() simSensors.wakeup() end
@@ -315,13 +308,10 @@ local function resumeAfterModelSwitch()
   mspCommon.setTransport(transport)
   telemetrySensors.reset()
   session.onModelSwitch()
-  -- Makes it look its switch sources up again.
-  -- setSettings() keeps a copy of the switches only, so it can read the shared table.
-  if audioSwitches then
-    settingsStore.read(audioSwitches.setSettings)
-  elseif settingsStore.read(switchesConfigured) then
-    ensureAudioSwitches()
-  end
+  -- Makes it look its switch sources up again. Nothing is read here: settings.ini is the radio's,
+  -- not the model's, settings.update keeps the module's switches current, and a read while the
+  -- store holds no copy (after a Save) would parse the whole file in this callback.
+  if audioSwitches then audioSwitches.reset() end
   lastMemoryLogAt = nil
   -- A fresh window rather than a minimum from the previous model. Guarded: if
   -- no line was ever logged, the probe was never loaded.
@@ -496,6 +486,7 @@ local function unloadTask()
   bus.unsubscribe("session.update", onSessionForLuac)
   luacPass = nil
   luacListing = nil
+  pendingSwitches = nil
   luacState = {isArmed = nil, connected = false, seenArmed = BOOT_FACTS.seenArmed}
   -- A module the tool or the dashboard asked for too stays, with its
   -- subscriptions; it is not loaded again, so nothing is added twice.
@@ -593,6 +584,11 @@ local function runWakeup(now)
   scheduler:wakeup()
   -- Only a tick that got this far ran its whole pipeline.
   watchdog:beat()
+  -- A switch settings.update noted: the module loads in this tick if it has room left, and its
+  -- job runs from the next one.
+  if pendingSwitches and (not getInstructionsUsage or getInstructionsUsage() < LOAD_INSTRUCTION_LIMIT) then
+    loadAudioSwitches()
+  end
   logMemoryUsage(now)
   if not lastTaskStatusAt or (now - lastTaskStatusAt) >= TASK_STATUS_INTERVAL then
     publishTaskStatus(now)
