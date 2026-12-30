@@ -100,8 +100,25 @@ local function logMemoryUsage(now)
   ))
 end
 
+-- The audio switch task is loaded only when a switch is configured (#2976).
+local ensureAudioSwitches
+
+-- True when at least one switch announcement is configured. Same rule as
+-- tasks/audio_switches.lua's parseSwitch(): "category,member" with two numbers.
+local function switchesConfigured(settings)
+  for _, value in pairs(settingsStore.audioSwitches(settings)) do
+    if type(value) == "string" then
+      local category, member = value:match("([^,]+),([^,]+)")
+      if tonumber(category) and tonumber(member) then return true end
+    end
+  end
+  return false
+end
+
 local function onSettingsUpdate(snapshot)
   memoryLogsEnabled = settingsStore.memoryLogsEnabled(snapshot)
+  if audioSwitches then return end
+  if switchesConfigured(snapshot) then ensureAudioSwitches() end
 end
 
 -- The active model's receiver protocol (S.Port <-> CRSF/ELRS) can change
@@ -157,7 +174,20 @@ local function runSession() session.wakeup(mspQueue, protocol, transport, simSen
 local function runLogging() logging.wakeup(protocol) end
 local function runTuneHistory() tuneHistory.wakeup() end
 local function runAudioEvents() audioEvents.wakeup() end
-local function runAudioSwitches() audioSwitches.wakeup(protocol) end
+local function runAudioSwitches()
+  if audioSwitches then audioSwitches.wakeup(protocol) end
+end
+
+-- Loads the audio switch task the first time a switch is configured. Its file costs
+-- about 7 kB of Lua heap, so a pilot without switches never loads it.
+ensureAudioSwitches = function()
+  -- Not before the telemetry sensors exist: the task reads switches through them, and
+  -- finishInit() asks again once they do.
+  if audioSwitches or not telemetrySensors then return end
+  audioSwitches = requireModule("tasks/audio_switches.lua")
+  audioSwitches.setTelemetrySensors(telemetrySensors)
+  if scheduler then scheduler:add("audio_switches", 0.25, runAudioSwitches) end
+end
 local function runStatusToasts() statusToasts.wakeup() end
 local function runSimSensors() simSensors.wakeup() end
 
@@ -234,7 +264,7 @@ local function registerSubtasks()
   -- Its waits are timed: "session.update" alone may not come again in time
   scheduler:add("tune_history", 0.5, runTuneHistory)
   scheduler:add("audio_events", 0.25, runAudioEvents)
-  scheduler:add("audio_switches", 0.25, runAudioSwitches)
+  if audioSwitches then scheduler:add("audio_switches", 0.25, runAudioSwitches) end
   scheduler:add("status_toasts", 0.25, runStatusToasts)
   scheduler:add("luac_pass", 0.25, runLuacPass)
   -- Only ever loadfile'd in taskInit, behind its own simulation check -- see
@@ -287,7 +317,11 @@ local function resumeAfterModelSwitch()
   session.onModelSwitch()
   -- Makes it look its switch sources up again.
   -- setSettings() keeps a copy of the switches only, so it can read the shared table.
-  settingsStore.read(audioSwitches.setSettings)
+  if audioSwitches then
+    settingsStore.read(audioSwitches.setSettings)
+  elseif settingsStore.read(switchesConfigured) then
+    ensureAudioSwitches()
+  end
   lastMemoryLogAt = nil
   -- A fresh window rather than a minimum from the previous model. Guarded: if
   -- no line was ever logged, the probe was never loaded.
@@ -351,7 +385,6 @@ local loadSteps = {
   -- Follows "session.update"; registerSubtasks() clocks its timed waits
   function() tuneHistory = requireModule("tasks/tune_history.lua") end,
   function() audioEvents = requireModule("tasks/audio_events.lua") end,
-  function() audioSwitches = requireModule("tasks/audio_switches.lua") end,
   -- FC alerts as system toasts (Ethos 26.2+); does nothing without system.toast
   function() statusToasts = requireModule("tasks/status_toasts.lua") end,
 }
@@ -369,11 +402,9 @@ local function finishInit()
   mspCommon.setTransport(transport)
   session.setTelemetrySensors(telemetrySensors)
   logging.setTelemetrySensors(telemetrySensors)
-  audioSwitches.setTelemetrySensors(telemetrySensors)
   local initialSettings = settingsStore.load()
   logging.setSettings(initialSettings)
   audioEvents.setSettings(initialSettings)
-  audioSwitches.setSettings(initialSettings)
   onSettingsUpdate(initialSettings)
   -- Only ever loadfile'd here, behind this one check -- see
   -- tasks/sim_sensors.lua's own header for why it costs nothing otherwise.

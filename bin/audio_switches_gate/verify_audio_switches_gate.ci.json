@@ -1,0 +1,7 @@
+{
+  "id": "audio-switches-gate",
+  "name": "The audio switch task loads only when a switch is configured",
+  "step": "Check the audio switch task loads only when a switch is configured",
+  "script": "bin/audio_switches_gate/verify_audio_switches_gate.lua",
+  "rationale": "A pilot without audio switches must not load tasks/audio_switches.lua (about 7 kB of Lua heap, #2976). The harness runs the real background task in two processes: with no switch configured the module is not loaded, and a switch configured at runtime loads it; with a switch configured before boot it is loaded at boot. Without this check the module could be loaded again unconditionally and the saving would go unnoticed."
+}
