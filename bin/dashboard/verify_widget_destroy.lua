@@ -24,6 +24,8 @@ end
 H.settings = {dashboard = {theme = "system/default", use_same_theme = true}}
 H.useCrsf()
 assert(loadfile("main.lua"))().init()
+-- The same bus instance the widget subscribes on (lib/bus.lua).
+local bus = package.loaded["rfsuite.lib.bus"]
 
 local def
 for _, w in ipairs(H.registered.widgets) do
@@ -41,10 +43,30 @@ if def then
   check("the widget subscribes to task.status", widget.taskHandler ~= nil)
   check("the widget subscribes to settings.update", widget.settingsHandler ~= nil)
 
+  -- Before destroy, each topic must reach the widget. This proves the publish path
+  -- works, so the post-destroy checks below cannot pass for lack of delivery.
+  bus.publish("session.update", {connected = true})
+  bus.publish("task.status", {running = true, protocol = "crsf"})
+  bus.publish("settings.update", {dashboard = {theme = "before-destroy"}})
+  check("session.update reaches the widget before destroy", widget.connected == true)
+  check("task.status reaches the widget before destroy", widget.taskRunning == true)
+  check("settings.update reaches the widget before destroy",
+    widget.dashboardSettings ~= nil and widget.dashboardSettings.theme == "before-destroy")
+
   def.destroy(widget)
-  check("destroy removes the session.update subscription", widget.handler == nil)
-  check("destroy removes the task.status subscription", widget.taskHandler == nil)
-  check("destroy removes the settings.update subscription", widget.settingsHandler == nil)
+  check("destroy clears the session.update handler field", widget.handler == nil)
+  check("destroy clears the task.status handler field", widget.taskHandler == nil)
+  check("destroy clears the settings.update handler field", widget.settingsHandler == nil)
+
+  -- After destroy, the bus itself must stop calling the widget. Clearing the fields
+  -- above is not enough: a no-op bus.unsubscribe would leave the handlers registered.
+  bus.publish("session.update", {connected = false})
+  bus.publish("task.status", {running = false, protocol = "sport"})
+  bus.publish("settings.update", {dashboard = {theme = "after-destroy"}})
+  check("session.update no longer reaches the widget after destroy", widget.connected == true)
+  check("task.status no longer reaches the widget after destroy", widget.taskRunning == true)
+  check("settings.update no longer reaches the widget after destroy",
+    widget.dashboardSettings ~= nil and widget.dashboardSettings.theme == "before-destroy")
 end
 
 os.exit(failures == 0 and 0 or 1)
