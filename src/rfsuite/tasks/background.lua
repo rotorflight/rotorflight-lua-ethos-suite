@@ -188,7 +188,9 @@ local function runTuneHistory() tuneHistory.wakeup() end
 local function runAudioEvents() audioEvents.wakeup() end
 local function runAudioSwitches() optionalSwitches.module.wakeup(protocol) end
 optionalLogging.run, optionalSwitches.run = runLogging, runAudioSwitches
-local function runStatusToasts() statusToasts.wakeup() end
+local function runStatusToasts()
+  if statusToasts then statusToasts.wakeup() end
+end
 local function runSimSensors() simSensors.wakeup() end
 
 -- Background bytecode pass (#2977): one source per step, and only while the model is known to be
@@ -265,7 +267,7 @@ local function registerSubtasks()
   scheduler:add("tune_history", 0.5, runTuneHistory)
   scheduler:add("audio_events", 0.25, runAudioEvents)
   if optionalSwitches.module then scheduler:add("audio_switches", 0.25, runAudioSwitches) end
-  scheduler:add("status_toasts", 0.25, runStatusToasts)
+  if statusToasts then scheduler:add("status_toasts", 0.25, runStatusToasts) end
   scheduler:add("luac_pass", 0.25, runLuacPass)
   -- Only ever loadfile'd in taskInit, behind its own simulation check -- see
   -- tasks/sim_sensors.lua's own header for why it costs nothing otherwise.
@@ -381,8 +383,15 @@ local loadSteps = {
   -- Follows "session.update"; registerSubtasks() clocks its timed waits
   function() tuneHistory = requireModule("tasks/tune_history.lua") end,
   function() audioEvents = requireModule("tasks/audio_events.lua") end,
-  -- FC alerts as system toasts (Ethos 26.2+); does nothing without system.toast
-  function() statusToasts = requireModule("tasks/status_toasts.lua") end,
+  -- FC alerts as system toasts, Ethos 26.2+ only: without system.toast the task has nothing
+  -- to do, so its file is not loaded there (#2976). The test is lib/status_alert.lua's
+  -- toastAvailable(), written out so that the check loads nothing either: that module is
+  -- larger than the task, and the dashboard loads it itself when it draws the banner.
+  function()
+    if type(system) == "table" and type(system.toast) == "function" then
+      statusToasts = requireModule("tasks/status_toasts.lua")
+    end
+  end,
 }
 local loadStepIndex = 1
 

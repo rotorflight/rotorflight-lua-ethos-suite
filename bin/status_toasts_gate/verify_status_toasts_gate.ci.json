@@ -1,0 +1,7 @@
+{
+  "id": "status-toasts-gate",
+  "name": "The status toast task loads only where system.toast exists",
+  "step": "Check the status toast task loads only with system.toast",
+  "script": "bin/status_toasts_gate/verify_status_toasts_gate.lua",
+  "rationale": "On Ethos before 26.2 there is no system.toast and the status toast task has nothing to do, so its file must not be loaded there (#2976), and neither must lib/status_alert.lua, which is larger: the background task's check is written out and loads nothing. The harness runs the real background task in two processes, each setting system.toast itself: without it neither module is loaded and no status_toasts job is scheduled; with it the task is loaded, its job is scheduled and runs. Without this check the module could be loaded again unconditionally and the saving would go unnoticed."
+}
