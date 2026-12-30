@@ -11,7 +11,10 @@
 -- heap for the session. tasks/logging.lua also copied every key of every
 -- session.update (~60) to read five.
 --
--- This runs the real main.lua and background task and pins:
+-- This runs the real main.lua and background task, with a switch announcement
+-- configured so that tasks/audio_switches.lua is loaded at all (since #2976 the
+-- background task loads it only then), and pins:
+--   * tasks/audio_switches.lua is loaded, so the next check covers it;
 --   * a settings table published on settings.update is collected once the
 --     publisher lets it go: no module keeps it;
 --   * the values those modules read still follow it (debug and MSP logging);
@@ -65,6 +68,9 @@ local function upvalueFrom(roots, name, accept)
   end
 end
 
+-- A module that is not loaded keeps nothing: without a switch, tasks/audio_switches.lua
+-- would pass the collection check below without being tested.
+H.settings = {switches = {current = "1,2"}}
 assert(loadfile("main.lua"))().init()
 local task = assert(H.registered.tasks[1], "background task did not register")
 local bus = assert(package.loaded[NS .. ".bus"], "bus not loaded")
@@ -74,6 +80,8 @@ local debugLog = requireModule("lib/debug_log.lua")
 H.linkUp = true
 task.init()
 for i = 1, 400 do H.advance(0.05); H.sensorValue = 12 + (i % 7) * 0.1; task.wakeup() end
+check("tasks/audio_switches.lua is loaded: a switch is configured",
+  package.loaded[NS .. ".tasks.audio_switches"] ~= nil)
 
 -- ---------------------------------------------------------------------------
 -- settings.update: nothing keeps the published table
