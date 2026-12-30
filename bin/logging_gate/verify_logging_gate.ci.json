@@ -1,0 +1,7 @@
+{
+  "id": "logging-gate",
+  "name": "The telemetry logging task loads only while telemetry logging is on",
+  "step": "Check the telemetry logging task loads only while telemetry logging is on",
+  "script": "bin/logging_gate/verify_logging_gate.lua",
+  "rationale": "Telemetry logging (the CSV log of each flight in LOGS:/rfsuite/telemetry, on by default) can be switched off in Settings > General, and then tasks/logging.lua must not be loaded (#2976). The harness runs the real background task in seven processes: switched off at boot it is not loaded and has no job; on at boot it is loaded and its job runs; switched on with a real Save (settings_store.commit(), then settings.update) it is not loaded inside that publish but by the next wakeup, handed the saved values, and a later Save that switches it off reaches it; a request that has to wait for a tick with room keeps no settings table alive and is dropped when the pilot switches logging off again before the load; an unload drops the request; a failed load is reported once and retried; and a Save that switches it off while the module loads leaves the loaded module off. Without this check the module could be loaded again unconditionally, or against the switch."
+}

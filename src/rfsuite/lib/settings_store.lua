@@ -647,10 +647,6 @@ function settings_store.same(a, b)
   return true
 end
 
-function settings_store.loggingEnabled(settings)
-  return true
-end
-
 -- `type(section) == "table" and section.key or nil` looks equivalent to an
 -- explicit index but isn't: when section.key is itself boolean false, `and`
 -- short-circuits to false, and `false or nil` then discards it in favor of
@@ -660,6 +656,13 @@ end
 local function fieldValue(section, key)
   if type(section) ~= "table" then return nil end
   return section[key]
+end
+
+-- Telemetry logging (the CSV log of each flight, LOGS:/rfsuite/telemetry) is on by default; the
+-- pilot can switch it off in Settings > General.
+function settings_store.loggingEnabled(settings)
+  local general = type(settings) == "table" and settings.general or nil
+  return coerceBool(fieldValue(general, "telemetry_logging"), DEFAULTS.general.telemetry_logging) == true
 end
 
 function settings_store.loggingSampleInterval(settings)
@@ -751,6 +754,28 @@ function settings_store.audioSwitches(settings)
   -- The switches section has no defaults to merge. Keep this cheap because the
   -- background audio-switch task calls it from a tight Ethos scheduler slice.
   return tableClone.shallow(type(settings) == "table" and settings.switches or nil)
+end
+
+-- A switch announcement's value as tasks/audio_switches.lua reads it: "category,member", two
+-- numbers, the source the switch is. Returns both numbers, or nil for anything else. The one
+-- rule for whether a switch counts: the background task loads that module only when one does.
+function settings_store.parseAudioSwitch(value)
+  if type(value) ~= "string" then return nil end
+  local category, member = value:match("([^,]+),([^,]+)")
+  category, member = tonumber(category), tonumber(member)
+  if not category or not member then return nil end
+  return category, member
+end
+
+-- True when at least one switch announcement is configured. Reads the section in place, without
+-- a copy: the background task asks on every settings.update, mostly for pilots without switches.
+function settings_store.audioSwitchesConfigured(settings)
+  local switches = type(settings) == "table" and settings.switches or nil
+  if type(switches) ~= "table" then return false end
+  for _, value in pairs(switches) do
+    if settings_store.parseAudioSwitch(value) then return true end
+  end
+  return false
 end
 
 function settings_store.dashboard(settings)

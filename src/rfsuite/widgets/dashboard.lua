@@ -2831,6 +2831,8 @@ local widget = {
   read = read,
   write = write,
   close = close,
+  -- Ethos calls destroy when the widget is deleted or replaced (issue #3002); close is not called then.
+  destroy = close,
   title = false,
 }
 
