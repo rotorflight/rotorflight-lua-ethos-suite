@@ -8932,7 +8932,7 @@
         },
         "txt_telemetry_logging": {
           "english": "Telemetry logging",
-          "max_length": 20,
+          "max_length": 17,
           "needs_translation": true,
           "translation": "Registrazione telemetria"
         },

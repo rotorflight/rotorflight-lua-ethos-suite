@@ -647,14 +647,6 @@ function settings_store.same(a, b)
   return true
 end
 
--- Telemetry logging is on by default; the pilot can switch it off in Settings > General.
-function settings_store.loggingEnabled(settings)
-  local general = type(settings) == "table" and settings.general or nil
-  local value = nil
-  if type(general) == "table" then value = general.telemetry_logging end
-  return coerceBool(value, DEFAULTS.general.telemetry_logging) == true
-end
-
 -- `type(section) == "table" and section.key or nil` looks equivalent to an
 -- explicit index but isn't: when section.key is itself boolean false, `and`
 -- short-circuits to false, and `false or nil` then discards it in favor of
@@ -664,6 +656,13 @@ end
 local function fieldValue(section, key)
   if type(section) ~= "table" then return nil end
   return section[key]
+end
+
+-- Telemetry logging (the CSV log of each flight, LOGS:/rfsuite/telemetry) is on by default; the
+-- pilot can switch it off in Settings > General.
+function settings_store.loggingEnabled(settings)
+  local general = type(settings) == "table" and settings.general or nil
+  return coerceBool(fieldValue(general, "telemetry_logging"), DEFAULTS.general.telemetry_logging) == true
 end
 
 function settings_store.loggingSampleInterval(settings)
