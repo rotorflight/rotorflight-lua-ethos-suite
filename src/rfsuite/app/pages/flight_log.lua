@@ -243,6 +243,7 @@ local function open(opts)
     if disposed then return end
     disposed = true
     closeReaders()
+    package.loaded["rfsuite.lib.flight_log_reader"] = nil
     unsubscribeSession()
     settings, original = nil, nil
     if opts.setWakeupHandler then opts.setWakeupHandler(nil) end

@@ -181,6 +181,9 @@ function blackbox_edit_page.new(pageConfig)
       if opts.setCleanupHandler then opts.setCleanupHandler(nil) end
       if sessionHandler then bus.unsubscribe("session.update", sessionHandler) end
       closeDialog()
+      for _, key in ipairs({"rfsuite.lib.msp_blackbox_config", "rfsuite.lib.msp_feature_config", "rfsuite.lib.msp_sdcard_summary"}) do
+        package.loaded[key] = nil
+      end
       if opts.onBack then opts.onBack() end
     end
 

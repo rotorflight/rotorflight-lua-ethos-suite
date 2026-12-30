@@ -74,7 +74,7 @@ local function open(opts)
     -- switch -- see app/pages/rates.lua's own comment on profileField for
     -- why this is "rateProfile", not the default "pidProfile".
     profileField = "rateProfile",
-    unloadPackageKeys = {"rfsuite.lib.msp_rc_tuning"},
+    unloadPackageKeys = {"rfsuite.lib.msp_rc_tuning", "rfsuite.lib.rate_curve_scale"},
   })
 
   form.clear()

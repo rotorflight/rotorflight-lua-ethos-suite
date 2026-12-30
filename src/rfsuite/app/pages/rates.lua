@@ -143,7 +143,7 @@ local function open(opts)
     -- profile instead (tasks/session.lua's own rateProfile tracking,
     -- read from the "rate_profile" telemetry sensor).
     profileField = "rateProfile",
-    unloadPackageKeys = {"rfsuite.lib.msp_rc_tuning"},
+    unloadPackageKeys = {"rfsuite.lib.msp_rc_tuning", "rfsuite.lib.rate_curve_scale"},
     -- Deterministic: runs exactly when loadData() succeeds (first load,
     -- manual Reload, and the automatic profile-switch reload alike).
     -- Both callees only ever call :value()/:minimum()/:maximum()/

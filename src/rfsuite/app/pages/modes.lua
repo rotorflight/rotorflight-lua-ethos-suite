@@ -24,8 +24,8 @@ local function publishMspRequest(message)
   bus.publish("msp.request", message)
 end
 
--- Codec only this page uses; freed when the page closes.
-local UNLOAD_PACKAGE_KEYS = {"rfsuite.lib.msp_modes"}
+-- Codec and helper only this page uses; freed when the page closes.
+local UNLOAD_PACKAGE_KEYS = {"rfsuite.lib.msp_modes", "rfsuite.lib.msp_arming_hold"}
 local function unloadPageModules()
   for i = 1, #UNLOAD_PACKAGE_KEYS do
     package.loaded[UNLOAD_PACKAGE_KEYS[i]] = nil

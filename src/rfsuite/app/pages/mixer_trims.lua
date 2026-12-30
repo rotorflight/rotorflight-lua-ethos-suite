@@ -67,6 +67,7 @@ local function openEditor(opts, initialMode)
     unloadPackageKeys = {
       "rfsuite.lib.msp_mixer_config",
       "rfsuite.lib.msp_mixer_override",
+      "rfsuite.lib.override_keeper",
     },
     onLoaded = function()
       local data = runtime.data or {}

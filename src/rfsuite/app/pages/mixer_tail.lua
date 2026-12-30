@@ -220,6 +220,7 @@ local function open(opts)
       "rfsuite.lib.msp_mixer_input",
       "rfsuite.lib.msp_tail_motor_output",
       "rfsuite.lib.msp_mixer_override",
+      "rfsuite.lib.override_keeper",
     },
     onLoaded = function()
       local mixer = runtime.data.mixer or {}

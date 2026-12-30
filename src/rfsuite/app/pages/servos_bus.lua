@@ -168,6 +168,7 @@ local function openEditor(opts, listState, row)
       "rfsuite.lib.msp_servo_center",
       "rfsuite.lib.msp_servo_config",
       "rfsuite.lib.msp_servo_override",
+      "rfsuite.lib.override_keeper",
     },
     onLoaded = function()
       unpackFlags(runtime.data)

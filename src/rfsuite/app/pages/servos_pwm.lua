@@ -37,6 +37,24 @@ local YES_NO = {
 
 local LIVE_SETTLE = 0.05
 
+-- Loaded by this file at load time, so the list page owns them and drops them from
+-- package.loaded when the list is left (leaveList, goBack in open). They used to sit
+-- in the editor's unloadPackageKeys, which released them only after an editor had
+-- opened. msp_serial_config is read at open to decide what servo_count means and is
+-- not needed after the list is built. lib/require.lua memoises in package.loaded.
+local LIST_MODULE_KEYS = {
+  "rfsuite.lib.msp_servo_center",
+  "rfsuite.lib.msp_servo_config",
+  "rfsuite.lib.msp_servo_override",
+  "rfsuite.lib.msp_serial_config",
+  "rfsuite.lib.msp_mixer_config",
+  "rfsuite.lib.override_keeper",
+}
+
+local function releaseListModules()
+  for _, key in ipairs(LIST_MODULE_KEYS) do package.loaded[key] = nil end
+end
+
 local function servoTitle(index)
   return "@i18n(app.modules.servos.servo_prefix)@" .. index
 end
@@ -162,16 +180,6 @@ local function openEditor(opts, listState, row)
       setCleanupHandler = opts.setCleanupHandler,
     },
     profileField = "none",
-    unloadPackageKeys = {
-      "rfsuite.lib.msp_servo_center",
-      "rfsuite.lib.msp_servo_config",
-      "rfsuite.lib.msp_servo_override",
-      -- Read at open to decide what servo_count means, and not needed after the
-      -- list is built. lib/require.lua memoises in package.loaded, so leaving it
-      -- here would hold its parse heap for the rest of the session; app/pages/
-      -- ports.lua clears the same module on dispose.
-      "rfsuite.lib.msp_serial_config",
-    },
     onLoaded = function()
       unpackFlags(runtime.data)
       lastCenter = runtime.data.mid
@@ -285,6 +293,7 @@ openList = function(opts, listState)
       listState.inOverride = false
       bus.publish("msp.request", eeprom.buildWriteMessage())
     end
+    releaseListModules()
     if opts.onBack then opts.onBack() end
   end
 
@@ -403,6 +412,7 @@ local function open(opts)
   local function goBack()
     disposed = true
     closeDialog(true)
+    releaseListModules()
     if opts.onBack then opts.onBack() end
   end
 

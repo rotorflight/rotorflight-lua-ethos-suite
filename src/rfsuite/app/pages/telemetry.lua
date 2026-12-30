@@ -298,6 +298,8 @@ local function open(opts)
       "rfsuite.lib.msp_telemetry_config",
       "rfsuite.lib.telemetry_sensor_catalog",
       "rfsuite.lib.msp_rx_config",
+      "rfsuite.lib.telemetry_slot_budget",
+      "rfsuite.lib.telemetry_slot_layout",
     },
     onLoaded = function()
       local telemetry = runtime.data.telemetry or {}

@@ -120,6 +120,7 @@ function beepers_page.new(config)
       if opts.setCleanupHandler then opts.setCleanupHandler(nil) end
       if sessionHandler then bus.unsubscribe("session.update", sessionHandler) end
       closeDialog()
+      package.loaded["rfsuite.lib.msp_beeper_config"] = nil
       if opts.onBack then opts.onBack() end
     end
 

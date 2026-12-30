@@ -45,15 +45,20 @@
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 
--- Modules only the wizard uses: dispose() frees the ones this visit loaded,
+-- Modules the wizard loads for itself: dispose() frees the ones this visit loaded,
 -- as app/page_runtime.lua's unloadPackageKeys does for other pages. This
 -- file runs again on every visit (app/menu_container.lua's loadPage()), so
 -- the check is per visit. Each step frees its own the same way
--- (app/setup_wizard_ui.lua's notLoaded()).
+-- (app/setup_wizard_ui.lua's notLoaded()). The two servo/serial modules were
+-- missing here; servos_pwm.lua frees them on leave, so the wizard's own visit
+-- loaded them and nothing released them.
 local SHELL_MODULES = {
   "rfsuite.lib.msp_mixer_input", "rfsuite.lib.msp_mixer_config", "rfsuite.lib.msp_servo_config",
   "rfsuite.lib.msp_servo", "rfsuite.lib.msp_rc_channels", "rfsuite.lib.msp_motor",
   "rfsuite.lib.msp_arming_hold", "rfsuite.lib.setup_wizard_heli",
+  "rfsuite.lib.msp_servo_override", "rfsuite.lib.msp_serial_config",
+  "rfsuite.lib.msp_board_info", "rfsuite.lib.msp_feature_config", "rfsuite.lib.msp_governor_config",
+  "rfsuite.lib.msp_mixer_override", "rfsuite.lib.msp_motor_override", "rfsuite.lib.override_hold",
   "rfsuite.app.setup_wizard_ui", "rfsuite.app.setup_wizard_art", "rfsuite.lib.heli3d",
 }
 local shellOwned = {}
