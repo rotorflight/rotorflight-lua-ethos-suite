@@ -113,11 +113,22 @@ local MUTATIONS = {
   {"Default in its place", DASHBOARD, "loaded = loadStateDef(dashboardThemes.DEFAULT_KEY, state)", "loaded = {boxes = {}}"},
   {"write() on the settings page", PAGE, "if themeModule and themeModule.write then themeModule.write() end", ""},
   {"a paint that got through", CONTRACT, "function contract.paintDone(widget) widget.themePainting = nil end", "function contract.paintDone() end"},
-  {"paints that take turns", CONTRACT, "if box <= widget.themePaintBox or", "if box ~= widget.themePaintBox then widget.themePaints = 0 end if box == widget.themePaintBox or"},
-  {"a paint that gets on", CONTRACT, "if box <= widget.themePaintBox or widget.themePaintBox == 0 then", "if true then"},
+  {"paints that take turns", CONTRACT, "if box > widget.themePaintBox then", "if box ~= widget.themePaintBox then"},
+  {"a paint that gets on", CONTRACT, "if box > widget.themePaintBox then widget.themePaints, widget.themePaintBox = 0, box end", "widget.themePaintBox = box"},
+  {"all attempts for a box that was reached", CONTRACT, "widget.themePaints, widget.themePaintBox = 0, box end", "widget.themePaints, widget.themePaintBox = math.max(widget.themePaints - 1, 0), box end"},
   {"saving only on the settings page", CONTRACT, "settings and dashboard.savePreference or nil", "dashboard.savePreference"},
   {"suite for the settings page", PAGE, "return assert(loadfile(theme.configure))(suite) end", "return assert(loadfile(theme.configure))() end"},
 }
+
+-- The file of a mutation without its piece: the chunk, or nil and what is wrong with the mutation.
+local function mutated(mutation, path)
+  local f = assert(io.open(path, "r"))
+  local source = f:read("a"):gsub("\r\n", "\n")
+  f:close()
+  local from, to = source:find(mutation[3], 1, true)
+  if not from then return nil, "the text to take out is not in " .. mutation[2] end
+  return load(source:sub(1, from - 1) .. mutation[4] .. source:sub(to + 1), "@" .. mutation[2])
+end
 
 if arg[1] ~= "--run" then
   local lua = os.getenv("LUA") or arg[-1] or "lua5.4"
@@ -146,7 +157,10 @@ if arg[1] ~= "--run" then
     print("\nSelf-test (each piece taken out must turn a check red):")
     local missed = 0
     for i, mutation in ipairs(MUTATIONS) do
-      local red = run(i, true)
+      -- Looked at before the run: there the dashboard's own pcall() would turn it into checks that fail.
+      local chunk, wrong = mutated(mutation, DIR .. "/../../src/rfsuite/" .. mutation[2])
+      local red = chunk and run(i, true) or 0
+      if wrong then print("  " .. wrong) end
       print(string.format("  %s  without %s: %d red", red > 0 and "ok  " or "FAIL", mutation[1], red))
       if red == 0 then missed = missed + 1 end
     end
@@ -255,12 +269,7 @@ loadfile = function(path, ...)
     return load(FILES[file], "@" .. path)
   end
   if mutation and path == mutation[2] then
-    local f = assert(io.open(path, "r"))
-    local source = f:read("a"):gsub("\r\n", "\n")
-    f:close()
-    local from, to = source:find(mutation[3], 1, true)
-    assert(from, "text to take out not found: " .. mutation[1])
-    return load(source:sub(1, from - 1) .. mutation[4] .. source:sub(to + 1), "@" .. path)
+    return mutated(mutation, path)
   end
   return hLoadfile(path, ...)
 end
@@ -931,6 +940,27 @@ do
   end
   check(labels > 0, "paints that are stopped by turns in the second box and in the armed warning are given up", labels)
   lcd.drawText = hDraw
+end
+-- Boxes that take several tries each: a box that was reached for the first time has three of its own.
+for _, tries in ipairs({2, 3}) do
+  FILES["mine/slow.lua"] = [[
+    local boxes = {}
+    for i = 1, 3 do boxes[i] = {type = "func", x = 0, y = 0, w = 9, h = 9, paint = function()
+      T.left[i] = T.left[i] - 1
+      if T.left[i] >= 0 then coroutine.yield() end
+      if i == 3 then T.frames = (T.frames or 0) + 1 end
+    end} end
+    return {boxes = boxes}]]
+  FILES["mine/init.lua"] = MANIFEST:gsub('preflight = "ground.lua"', 'preflight = "slow.lua"')
+  local D = dashboard(chosen("mine"))
+  T.left = {0, 0, 0}
+  D.session()
+  D.tick(12)
+  T.left, T.frames, loads[GROUND] = {tries, tries, tries}, 0, nil
+  D.widget.needsPaint = true
+  for _ = 1, 14 do H.advance(0.05) D.call("wakeup") D.call("paint") end
+  check((T.frames > 0) == (tries == 2) and (loads[GROUND] == nil) == (tries == 2), tries == 2 and "boxes that are each done at the third try are drawn" or "a box that is not done at the third try is given up", T.frames)
+  FILES["mine/init.lua"], FILES["mine/slow.lua"] = MANIFEST, nil
 end
 -- A theme with many heavy boxes: each paint gets one box further, and all of them come to an end.
 do

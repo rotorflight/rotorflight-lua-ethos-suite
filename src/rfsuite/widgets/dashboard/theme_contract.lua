@@ -280,10 +280,11 @@ function contract.paintStarts(widget, key)
     -- Not in a paint that goes on: the box can have failed before the one that was stopped.
     widget.themeBoxError = nil
   end
-  -- A paint goes on at the box where the last one was stopped, so a later box is progress.
+  -- A paint goes on at the box where the last one was stopped. A box that none has reached before is progress,
+  -- and has all its attempts; themePaintBox is the furthest one, so that paints that take turns come to an end.
   local box = widget.dashboardPaintRetryIndex or 1
-  if box <= widget.themePaintBox or widget.themePaintBox == 0 then widget.themePaints = widget.themePaints + 1 end
-  widget.themePaintBox = box
+  if box > widget.themePaintBox then widget.themePaints, widget.themePaintBox = 0, box end
+  widget.themePaints = widget.themePaints + 1
   return widget.themePaints <= PAINT_ATTEMPTS
 end
 
