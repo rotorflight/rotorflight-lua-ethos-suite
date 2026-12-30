@@ -30,11 +30,14 @@ local BUDGET = { -- kB, lua5.4 64 bit
   ["background task, connected"] = 950,
   -- Raised from 1295 (#2973): the measured 1294.5 kB left no margin; the splash state on the
   -- widget and the rebuild code add about 3 kB.
-  ["dashboard"] = 1300,
+  -- Raised from 1300, and the two lines behind the tour from 1860 and 1580 (#2997): the hooks for themes with
+  -- a contract in widgets/dashboard.lua, which is loaded at boot, add 6 to 7 kB to every scene. The contract
+  -- itself, widgets/dashboard/theme_contract.lua, is loaded only with a theme that declares one.
+  ["dashboard"] = 1305,
   ["tool opened over the dashboard"] = 1135,
   ["highest page"] = 2060,
-  ["menu after every page"] = 1860,
-  ["tool closed after every page"] = 1580,
+  ["menu after every page"] = 1865,
+  ["tool closed after every page"] = 1585,
 }
 local MAX_GROWTH_SECOND_TOUR = 8 -- kB; the first tour fills caches, a second one finds them filled (see docs/heap-budget.md)
 local MAX_GROWTH_PER_PAGE = 1     -- kB over the last four of seven visits in a row
