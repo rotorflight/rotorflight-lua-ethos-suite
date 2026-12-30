@@ -9,10 +9,10 @@
 --     and the dashboard banner.
 --   * tasks/status_toasts.lua: when a toast is fired from the background task
 --     (hold before the first toast, a change re-toasts, critical alerts repeat,
---     warnings don't, a cleared alert re-toasts when it comes back, nothing
---     without system.toast), with system.toast, lcd.RGB, the bus and os.clock
---     stubbed.
---   * The wiring: the background task loads and schedules it, and the
+--     warnings don't, a cleared alert re-toasts when it comes back), with
+--     system.toast, lcd.RGB, the bus and os.clock stubbed.
+--   * The wiring: the background task loads and schedules it only behind
+--     system.toast (#2976; bin/status_toasts_gate runs that), and the
 --     dashboard skips its banner when system.toast exists but keeps the
 --     "background task not running" banner.
 
@@ -117,10 +117,8 @@ local BOTH = {connected = true, systemStatus = {gyroOverflow = true}, systemConf
 local BB = {connected = true, systemStatus = {}, systemConfig = {blackboxFull = true}}
 local CLEAR = {connected = true, systemStatus = {}, systemConfig = {}}
 
--- Without system.toast the task does nothing.
-system.toast = nil
-at(0, GYRO); at(1); at(2)
-check("no toast without system.toast", #toasts == 0, #toasts)
+-- Without system.toast the background task does not load this task at all (#2976):
+-- bin/status_toasts_gate/verify_status_toasts_gate.lua runs that, so it is not driven here.
 system.toast = toastStub
 at(3, CLEAR); at(3.25)
 
@@ -177,10 +175,14 @@ local function read(path)
 end
 
 local background = read("tasks/background.lua")
-check("the background task loads tasks/status_toasts.lua",
-  background:find('requireModule("tasks/status_toasts.lua")', 1, true) ~= nil)
-check("the background task schedules it",
-  background:find('scheduler:add("status_toasts"', 1, true) ~= nil)
+-- Only where the load and the job sit; bin/status_toasts_gate runs the background task with
+-- and without system.toast.
+local loadAt = background:find('statusToasts = requireModule("tasks/status_toasts.lua")', 1, true)
+local gateAt = loadAt and background:sub(1, loadAt):match('.*()type%(system%.toast%) == "function"')
+check("the background task loads tasks/status_toasts.lua behind system.toast",
+  loadAt ~= nil and gateAt ~= nil and loadAt - gateAt < 200)
+check("and schedules it only once it is loaded",
+  background:find('if statusToasts then scheduler:add("status_toasts"', 1, true) ~= nil)
 
 local dashboard = read("widgets/dashboard.lua")
 local footer = dashboard:match("local function drawFooterAlert%(widget, w, h%)(.-)\nend")

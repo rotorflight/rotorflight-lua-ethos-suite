@@ -169,9 +169,6 @@ local function runLogging() logging.wakeup(protocol) end
 local function runTuneHistory() tuneHistory.wakeup() end
 local function runAudioEvents() audioEvents.wakeup() end
 local function runAudioSwitches() audioSwitches.wakeup(protocol) end
-local function runStatusToasts()
-  if statusToasts then statusToasts.wakeup() end
-end
 
 -- Loads the audio switch task with the switches settings.update noted. They are handed to it:
 -- after a Save the store holds no copy until loadStep() has read the file again, and the
@@ -188,6 +185,7 @@ local function loadAudioSwitches()
   audioSwitches.setSettings({switches = switches})
   scheduler:add("audio_switches", 0.25, runAudioSwitches)
 end
+local function runStatusToasts() statusToasts.wakeup() end
 local function runSimSensors() simSensors.wakeup() end
 
 -- Background bytecode pass (#2977): one source per step, and only while the model is known to be
@@ -381,11 +379,12 @@ local loadSteps = {
   -- Follows "session.update"; registerSubtasks() clocks its timed waits
   function() tuneHistory = requireModule("tasks/tune_history.lua") end,
   function() audioEvents = requireModule("tasks/audio_events.lua") end,
-  -- FC alerts as system toasts (Ethos 26.2+); does nothing without system.toast
-  -- FC alerts as system toasts, Ethos 26.2+ only: without system.toast the task does
-  -- nothing (lib/status_alert.lua), so its file is not loaded there (#2976).
+  -- FC alerts as system toasts, Ethos 26.2+ only: without system.toast the task has nothing
+  -- to do, so its file is not loaded there (#2976). The test is lib/status_alert.lua's
+  -- toastAvailable(), written out so that the check loads nothing either: that module is
+  -- larger than the task, and the dashboard loads it itself when it draws the banner.
   function()
-    if requireModule("lib/status_alert.lua").toastAvailable() then
+    if type(system) == "table" and type(system.toast) == "function" then
       statusToasts = requireModule("tasks/status_toasts.lua")
     end
   end,
