@@ -31,12 +31,10 @@ local SWITCH_UNITS = {
   smartfuel = UNIT_PERCENT,
 }
 
+-- The rule lives in lib/settings_store.lua, which the background task asks too.
 local function parseSwitch(value)
-  if type(value) ~= "string" then return nil end
-  local category, member = value:match("([^,]+),([^,]+)")
-  category = tonumber(category)
-  member = tonumber(member)
-  if not category or not member then return nil end
+  local category, member = settingsStore.parseAudioSwitch(value)
+  if not category then return nil end
   return {category = category, member = member}
 end
 

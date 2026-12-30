@@ -757,6 +757,28 @@ function settings_store.audioSwitches(settings)
   return tableClone.shallow(type(settings) == "table" and settings.switches or nil)
 end
 
+-- A switch announcement's value as tasks/audio_switches.lua reads it: "category,member", two
+-- numbers, the source the switch is. Returns both numbers, or nil for anything else. The one
+-- rule for whether a switch counts: the background task loads that module only when one does.
+function settings_store.parseAudioSwitch(value)
+  if type(value) ~= "string" then return nil end
+  local category, member = value:match("([^,]+),([^,]+)")
+  category, member = tonumber(category), tonumber(member)
+  if not category or not member then return nil end
+  return category, member
+end
+
+-- True when at least one switch announcement is configured. Reads the section in place, without
+-- a copy: the background task asks on every settings.update, mostly for pilots without switches.
+function settings_store.audioSwitchesConfigured(settings)
+  local switches = type(settings) == "table" and settings.switches or nil
+  if type(switches) ~= "table" then return false end
+  for _, value in pairs(switches) do
+    if settings_store.parseAudioSwitch(value) then return true end
+  end
+  return false
+end
+
 function settings_store.dashboard(settings)
   settings = settings_store.withDefaults(settings)
   return tableClone.shallow(settings.dashboard)

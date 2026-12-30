@@ -1,0 +1,7 @@
+{
+  "id": "audio-switches-gate",
+  "name": "The audio switch task loads only when a switch is configured",
+  "step": "Check the audio switch task loads only when a switch is configured",
+  "script": "bin/audio_switches_gate/verify_audio_switches_gate.lua",
+  "rationale": "A pilot without audio switches must not load tasks/audio_switches.lua (about 7 kB of Lua heap, #2976). The harness runs the real background task in two processes: with no switch configured the module is not loaded, also after a model switch; a switch saved the real way (settings_store.commit(), then settings.update) is not loaded inside that publish, which is the page's Save callback, but by the background task's next wakeup, and its job runs; with a switch configured before boot it is loaded at boot and its job runs. No publish, wakeup or model switch parses settings.ini in one go while the store holds no copy, and a model switch makes the module look its switch sources up again. Without this check the module could be loaded again unconditionally and the saving would go unnoticed."
+}
