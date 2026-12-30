@@ -115,9 +115,13 @@ end
 -- Once loaded, a module follows settings.update itself and stays loaded until the task unloads.
 -- Each has setTelemetrySensors(), setSettings() and wakeup(protocol); `run` is its job.
 -- Telemetry logging, the CSV log of each flight in LOGS:/rfsuite/telemetry: on by default.
-local optionalLogging = {path = "tasks/logging.lua", job = "logging"}
+-- `idle` is what the module is given when its request was taken back while it loaded (the pilot
+-- saved the switch off): the settings that keep it off. A module given nil would take its own
+-- default, which for logging is on.
+local optionalLogging = {path = "tasks/logging.lua", job = "logging",
+  idle = {general = {telemetry_logging = false}}}
 -- Switch announcements: about 7 kB of Lua heap, and most pilots configure none.
-local optionalSwitches = {path = "tasks/audio_switches.lua", job = "audio_switches"}
+local optionalSwitches = {path = "tasks/audio_switches.lua", job = "audio_switches", idle = {switches = {}}}
 -- The order in which waiting modules load, one a tick.
 local OPTIONAL = {optionalLogging, optionalSwitches}
 
@@ -416,11 +420,12 @@ local function loadOptional()
         return
       end
       entry.failed, entry.module = nil, module
-      -- The latest request, read after the load: a Save made while it ran is not lost.
+      -- The latest request, read after the load: a Save made while it ran is not lost. Nothing
+      -- pending means the settings no longer ask for the module, and it gets its idle settings.
       local request = entry.pending
       entry.pending = nil
       module.setTelemetrySensors(telemetrySensors)
-      module.setSettings(request)
+      module.setSettings(request or entry.idle)
       scheduler:add(entry.job, 0.25, entry.run)
       return
     end

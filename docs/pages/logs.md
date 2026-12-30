@@ -29,13 +29,15 @@ Two things still end a log and start a new one:
 * **A gap longer than 30 seconds.** If the link is gone for longer than that, the
   record is closed rather than resumed. Losing the link for over half a minute is
   not treated as the same flight.
-* **Switching the telemetry logging off** in *Settings* → *General* → *Integration*
-  stops the record at once. This is a different log from the one in *Tools* → *Flight Log*:
-  the files listed here come from the flights the pilot has flown with it on, and with it off
-  at the start of a radio, no new ones are written.
 
 The time shown by the flight timer follows the same rule, so the timer, the log
 and the flight count in the statistics agree with each other.
+
+Switching the telemetry logging off in *Settings* → *General* → *Integration* stops
+the record at once, and nothing is written until it is switched on again. Switching it
+on again during the same flight starts a new log, as after a gap. This is a different log
+from the one in *Tools* → *Flight Log*: the files listed here come from the flights the
+pilot has flown with it on, and with it off at the start of a radio, no new ones are written.
 
 ## When the card cannot be written
 

@@ -15,7 +15,9 @@
 --            table alive, and switching it off again before the load drops the request;
 --   unload   switched on while no tick has room, then the task is unloaded and starts again with
 --            logging off in the file: the old request does not survive the unload;
---   retry    the first load fails: it is reported once and a later tick loads the module.
+--   retry    the first load fails: it is reported once and a later tick loads the module;
+--   paused   logging is on, and a Save switches it off while the module is being loaded, as a
+--            callback pause can do on the radio: the loaded module must be off, and not on.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -42,7 +44,7 @@ if not CASE then
   while arg[first - 1] ~= nil do first = first - 1 end
   local interpreter = arg[first] or "lua5.4"
   local script = debug.getinfo(1, "S").source:sub(2)
-  local cases = {"off", "on", "runtime", "race", "unload", "retry"}
+  local cases = {"off", "on", "runtime", "race", "unload", "retry", "paused"}
   local failures = 0
   for _, case in ipairs(cases) do
     local command = table.concat({shellQuote(interpreter), shellQuote(script), case}, " ")
@@ -96,6 +98,11 @@ local function upvalueFrom(fn, name, accept)
   return value
 end
 
+-- Saves telemetry logging the way Settings > General does: the file holds it afterwards, then the
+-- page's commit() and publish. Returns nothing, so the caller keeps no reference to the snapshot.
+-- Declared here because the "paused" wrapper below calls it while the module loads.
+local save
+
 -- The first load of tasks/logging.lua fails in "retry".
 local plantedFailures = 0
 if CASE == "retry" then
@@ -111,8 +118,21 @@ if CASE == "retry" then
   H.watchPrint("loading tasks/logging.lua failed")
 end
 
--- "on" and "retry" start with the default (on); the others with telemetry logging off.
-local startsOn = CASE == "on" or CASE == "retry"
+-- While tasks/logging.lua loads, the pilot saves "off": the chunk runs a Save before its own body.
+if CASE == "paused" then
+  table.insert(H.chunkWrappers, function(path, chunk)
+    if type(path) == "string" and path:match("tasks/logging%.lua$") then
+      return function(...)
+        save(false)
+        return chunk(...)
+      end
+    end
+    return chunk
+  end)
+end
+
+-- "on", "retry" and "paused" start with the default (on); the others with telemetry logging off.
+local startsOn = CASE == "on" or CASE == "retry" or CASE == "paused"
 H.settings = {
   dashboard = {theme = "system/default", use_same_theme = true},
   general = startsOn and {} or {telemetry_logging = false},
@@ -136,10 +156,18 @@ local function noRoom() H.LIMIT = 1 end
 local function room() H.LIMIT = 20000 end
 
 -- Enough wakeups for the load steps and finishInit() to run.
-wakeups(200)
-
 local bus = assert(package.loaded["rfsuite.lib.bus"], "bus not loaded")
 local settingsStore = assert(package.loaded["rfsuite.lib.settings_store"], "settings store not loaded")
+
+save = function(on, interval)
+  H.settings.general = {telemetry_logging = on, log_sample_interval = interval}
+  local edited = settingsStore.load()
+  edited.general.telemetry_logging = on
+  if interval then edited.general.log_sample_interval = interval end
+  bus.publish("settings.update", assert(settingsStore.commit(edited), "commit failed"))
+end
+
+wakeups(200)
 
 local function scheduled(name)
   local scheduler = upvalueFrom(task.wakeup, "scheduler",
@@ -148,16 +176,6 @@ local function scheduled(name)
     if job.name == name then return true end
   end
   return false
-end
-
--- Saves telemetry logging the way Settings > General does: the file holds it afterwards, then the
--- page's commit() and publish. Returns nothing, so the caller keeps no reference to the snapshot.
-local function save(on, interval)
-  H.settings.general = {telemetry_logging = on, log_sample_interval = interval}
-  local edited = settingsStore.load()
-  edited.general.telemetry_logging = on
-  if interval then edited.general.log_sample_interval = interval end
-  bus.publish("settings.update", assert(settingsStore.commit(edited), "commit failed"))
 end
 
 -- Counts the module's job runs: the scheduler calls its wakeup field.
@@ -241,6 +259,11 @@ elseif CASE == "unload" then
   wakeups(200)
   check("the task has started again", scheduled("session"))
   check("started again with logging off: the request from before the unload is gone", not loaded())
+elseif CASE == "paused" then
+  check("on at boot, and a Save switched it off while the module loaded: the module is loaded", loaded())
+  check("and it is handed the off setting: logging is off, not on by default",
+    moduleValue("loggingOn") == false, "loggingOn = " .. tostring(moduleValue("loggingOn")))
+  check("and no logging job writes while it is off", scheduled("logging") and moduleValue("loggingOn") == false)
 elseif CASE == "retry" then
   check("the planted failure was hit", plantedFailures == 1, "failures: " .. plantedFailures)
   check("the failed load is reported once", H.watched("loading tasks/logging.lua failed") == 1,
