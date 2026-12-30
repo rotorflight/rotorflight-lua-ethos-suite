@@ -174,9 +174,13 @@ local function runAudioSwitches() audioSwitches.wakeup(protocol) end
 -- after a Save the store holds no copy until loadStep() has read the file again, and the
 -- module's own first read would then parse the whole file in one callback.
 local function loadAudioSwitches()
+  -- Load first. A failed load keeps the request pending, so the next tick tries again.
+  local ok, module = pcall(requireModule, "tasks/audio_switches.lua")
+  if not ok then return end
+  audioSwitches = module
+  -- The latest snapshot, read after the load: a Save made while it ran is not lost.
   local switches = pendingSwitches
   pendingSwitches = nil
-  audioSwitches = requireModule("tasks/audio_switches.lua")
   audioSwitches.setTelemetrySensors(telemetrySensors)
   audioSwitches.setSettings({switches = switches})
   scheduler:add("audio_switches", 0.25, runAudioSwitches)
