@@ -8930,6 +8930,12 @@
           "reverse_text": false,
           "translation": "Modellname"
         },
+        "txt_telemetry_logging": {
+          "english": "Telemetry logging",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Telemetrie-Protokoll"
+        },
         "user_level": {
           "english": "User level",
           "max_length": 10,

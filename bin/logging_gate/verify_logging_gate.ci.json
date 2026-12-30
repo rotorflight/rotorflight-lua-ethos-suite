@@ -1,0 +1,7 @@
+{
+  "id": "logging-gate",
+  "name": "The telemetry logging task loads only while telemetry logging is on",
+  "step": "Check the telemetry logging task loads only while the flight log is on",
+  "script": "bin/logging_gate/verify_logging_gate.lua",
+  "rationale": "A pilot who has switched the flight log off must not load tasks/logging.lua (#2976). The harness runs the real background task in three processes: with the flight log off at boot the module is not loaded; on (the default) it is loaded at boot; and switched on while the suite runs it is loaded then. Without this check the module could be loaded again unconditionally and the switch would have no effect on memory."
+}

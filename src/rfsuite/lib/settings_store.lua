@@ -647,8 +647,12 @@ function settings_store.same(a, b)
   return true
 end
 
+-- Telemetry logging is on by default; the pilot can switch it off in Settings > General.
 function settings_store.loggingEnabled(settings)
-  return true
+  local general = type(settings) == "table" and settings.general or nil
+  local value = nil
+  if type(general) == "table" then value = general.telemetry_logging end
+  return coerceBool(value, DEFAULTS.general.telemetry_logging) == true
 end
 
 -- `type(section) == "table" and section.key or nil` looks equivalent to an

@@ -100,8 +100,12 @@ local function logMemoryUsage(now)
   ))
 end
 
+-- The settings for tasks/logging.lua, until the module is loaded (#2976).
+local pendingLogging = nil
+
 local function onSettingsUpdate(snapshot)
   memoryLogsEnabled = settingsStore.memoryLogsEnabled(snapshot)
+  if not logging and settingsStore.loggingEnabled(snapshot) then pendingLogging = snapshot end
 end
 
 -- The active model's receiver protocol (S.Port <-> CRSF/ELRS) can change
@@ -154,7 +158,21 @@ end
 -- The subtasks' callbacks, made once: registerSubtasks() runs again on every
 -- model switch and watchdog revival. Each reads the module as it is then.
 local function runSession() session.wakeup(mspQueue, protocol, transport, simSensors, moduleNumber) end
-local function runLogging() logging.wakeup(protocol) end
+local function runLogging()
+  if logging then logging.wakeup(protocol) end
+end
+
+-- Telemetry logging is loaded only while it is switched on (#2976). settings.update only
+-- notes the settings (pendingLogging); runWakeup() loads the module in the task's own
+-- callback, when the tick has room, as for the audio switches (see unloadTask()).
+local function loadLogging()
+  local settings = pendingLogging
+  pendingLogging = nil
+  logging = requireModule("tasks/logging.lua")
+  logging.setTelemetrySensors(telemetrySensors)
+  logging.setSettings(settings)
+  scheduler:add("logging", 0.25, runLogging)
+end
 local function runTuneHistory() tuneHistory.wakeup() end
 local function runAudioEvents() audioEvents.wakeup() end
 local function runAudioSwitches() audioSwitches.wakeup(protocol) end
@@ -230,7 +248,7 @@ local function registerSubtasks()
   scheduler:clear()
   scheduler:add("transport_recheck", TRANSPORT_RECHECK_INTERVAL, checkTransportChange)
   scheduler:add("session", 0.05, runSession)
-  scheduler:add("logging", 0.25, runLogging)
+  if logging then scheduler:add("logging", 0.25, runLogging) end
   -- Its waits are timed: "session.update" alone may not come again in time
   scheduler:add("tune_history", 0.5, runTuneHistory)
   scheduler:add("audio_events", 0.25, runAudioEvents)
@@ -347,7 +365,6 @@ local loadSteps = {
   function() telemetrySensors = requireModule("lib/telemetry_sensors.lua") end,
   function() mspQueue = requireModule("tasks/msp/queue.lua").new(mspCommon) end,
   function() session = requireModule("tasks/session.lua") end,
-  function() logging = requireModule("tasks/logging.lua") end,
   -- Follows "session.update"; registerSubtasks() clocks its timed waits
   function() tuneHistory = requireModule("tasks/tune_history.lua") end,
   function() audioEvents = requireModule("tasks/audio_events.lua") end,
@@ -368,10 +385,8 @@ local function finishInit()
   transport, protocol, moduleNumber = mspTransportSelect.select()
   mspCommon.setTransport(transport)
   session.setTelemetrySensors(telemetrySensors)
-  logging.setTelemetrySensors(telemetrySensors)
   audioSwitches.setTelemetrySensors(telemetrySensors)
   local initialSettings = settingsStore.load()
-  logging.setSettings(initialSettings)
   audioEvents.setSettings(initialSettings)
   audioSwitches.setSettings(initialSettings)
   onSettingsUpdate(initialSettings)
@@ -560,6 +575,10 @@ local function runWakeup(now)
   -- (tasks/scheduler.lua).
   mspQueue:wakeup()
   scheduler:wakeup()
+  -- Telemetry logging switched on, and not loaded yet: it loads here if the tick has room.
+  if pendingLogging and (not getInstructionsUsage or getInstructionsUsage() < LOAD_INSTRUCTION_LIMIT) then
+    loadLogging()
+  end
   -- Only a tick that got this far ran its whole pipeline.
   watchdog:beat()
   logMemoryUsage(now)

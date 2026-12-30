@@ -137,6 +137,20 @@ local function build(settings, ctx)
   local integrationPanel = form.addExpansionPanel("@i18n(app.modules.settings.panel_integration)@")
   integrationPanel:open(false)
 
+  -- On by default: the flight log is written unless the pilot switches it off (#2976).
+  form.addBooleanField(integrationPanel:addLine("@i18n(app.modules.settings.txt_telemetry_logging)@"), nil,
+    function()
+      local s = ctx.get()
+      return not (s and s.general and s.general.telemetry_logging == false)
+    end,
+    function(value)
+      local s = ctx.get()
+      if not s then return end
+      s.general = s.general or {}
+      s.general.telemetry_logging = value == true
+      ctx.changed()
+    end)
+
   form.addBooleanField(integrationPanel:addLine("@i18n(app.modules.settings.txt_syncname)@"), nil,
     function()
       local s = ctx.get()

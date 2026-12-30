@@ -2742,6 +2742,12 @@
           "needs_translation": false,
           "translation": "Integration"
         },
+        "txt_telemetry_logging": {
+          "english": "Telemetry logging",
+          "max_length": 20,
+          "needs_translation": false,
+          "translation": "Telemetry logging"
+        },
         "txt_syncname": {
           "english": "Sync model name",
           "max_length": 15,

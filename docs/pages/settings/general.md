@@ -24,6 +24,7 @@ Always available offline without an active flight controller connection. Read-on
 | *Display* → *Dashboard armed warning* | While the model is armed, the dashboard shows a red bar across the top with an "Armed" label. On by default. |
 | *Developer* → *Developer mode* | Shows the developer tools. |
 | *Safety Prompts* → *Save confirm* / *Reload confirm* | Ask before a page saves to or reloads from the flight controller. |
+| *Integration* → *Telemetry logging* | Writes the flight log to the SD card while the model is flying. On by default; switched off, the suite does not load the logging task at all. |
 | *Integration* → *Sync model name* | Sets the Ethos model name to the flight controller's craft name. |
 | *Integration* → *Battery profile on connect* | Offers the battery profile chooser on connect when more than one profile is set up. |
 
