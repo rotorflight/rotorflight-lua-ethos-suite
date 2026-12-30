@@ -29,7 +29,7 @@ local settingsStore = requireModule("lib/settings_store.lua")
 local armingDisabled = requireModule("lib/msp_arming_disabled.lua")
 -- Set by loadSteps below, on the first wakeup.
 local mspCommon, mspTransportSelect, Scheduler, telemetrySensors, mspQueue, session,
-      logging, tuneHistory, audioEvents, audioSwitches, statusToasts, scheduler,
+      tuneHistory, audioEvents, statusToasts, scheduler,
       taskWatchdog, watchdog
 -- The same 3 s the tool waits for a heartbeat (app/tool.lua's
 -- TASK_STATUS_TIMEOUT): the pipeline is rebuilt at the moment the task would
@@ -100,19 +100,41 @@ local function logMemoryUsage(now)
   ))
 end
 
--- tasks/audio_switches.lua is loaded only once a switch announcement is configured (#2976):
--- about 7 kB of Lua heap that most pilots never need. settings.update only notes the switches
--- here, and runWakeup() loads the module in the task's own callback, for two reasons. The update
--- often comes from a page's Save, which is already close to its instruction limit. And what the
--- task loads while its capture is on is what unloadTask() lets go of again, with the module's
--- subscription.
-local pendingSwitches = nil -- a copy of the switches, until the module has them
+-- Optional subtasks (#2976): modules that many pilots never need, loaded only once the settings
+-- ask for them. settings.update only notes what a module needs (`pending`); runWakeup() loads it
+-- with loadOptional(), one a tick, after the beat and only when the tick has room, for two
+-- reasons. The update often comes from a page's Save, which is already close to its instruction
+-- limit. And what the task loads while its capture is on is what unloadTask() lets go of again,
+-- with the module's subscriptions. The rules, kept in one place for every such subtask:
+--   * a request holds only the values the module reads, never the snapshot itself, so a load
+--     that has to wait keeps no settings table alive (bin/settings_retention);
+--   * every settings.update replaces the request, and drops it when the settings no longer ask;
+--   * a failed load keeps the request, so a later tick tries again;
+--   * the latest request is handed over, read after the load;
+--   * unloadTask() drops the requests and the modules.
+-- Once loaded, a module follows settings.update itself and stays loaded until the task unloads.
+-- Each has setTelemetrySensors(), setSettings() and wakeup(protocol); `run` is its job.
+-- Telemetry logging, the CSV log of each flight in LOGS:/rfsuite/telemetry: on by default.
+-- `idle` is what the module is given when its request was taken back while it loaded (the pilot
+-- saved the switch off): the settings that keep it off. A module given nil would take its own
+-- default, which for logging is on.
+local optionalLogging = {path = "tasks/logging.lua", job = "logging",
+  idle = {general = {telemetry_logging = false}}}
+-- Switch announcements: about 7 kB of Lua heap, and most pilots configure none.
+local optionalSwitches = {path = "tasks/audio_switches.lua", job = "audio_switches", idle = {switches = {}}}
+-- The order in which waiting modules load, one a tick.
+local OPTIONAL = {optionalLogging, optionalSwitches}
 
 local function onSettingsUpdate(snapshot)
   memoryLogsEnabled = settingsStore.memoryLogsEnabled(snapshot)
-  if audioSwitches then return end
-  pendingSwitches = settingsStore.audioSwitchesConfigured(snapshot)
-    and settingsStore.audioSwitches(snapshot) or nil
+  if not optionalLogging.module then
+    optionalLogging.pending = settingsStore.loggingEnabled(snapshot) and {general = {telemetry_logging = true,
+      log_sample_interval = settingsStore.loggingSampleInterval(snapshot)}} or nil
+  end
+  if not optionalSwitches.module then
+    optionalSwitches.pending = settingsStore.audioSwitchesConfigured(snapshot)
+      and {switches = settingsStore.audioSwitches(snapshot)} or nil
+  end
 end
 
 -- The active model's receiver protocol (S.Port <-> CRSF/ELRS) can change
@@ -165,27 +187,14 @@ end
 -- The subtasks' callbacks, made once: registerSubtasks() runs again on every
 -- model switch and watchdog revival. Each reads the module as it is then.
 local function runSession() session.wakeup(mspQueue, protocol, transport, simSensors, moduleNumber) end
-local function runLogging() logging.wakeup(protocol) end
+local function runLogging() optionalLogging.module.wakeup(protocol) end
 local function runTuneHistory() tuneHistory.wakeup() end
 local function runAudioEvents() audioEvents.wakeup() end
-local function runAudioSwitches() audioSwitches.wakeup(protocol) end
-
--- Loads the audio switch task with the switches settings.update noted. They are handed to it:
--- after a Save the store holds no copy until loadStep() has read the file again, and the
--- module's own first read would then parse the whole file in one callback.
-local function loadAudioSwitches()
-  -- Load first. A failed load keeps the request pending, so the next tick tries again.
-  local ok, module = pcall(requireModule, "tasks/audio_switches.lua")
-  if not ok then return end
-  audioSwitches = module
-  -- The latest snapshot, read after the load: a Save made while it ran is not lost.
-  local switches = pendingSwitches
-  pendingSwitches = nil
-  audioSwitches.setTelemetrySensors(telemetrySensors)
-  audioSwitches.setSettings({switches = switches})
-  scheduler:add("audio_switches", 0.25, runAudioSwitches)
+local function runAudioSwitches() optionalSwitches.module.wakeup(protocol) end
+optionalLogging.run, optionalSwitches.run = runLogging, runAudioSwitches
+local function runStatusToasts()
+  if statusToasts then statusToasts.wakeup() end
 end
-local function runStatusToasts() statusToasts.wakeup() end
 local function runSimSensors() simSensors.wakeup() end
 
 -- Background bytecode pass (#2977): one source per step, and only while the model is known to be
@@ -257,11 +266,11 @@ local function registerSubtasks()
   scheduler:clear()
   scheduler:add("transport_recheck", TRANSPORT_RECHECK_INTERVAL, checkTransportChange)
   scheduler:add("session", 0.05, runSession)
-  scheduler:add("logging", 0.25, runLogging)
+  if optionalLogging.module then scheduler:add("logging", 0.25, runLogging) end
   -- Its waits are timed: "session.update" alone may not come again in time
   scheduler:add("tune_history", 0.5, runTuneHistory)
   scheduler:add("audio_events", 0.25, runAudioEvents)
-  if audioSwitches then scheduler:add("audio_switches", 0.25, runAudioSwitches) end
+  if optionalSwitches.module then scheduler:add("audio_switches", 0.25, runAudioSwitches) end
   if statusToasts then scheduler:add("status_toasts", 0.25, runStatusToasts) end
   scheduler:add("luac_pass", 0.25, runLuacPass)
   -- Only ever loadfile'd in taskInit, behind its own simulation check -- see
@@ -315,7 +324,7 @@ local function resumeAfterModelSwitch()
   -- Makes it look its switch sources up again. Nothing is read here: settings.ini is the radio's,
   -- not the model's, settings.update keeps the module's switches current, and a read while the
   -- store holds no copy (after a Save) would parse the whole file in this callback.
-  if audioSwitches then audioSwitches.reset() end
+  if optionalSwitches.module then optionalSwitches.module.reset() end
   lastMemoryLogAt = nil
   -- A fresh window rather than a minimum from the previous model. Guarded: if
   -- no line was ever logged, the probe was never loaded.
@@ -375,7 +384,6 @@ local loadSteps = {
   function() telemetrySensors = requireModule("lib/telemetry_sensors.lua") end,
   function() mspQueue = requireModule("tasks/msp/queue.lua").new(mspCommon) end,
   function() session = requireModule("tasks/session.lua") end,
-  function() logging = requireModule("tasks/logging.lua") end,
   -- Follows "session.update"; registerSubtasks() clocks its timed waits
   function() tuneHistory = requireModule("tasks/tune_history.lua") end,
   function() audioEvents = requireModule("tasks/audio_events.lua") end,
@@ -396,15 +404,41 @@ local getInstructionsUsage = system and system.getInstructionsUsage
 -- Percent of the call's instruction limit after which no further step starts.
 local LOAD_INSTRUCTION_LIMIT = 50
 
+-- Loads the first optional subtask that is asked for, if the tick has room (see `OPTIONAL`).
+local function loadOptional()
+  for i = 1, #OPTIONAL do
+    local entry = OPTIONAL[i]
+    if entry.pending then
+      if getInstructionsUsage and getInstructionsUsage() >= LOAD_INSTRUCTION_LIMIT then return end
+      -- Load first: a failed load keeps the request, so a later tick tries again.
+      local ok, module = pcall(requireModule, entry.path)
+      if not ok then
+        if not entry.failed then
+          entry.failed = true
+          print("[bgtask] loading " .. entry.path .. " failed: " .. errorText(module))
+        end
+        return
+      end
+      entry.failed, entry.module = nil, module
+      -- The latest request, read after the load: a Save made while it ran is not lost. Nothing
+      -- pending means the settings no longer ask for the module, and it gets its idle settings.
+      local request = entry.pending
+      entry.pending = nil
+      module.setTelemetrySensors(telemetrySensors)
+      module.setSettings(request or entry.idle)
+      scheduler:add(entry.job, 0.25, entry.run)
+      return
+    end
+  end
+end
+
 -- The part of the first init that needs the modules and the settings, run by
 -- taskWakeup() once both are there.
 local function finishInit()
   transport, protocol, moduleNumber = mspTransportSelect.select()
   mspCommon.setTransport(transport)
   session.setTelemetrySensors(telemetrySensors)
-  logging.setTelemetrySensors(telemetrySensors)
   local initialSettings = settingsStore.load()
-  logging.setSettings(initialSettings)
   audioEvents.setSettings(initialSettings)
   onSettingsUpdate(initialSettings)
   -- Only ever loadfile'd here, behind this one check -- see
@@ -497,7 +531,10 @@ local function unloadTask()
   bus.unsubscribe("session.update", onSessionForLuac)
   luacPass = nil
   luacListing = nil
-  pendingSwitches = nil
+  for i = 1, #OPTIONAL do
+    local entry = OPTIONAL[i]
+    entry.module, entry.pending, entry.failed = nil, nil, nil
+  end
   luacState = {isArmed = nil, connected = false, seenArmed = BOOT_FACTS.seenArmed}
   -- A module the tool or the dashboard asked for too stays, with its
   -- subscriptions; it is not loaded again, so nothing is added twice.
@@ -521,7 +558,7 @@ local function unloadTask()
   if bus.detachCapture then bus.detachCapture(capturedSubscriptions, capturedKeys) end
   for i = #pendingMspRequests, 1, -1 do pendingMspRequests[i] = nil end
   mspCommon, mspTransportSelect, Scheduler, telemetrySensors, mspQueue, session = nil, nil, nil, nil, nil, nil
-  logging, tuneHistory, audioEvents, audioSwitches, statusToasts, scheduler = nil, nil, nil, nil, nil, nil
+  tuneHistory, audioEvents, statusToasts, scheduler = nil, nil, nil, nil
   taskWatchdog, watchdog, simSensors, stackProbe = nil, nil, nil, nil
   transport, protocol, moduleNumber = nil, nil, nil
   lastTaskStatusAt, lastMemoryLogAt = nil, nil
@@ -595,11 +632,9 @@ local function runWakeup(now)
   scheduler:wakeup()
   -- Only a tick that got this far ran its whole pipeline.
   watchdog:beat()
-  -- A switch settings.update noted: the module loads in this tick if it has room left, and its
-  -- job runs from the next one.
-  if pendingSwitches and (not getInstructionsUsage or getInstructionsUsage() < LOAD_INSTRUCTION_LIMIT) then
-    loadAudioSwitches()
-  end
+  -- An optional subtask the settings ask for loads in this tick if it has room left, after the
+  -- beat, and its job runs from the next one.
+  loadOptional()
   logMemoryUsage(now)
   if not lastTaskStatusAt or (now - lastTaskStatusAt) >= TASK_STATUS_INTERVAL then
     publishTaskStatus(now)
