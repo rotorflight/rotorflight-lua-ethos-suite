@@ -5,8 +5,8 @@
 -- load, saw nothing. The background task runs regardless, so on radios with
 -- system.toast it shows the same alert (lib/status_alert.lua) as a toast at
 -- the bottom of whatever screen is up, and the dashboard stops drawing the
--- banner. Radios without system.toast keep the banner and this task does
--- nothing.
+-- banner. Radios without system.toast keep the banner, and the background
+-- task does not load this one there (tasks/background.lua, #2976).
 --
 -- A toast is temporary (at most 10 s) and a new one replaces the last, while
 -- the banner stayed up as long as its condition held. So:
@@ -60,8 +60,6 @@ local function showToast(alert)
 end
 
 function statusToasts.wakeup()
-  if not statusAlert.toastAvailable() then return end
-
   local now = os.clock()
   local alert = statusAlert.current(session)
   local text = alert and alert.text
