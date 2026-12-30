@@ -22,11 +22,18 @@
 -- BUDGET is what this commit needs plus a margin. Raising a line is a decision, made in the diff.
 
 local BUDGET = { -- kB, lua5.4 64 bit
-  ["background task, connected"] = 910,
-  ["dashboard"] = 1295,
-  ["tool opened over the dashboard"] = 1440,
-  ["highest page"] = 2365,
-  ["menu after every page"] = 2165,
+  -- Raised from 910 (#2973): one step of Lua's string table, not a leak. The new names and
+  -- constants in widgets/dashboard.lua push the count of distinct strings over a power of two,
+  -- and the table doubles (about 32 kB on 64-bit Lua, half of it on the radio's 32-bit Lua).
+  -- master alone takes the same step with 250 unused unique strings added (904.5 -> 936.5 kB)
+  -- and not with 120. #2986 is about making the checks independent of these steps.
+  ["background task, connected"] = 950,
+  -- Raised from 1295 (#2973): the measured 1294.5 kB left no margin; the splash state on the
+  -- widget and the rebuild code add about 3 kB.
+  ["dashboard"] = 1300,
+  ["tool opened over the dashboard"] = 1135,
+  ["highest page"] = 2060,
+  ["menu after every page"] = 1860,
   ["tool closed after every page"] = 1580,
 }
 local MAX_GROWTH_SECOND_TOUR = 8 -- kB; the first tour fills caches, a second one finds them filled (see docs/heap-budget.md)

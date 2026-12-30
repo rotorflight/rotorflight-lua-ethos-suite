@@ -238,15 +238,18 @@ end
 -- One full paint, retried over wakeups until the theme has drawn something.
 -- Returns false, and records a failed check, when the paint raises or never draws.
 -- The drawing checks after it must not pass against an empty or partial record.
+-- The splash the dashboard shows while it is still loading (#2973) is not the theme:
+-- a frame drawn with dashboardShowLoading set is discarded, and the next one recorded
+-- from empty.
 local function paintFrame()
-  rects, texts = {}, {}
   for _ = 1, 20 do
+    rects, texts = {}, {}
     local ok, err = pcall(descriptor.paint, state)
     if not ok then
       check("paint: the dashboard paints without error", false, err)
       return false
     end
-    if #rects > 0 then return true end
+    if #rects > 0 and state.dashboardShowLoading ~= true then return true end
     descriptor.wakeup(state)
   end
   check("paint: the dashboard draws within 20 wakeups", false)
@@ -584,6 +587,91 @@ do
   local ok = pcall(descriptor.paint, state)
   check("failed paint: the dashboard survives it (no error out of paint)", ok)
   check("failed paint: no side kept from the frame before, the label is centred", labelCentred())
+end
+
+-- 7. A tool opening frees the dashboard, and it rebuilds behind the splash (#2973). The
+--    armed bar and the footer banner do not wait for the theme: both are drawn over the
+--    splash frame as over a theme frame. The footer is the Lua pass's restart notice,
+--    shown while the background task reports in.
+do
+  local FOOTER_TEXT = "@i18n(app.msg_luac_restart)@"
+  local function hasText(s)
+    for _, t in ipairs(texts) do
+      if t.text == s then return true end
+    end
+    return false
+  end
+  setArmed(true)
+  state.luacNotice = {notice = "restart"}
+  state.taskStatusAt = os.clock()
+  paintFrame()
+  check("theme frame, armed: the red bar is drawn", redRects().bar)
+  check("theme frame: the footer banner is drawn", hasText(FOOTER_TEXT))
+
+  bus.publish("tool.opening", {})
+  check("tool opened: the dashboard rebuilds behind the splash",
+    state.dashboardShowLoading == true and state.dashboardWarm ~= true)
+  state.taskStatusAt = os.clock()
+  rects, texts = {}, {}
+  local ok, err = pcall(descriptor.paint, state)
+  check("splash frame: the dashboard paints without error", ok, err)
+  check("splash frame: the splash is still showing", state.dashboardShowLoading == true)
+  local splash = redRects()
+  check("splash frame, armed: the red bar is drawn across the top edge", splash.bar)
+  check("splash frame, armed: the Armed label is drawn", hasLabel())
+  check("splash frame: the footer banner is drawn", hasText(FOOTER_TEXT))
+
+  state.luacNotice = nil
+  state.taskStatusAt = os.clock()
+  check("after the splash: the dashboard draws its theme again",
+    paintFrame() and state.dashboardShowLoading ~= true)
+end
+
+-- 8. A partial frame and a tool opening (#2973). When the theme's paint stops at the
+--    instruction limit, the engine continues from that box on the next paint and skips
+--    what it drew before, so the splash must not be drawn over that partial frame. A tool
+--    opening while a retry is pending starts the new engine at the first box.
+--    The splash is recognised by its bar: 6 px high, on the grey (60, 60, 60) track.
+do
+  local function splashDrawn()
+    for _, r in ipairs(rects) do
+      local c = r.color
+      if type(c) == "table" and c.r == 60 and c.g == 60 and c.b == 60 and r.h == 6 then return true end
+    end
+    return false
+  end
+  setArmed(false)
+  state.dashboardPaintRetryPending = true
+  state.dashboardPaintRetryIndex = 2
+  bus.publish("tool.opening", {})
+  check("tool opened during a retry: the retry cursor starts over",
+    state.dashboardPaintRetryPending ~= true and state.dashboardPaintRetryIndex == nil)
+
+  rects, texts = {}, {}
+  pcall(descriptor.paint, state)
+  check("rebuilding: the splash is drawn", splashDrawn())
+  for _ = 1, 20 do
+    if state.dashboardWarm == true then break end
+    descriptor.wakeup(state)
+  end
+  check("rebuilding: the dashboard is warm again", state.dashboardWarm == true)
+
+  local engine = package.loaded["rfsuite.widgets.dashboard.engine"]
+  check("rebuilding: the engine is loaded again", engine ~= nil)
+  if engine then
+    local realPaint = engine.paint
+    engine.paint = function()
+      engine.paint = realPaint
+      error("Max instructions count reached", 0)
+    end
+    rects, texts = {}, {}
+    local ok = pcall(descriptor.paint, state)
+    check("partial frame: paint returns without error", ok)
+    check("partial frame: the engine waits to continue it", state.dashboardPaintRetryPending == true)
+    check("partial frame: the splash is not drawn over it", not splashDrawn())
+    check("after the retry: the dashboard draws its theme",
+      paintFrame() and state.dashboardShowLoading ~= true)
+  end
 end
 
 print(string.format("\n%d checks, %d failed", checks, failures))
