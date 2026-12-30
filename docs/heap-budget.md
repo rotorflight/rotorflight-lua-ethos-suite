@@ -8,6 +8,7 @@
 - They compare one commit with the next. They do not predict the memory of a radio.
 - The Lua RAM that all Lua scripts of a radio share is 2048 kB. This value was read on an X18RS with Ethos 26.2.1 (see #2973).
 - Lua doubles its string table in one step, and a second tour can cross such a step without leaking anything. The limit of the second tour (8 kB) is set above the step measured here. The step depends on the number of strings in the program, so it can change with the code. If the second-tour check fails with growth that no page explains, look at the string table first.
+- A scene budget can take such a step too. New names and constants anywhere in code that is loaded at boot push the number of distinct strings over a power of two, and the scene grows by about 32 kB at once, without a leak (about half of it on a radio's 32-bit Lua). In #2973 the scene "background task, connected" grew from 904.4 to 941.4 kB this way, although the background task did not change. To tell a step from real growth, add unused unique strings to the same file on the base commit, for example a table of 250 short strings: if the base commit takes the same step, the growth is the string table. #2986 is about making the checks independent of these steps.
 
 ## Reading a failure
 

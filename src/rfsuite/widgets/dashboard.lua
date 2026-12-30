@@ -1610,7 +1610,64 @@ local function batteryPickerEvent(widget, category, value, x, y)
   return true
 end
 
+-- Freeing the dashboard while a tool is open (#2973). The tool and the dashboard
+-- must not be in memory at once, so app/tool.lua publishes "tool.opening" before
+-- the tool loads, whichever way it was opened (toolbar, system menu, an Ethos tile).
+-- The next wakeup after the tool closes rebuilds the dashboard step by step
+-- (warmDashboardStep()) behind the splash (paint()).
+
+-- Every dashboard widget that is open, so that each one rebuilds. Weak keys: a
+-- widget Ethos dropped without close() is not kept alive by this table.
+local liveWidgets = setmetatable({}, {__mode = "k"})
+local function rememberWidget(widget)
+  liveWidgets[widget] = true
+  return widget
+end
+
+-- Cheap, and done first: if the release below is cut short (Ethos's instruction
+-- limit in the tool's create()), the widget still rebuilds behind the splash.
+local function markForRebuild(widget)
+  widget.dashboardWarm = false
+  widget.dashboardShowLoading = true
+  -- The prewarm of the other flight states ran against the engine that is freed
+  -- below; it starts over, and only after the first frame (see wakeup()).
+  widget.dashboardEverPainted = false
+  resetDashboardPrewarm(widget)
+  -- A partial frame's retry cursor points into the engine that is freed below; the
+  -- new engine starts at the first box, as after requestThemeReload().
+  resetDashboardPaintRetry(widget)
+  widget.loadingLogo = nil
+  requestPaint(widget)
+end
+
+-- The modules are dropped from package.loaded as well, otherwise requireModule()
+-- hands back the same tables. Theme modules load under keys like
+-- "rfsuite.SCRIPTS:.rfsuite.widgets.dashboard.themes.<t>.common" (their paths start
+-- with SCRIPTS:/), so the key is searched, plain, not matched at its start.
+local function releaseDashboardModules()
+  clearThemeCache()
+  dashboardContext = nil
+  dashboardEngine = nil
+  themeContract = nil
+  local find = string.find
+  -- As app/tool.lua does for the modules it unloads: the ownership record goes with them.
+  local requireCapture = package.loaded["rfsuite.lib.require_capture"]
+  local forget = requireCapture and requireCapture.forget
+  for key in pairs(package.loaded) do
+    if type(key) == "string" and (find(key, "widgets.dashboard.", 1, true) or find(key, "rfsuite.dashboard.", 1, true) == 1) then
+      package.loaded[key] = nil
+      if forget then forget(key) end
+    end
+  end
+end
+
+bus.subscribe("tool.opening", function()
+  for widget in pairs(liveWidgets) do markForRebuild(widget) end
+  releaseDashboardModules()
+end, true)
+
 -- target: a jump for the tool to open (see lib/tool_target.lua), or nil for its root.
+-- The dashboard is freed by the "tool.opening" event the tool publishes, not here.
 local function launchSystemTool(widget, target)
   if not canOpenSystemTool() then return end
   setToolbarVisible(widget, false)
@@ -1647,7 +1704,9 @@ local function activateToolbarItem(widget, item)
 end
 
 local function create()
-  return {
+  return rememberWidget({
+    -- The splash shows until the first frame is drawn (see paint()).
+    dashboardShowLoading = true,
     connected = false,
     isArmed = nil,
     -- Set while the model has been armed and not yet seen disarmed; nil isArmed
@@ -1742,7 +1801,7 @@ local function create()
     gestureConsumeStartedAt = 0,
     isSliding = false,
     isSlidingStart = 0,
-  }
+  })
 end
 
 local function update(widget, snapshot)
@@ -1885,21 +1944,25 @@ end
 -- tick (load = true) and paint() waits until none is left (load = false).
 -- Each one caches itself only once it completes, so a step cut short by the
 -- limit runs again on the next tick.
+local WARM_STAGES = 4
+-- The first of the four cold loads still missing (1 context, 2 engine, 3 theme,
+-- 4 state), or WARM_STAGES + 1 once all are there. The splash's bar reads it too.
+local function missingWarmStage(theme, state)
+  if not dashboardContext then return 1 end
+  if not dashboardEngine then return 2 end
+  if not themeDefs[theme] then return 3 end
+  if not stateDefs[theme .. ":" .. tostring(state)] then return 4 end
+  return WARM_STAGES + 1
+end
+
 local function warmDashboardStep(widget, theme, state, load)
-  if not dashboardContext then
-    if load then ensureDashboardContext() end
-    return false
-  end
-  if not dashboardEngine then
-    if load then ensureDashboardEngine() end
-    return false
-  end
-  if not themeDefs[theme] then
-    if load then loadThemeDef(theme) end
-    return false
-  end
-  if not stateDefs[theme .. ":" .. tostring(state)] then
-    if load then
+  local stage = missingWarmStage(theme, state)
+  if stage > WARM_STAGES then return true end
+  if load then
+    if stage == 1 then ensureDashboardContext()
+    elseif stage == 2 then ensureDashboardEngine()
+    elseif stage == 3 then loadThemeDef(theme)
+    else
       -- The files of a theme with a contract may read suite.state and the settings as they load.
       if themeSuites[theme] then
         dashboardContext.setWidget(widget)
@@ -1907,9 +1970,8 @@ local function warmDashboardStep(widget, theme, state, load)
       end
       loadStateDef(theme, state)
     end
-    return false
   end
-  return true
+  return false
 end
 
 local function warmDashboard(widget)
@@ -2144,6 +2206,35 @@ local function drawLuacNotice(widget, w, h)
   end
 end
 
+-- The splash while the dashboard (re)builds (#2973) lives in its own module, loaded
+-- only while it shows: its code and the logo bitmap are not held in between.
+local SPLASH_PATH = "widgets/dashboard/splash.lua"
+local SPLASH_KEY = "rfsuite.widgets.dashboard.splash"
+
+local function drawLoadingScreen(widget, w, h)
+  -- The theme is only needed once the context is loaded: before that the share is 0.
+  local done = 0
+  if dashboardContext then
+    local state = dashboardState(widget)
+    done = missingWarmStage(selectedThemeForState(widget, state), state) - 1
+  end
+  local ok, splash = pcall(requireModule, SPLASH_PATH)
+  if ok and type(splash) == "table" and splash.draw then
+    splash.draw(widget, w, h, done / WARM_STAGES)
+  end
+end
+
+-- After the first frame: drop the splash module and its logo until the next rebuild.
+local function releaseSplash(widget)
+  widget.loadingLogo = nil
+  widget.loadingLogoDark = nil
+  if package.loaded[SPLASH_KEY] ~= nil then
+    package.loaded[SPLASH_KEY] = nil
+    local requireCapture = package.loaded["rfsuite.lib.require_capture"]
+    if requireCapture and requireCapture.forget then requireCapture.forget(SPLASH_KEY) end
+  end
+end
+
 local function drawFooterAlert(widget, w, h)
   if not widget then return end
   if not isBackgroundTaskRunning(widget) then
@@ -2186,10 +2277,28 @@ local function paint(widget)
   -- (bin/perf/measure_dashboard_instructions.lua). Boxes not yet woken paint
   -- their placeholder shell until wakeup() reaches them.
   if paintDashboard(widget, w, h) == false then
-    drawFocusFrame(w, h)
+    -- Until the first frame after a (re)build is drawn, the splash stays: the bar can be
+    -- full while the engine's first pass still runs, and that gap was blank before.
+    -- Not over a partial frame: when the theme's paint stopped at the instruction limit,
+    -- the engine continues from that box on the next paint and skips what it already
+    -- drew, so the splash must not erase it in between.
+    if widget.dashboardShowLoading == true and widget.dashboardPaintRetryPending ~= true then
+      drawLoadingScreen(widget, w, h)
+      drawFocusFrame(w, h)
+      -- The armed bar and the footer warning do not wait for the theme (#2973): they
+      -- need only the widget's own state, and draw over the splash as over a theme.
+      drawArmedWarning(widget, w, h)
+      drawFooterAlert(widget, w, h)
+    else
+      drawFocusFrame(w, h)
+    end
     requestPaint(widget)
     invalidateWidgetGlobal(widget)
     return
+  end
+  if widget.dashboardShowLoading then
+    widget.dashboardShowLoading = false
+    releaseSplash(widget)
   end
   if widget.toolbarVisible then dimDashboard(w, h) end
   drawToolbar(widget, w, h)
@@ -2660,6 +2769,8 @@ local function close(widget)
   closeBatteryPicker(widget)
   clearToolbarMasks(widget)
   setInfoPanelVisible(widget, false)
+  liveWidgets[widget] = nil
+  releaseSplash(widget)
   clearThemeCache()
 end
 

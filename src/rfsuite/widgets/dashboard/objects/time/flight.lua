@@ -41,7 +41,6 @@ local getParam = utils.getParam
 local resolveThemeColor = utils.resolveThemeColor
 local prepareTextLayout = utils.prepareTextLayout
 local paintTextLayout = utils.paintTextLayout
-local lastValue = 0
 
 function render.invalidate(box)
     box._cfg = nil
@@ -87,15 +86,17 @@ function render.wakeup(box)
 
     if not telemetryActive and not inPostflight then
         box._lastDisplayValue = nil
-        lastValue = 0
     end
 
+    -- The last flight time seen while connected is kept on the widget
+    -- (session.timer.last), not in this module, so it survives a release (#2973).
     local value
     if telemetryActive and session and session.modelPreferences then
         value = session.timer and session.timer.live or 0
-        lastValue = value
+    elseif telemetryActive or inPostflight then
+        value = session and session.timer and session.timer.last or 0
     else
-        value = lastValue or 0
+        value = 0
     end
 
     local displayValue

@@ -96,7 +96,7 @@ end
 ```
 
 There is one helicopter, so two dashboards read the same `suite.state`. They also share what a theme remembers in its
-files, an open page for example. A theme forgets that when it is loaded anew: when a setting is saved, the radio's own
+files, an open page for example. A theme forgets that when it is loaded anew: when the suite's tool is opened, a setting is saved, the radio's own
 theme changes, a helicopter with another theme connects or a dashboard is closed.
 
 ## Drawing

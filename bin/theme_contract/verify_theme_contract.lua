@@ -783,4 +783,22 @@ do
   end
 end
 
+-- The suite's tool opens over the dashboard: all of a theme goes, and comes back
+do
+  local D = dashboard(chosen("mine"))
+  D.session()
+  D.tick(12)
+  local layout, before = T.layout, T.groundRuns
+  T.suite, T.drawn, T.shared, T.got = nil, nil, nil, nil
+  D.bus.publish("tool.opening", true)
+  collectgarbage()
+  collectgarbage()
+  check(layout[1] == nil and package.loaded["rfsuite.widgets.dashboard.theme_contract"] == nil, "a tool that opens leaves nothing of the theme and of the contract")
+  D.tick(20)
+  T.taps = 0
+  D.touch({DOWN, 100, 90}, {UP, 100, 90})
+  D.tick()
+  check(T.groundRuns == before + 1 and T.drawn and T.taps == 1 and D.err == nil, "and the theme is built again behind it, taps included", D.err or T.groundRuns)
+end
+
 H.print("DONE")
