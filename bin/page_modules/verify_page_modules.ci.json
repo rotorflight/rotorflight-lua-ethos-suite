@@ -1,0 +1,7 @@
+{
+  "id": "page-modules",
+  "name": "Page modules are released on leave, and never while another module holds them",
+  "step": "Check app/page_modules.lua's HELD_BY against the sources and the release paths of three pages",
+  "script": "bin/page_modules/verify_page_modules.lua",
+  "rationale": "Issue #2975: a page that leaves a module in package.loaded holds its parse heap until the\ntool closes, and a page that releases a codec another loaded module still holds makes the\nnext visit parse a second copy. Every page release goes through app/page_modules.lua, which\nkeeps a key lib/require.lua marks shared and a key whose HELD_BY holder is loaded.\n\nHELD_BY is a hand-kept table, so the harness derives the same pairs from the sources (a\nmodule loaded through requireModule, released by no page, that requires a released codec at\nfile level) and fails on a missing or stale entry. It also drives release() and the leave\npaths of servos_bus, mixer_trims and diagnostics_info before their editor opened, which on\nthe previous code released nothing."
+}

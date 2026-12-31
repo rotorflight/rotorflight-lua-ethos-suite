@@ -28,6 +28,9 @@ local settingsStore = requireModule("lib/settings_store.lua")
 local settingsSave = requireModule("app/settings_save.lua")
 local leaveConfirm = requireModule("app/leave_confirm.lua")
 local flightLogReader = requireModule("lib/flight_log_reader.lua")
+local pageModules = requireModule("app/page_modules.lua")
+
+local RELEASE_KEYS = {"rfsuite.lib.flight_log_reader"}
 
 local T = {
   title = "@i18n(app.modules.flight_log.name)@",
@@ -243,7 +246,7 @@ local function open(opts)
     if disposed then return end
     disposed = true
     closeReaders()
-    package.loaded["rfsuite.lib.flight_log_reader"] = nil
+    pageModules.release(RELEASE_KEYS)
     unsubscribeSession()
     settings, original = nil, nil
     if opts.setWakeupHandler then opts.setWakeupHandler(nil) end

@@ -12,6 +12,7 @@ local closeKey = requireModule("app/close_key.lua")
 local fieldLayout = requireModule("app/field_layout.lua")
 local header = requireModule("app/header.lua")
 local pageRuntime = requireModule("app/page_runtime.lua")
+local pageModules = requireModule("app/page_modules.lua")
 local tileGrid = requireModule("app/tile_grid.lua")
 local progressDialog = requireModule("app/progress_dialog.lua")
 local eeprom = requireModule("lib/msp_eeprom.lua")
@@ -37,22 +38,21 @@ local YES_NO = {
 
 local LIVE_SETTLE = 0.05
 
--- Loaded by this file at load time, so the list page owns them and drops them from
--- package.loaded when the list is left (leaveList, goBack in open). They used to sit
--- in the editor's unloadPackageKeys, which released them only after an editor had
--- opened. msp_serial_config is read at open to decide what servo_count means and is
--- not needed after the list is built. lib/require.lua memoises in package.loaded.
+-- Loaded by this file at load time, so the list page owns them and lets go of them
+-- when the list is left (leaveList, goBack in open), not only after an editor was
+-- opened. msp_serial_config is not here: app/servo_bus_guard.lua holds it for the
+-- whole tool session, and dropping the key would make the next visit parse a second
+-- copy (app/page_modules.lua).
 local LIST_MODULE_KEYS = {
   "rfsuite.lib.msp_servo_center",
   "rfsuite.lib.msp_servo_config",
   "rfsuite.lib.msp_servo_override",
-  "rfsuite.lib.msp_serial_config",
   "rfsuite.lib.msp_mixer_config",
   "rfsuite.lib.override_keeper",
 }
 
 local function releaseListModules()
-  for _, key in ipairs(LIST_MODULE_KEYS) do package.loaded[key] = nil end
+  pageModules.release(LIST_MODULE_KEYS)
 end
 
 local function servoTitle(index)

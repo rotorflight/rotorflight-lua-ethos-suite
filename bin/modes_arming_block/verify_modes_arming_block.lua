@@ -183,6 +183,8 @@ local modules = {
   ["lib/msp_status.lua"] = mspStatusFake,
   ["lib/mspcodec.lua"] = assert(loadfile(ROOT .. "/src/rfsuite/lib/mspcodec.lua", "t"))(),
   ["app/leave_confirm.lua"] = leaveConfirm,
+  -- The real release helper: it only touches package.loaded.
+  ["app/page_modules.lua"] = assert(loadfile(ROOT .. "/src/rfsuite/app/page_modules.lua", "t"))(),
 }
 package.loaded["rfsuite.lib.require"] = function(name)
   local m = modules[name]

@@ -70,6 +70,7 @@
 -- selector beside Axis switches to a view of the reasons alone.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local pageModules = requireModule("app/page_modules.lua")
 
 -- Codecs only this page uses (msp_eeprom/msp_status are shared); freed when
 -- the page closes, as app/page_runtime.lua's unloadPackageKeys does. The
@@ -93,9 +94,7 @@ for _, key in ipairs({
   if package.loaded[key] == nil then UNLOAD_PACKAGE_KEYS[#UNLOAD_PACKAGE_KEYS + 1] = key end
 end
 local function unloadPageModules()
-  for i = 1, #UNLOAD_PACKAGE_KEYS do
-    package.loaded[UNLOAD_PACKAGE_KEYS[i]] = nil
-  end
+  pageModules.release(UNLOAD_PACKAGE_KEYS)
 end
 local bus = requireModule("lib/bus.lua")
 local closeKey = requireModule("app/close_key.lua")

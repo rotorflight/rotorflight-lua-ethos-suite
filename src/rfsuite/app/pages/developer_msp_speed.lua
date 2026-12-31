@@ -1,6 +1,7 @@
 -- Developer -> MSP Speed.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local pageModules = requireModule("app/page_modules.lua")
 local bus = requireModule("lib/bus.lua")
 local closeKey = requireModule("app/close_key.lua")
 local header = requireModule("app/header.lua")
@@ -16,9 +17,7 @@ local UNLOAD_PACKAGE_KEYS = {
   "rfsuite.lib.msp_mixer_config",
 }
 local function unloadPageModules()
-  for i = 1, #UNLOAD_PACKAGE_KEYS do
-    package.loaded[UNLOAD_PACKAGE_KEYS[i]] = nil
-  end
+  pageModules.release(UNLOAD_PACKAGE_KEYS)
 end
 
 local PAGE_TITLE = "@i18n(app.modules.settings.txt_developer)@ / @i18n(app.modules.msp_speed.name)@"

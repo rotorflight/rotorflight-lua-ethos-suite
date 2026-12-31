@@ -13,6 +13,7 @@ local closeKey = requireModule("app/close_key.lua")
 local mixerConfig = requireModule("lib/msp_mixer_config.lua")
 local mixerOverride = requireModule("lib/msp_mixer_override.lua")
 local overrideKeeper = requireModule("lib/override_keeper.lua")
+local pageModules = requireModule("app/page_modules.lua")
 
 local PAGE_TITLE = "@i18n(app.modules.mixer.trims)@"
 local MSG_LOADING = "@i18n(app.msg_loading)@"
@@ -20,6 +21,15 @@ local MSG_LOAD_ERROR = "@i18n(app.modules.ports.load_error_prefix)@"
 local BTN_OK = "@i18n(app.btn_ok)@"
 local BTN_CANCEL = "@i18n(app.btn_cancel)@"
 local LIVE_SETTLE = 0.85
+
+-- Loaded by this file at load time. The editor releases them through its page
+-- runtime; the chooser in open() releases them itself when it is left before an
+-- editor opened (Back while MIXER_CONFIG loads, or after the load error).
+local MODULE_KEYS = {
+  "rfsuite.lib.msp_mixer_config",
+  "rfsuite.lib.msp_mixer_override",
+  "rfsuite.lib.override_keeper",
+}
 
 local function isMotorizedMode(mode)
   return (tonumber(mode) or -1) >= 1
@@ -64,11 +74,7 @@ local function openEditor(opts, initialMode)
     mspModule = mixerConfig,
     opts = opts,
     profileField = "none",
-    unloadPackageKeys = {
-      "rfsuite.lib.msp_mixer_config",
-      "rfsuite.lib.msp_mixer_override",
-      "rfsuite.lib.override_keeper",
-    },
+    unloadPackageKeys = MODULE_KEYS,
     onLoaded = function()
       local data = runtime.data or {}
       formData.swash_trim_0 = data.swash_trim_0 or 0
@@ -203,6 +209,7 @@ local function open(opts)
   form.clear()
   local function goBack()
     disposed = true
+    pageModules.release(MODULE_KEYS)
     if opts.onBack then opts.onBack() end
   end
   header.build(PAGE_TITLE, {onBack = goBack})
@@ -220,6 +227,7 @@ local function open(opts)
   if opts.setCleanupHandler then
     opts.setCleanupHandler(function()
       disposed = true
+      pageModules.release(MODULE_KEYS)
     end)
   end
   if opts.setWakeupHandler then

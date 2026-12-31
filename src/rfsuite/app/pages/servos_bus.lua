@@ -12,6 +12,7 @@ local closeKey = requireModule("app/close_key.lua")
 local fieldLayout = requireModule("app/field_layout.lua")
 local header = requireModule("app/header.lua")
 local pageRuntime = requireModule("app/page_runtime.lua")
+local pageModules = requireModule("app/page_modules.lua")
 local tileGrid = requireModule("app/tile_grid.lua")
 local progressDialog = requireModule("app/progress_dialog.lua")
 local eeprom = requireModule("lib/msp_eeprom.lua")
@@ -32,6 +33,21 @@ local BUS_OUTPUT_COUNT = 16
 local BUS_CONFIG_OFFSET = 18
 local BUS_READ_BASE_INDEX = 8
 local LIVE_SETTLE = 0.05
+
+-- Loaded by this file at load time, so the list page owns them and lets go of them
+-- when the list is left (leaveList, goBack in open), as app/pages/servos_pwm.lua
+-- does, not only after an editor was opened (app/page_modules.lua).
+local LIST_MODULE_KEYS = {
+  "rfsuite.lib.msp_servo_center",
+  "rfsuite.lib.msp_servo_config",
+  "rfsuite.lib.msp_servo_override",
+  "rfsuite.lib.msp_mixer_config",
+  "rfsuite.lib.override_keeper",
+}
+
+local function releaseListModules()
+  pageModules.release(LIST_MODULE_KEYS)
+end
 
 local YES_NO = {
   {"@i18n(app.modules.servos.tbl_no)@", 0},
@@ -164,12 +180,6 @@ local function openEditor(opts, listState, row)
       setCleanupHandler = opts.setCleanupHandler,
     },
     profileField = "none",
-    unloadPackageKeys = {
-      "rfsuite.lib.msp_servo_center",
-      "rfsuite.lib.msp_servo_config",
-      "rfsuite.lib.msp_servo_override",
-      "rfsuite.lib.override_keeper",
-    },
     onLoaded = function()
       unpackFlags(runtime.data)
       lastCenter = runtime.data.mid
@@ -282,6 +292,7 @@ openList = function(opts, listState)
       listState.inOverride = false
       bus.publish("msp.request", eeprom.buildWriteMessage())
     end
+    releaseListModules()
     if opts.onBack then opts.onBack() end
   end
 
@@ -399,6 +410,7 @@ local function open(opts)
   local function goBack()
     disposed = true
     closeDialog(true)
+    releaseListModules()
     if opts.onBack then opts.onBack() end
   end
 

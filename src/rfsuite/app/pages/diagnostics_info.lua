@@ -8,6 +8,9 @@ local bgtaskStatus = requireModule("lib/bgtask_status.lua")
 local PAGE_TITLE = "@i18n(app.modules.diagnostics.name)@ / @i18n(app.modules.info.name)@"
 local SUPPORTED_MSP = "12.09+"
 local REFRESH_INTERVAL = 1.0
+-- bgtask_status is plain functions with no state of its own; the page releases it
+-- when it is left (app/diagnostics_common.lua, on Back and in cleanup).
+local RELEASE_KEYS = {"rfsuite.lib.bgtask_status"}
 local STATE_TEXT = {
   running = "@i18n(app.modules.info.bgtask_running)@",
   stale = "@i18n(app.modules.info.bgtask_stale)@",
@@ -35,13 +38,6 @@ local function simulationText()
 end
 
 local function open(opts)
-  -- bgtask_status is plain functions with no state of its own; this page frees it
-  -- when it is left, as a page list would.
-  local onBack = opts.onBack
-  opts.onBack = function()
-    package.loaded["rfsuite.lib.bgtask_status"] = nil
-    if onBack then onBack() end
-  end
   common.openReadOnlyPage(opts, PAGE_TITLE, function(ctx)
     local fields = {
       suite = common.addValueLine("@i18n(app.modules.info.version)@", buildInfo.versionString()),
@@ -106,7 +102,7 @@ local function open(opts)
         end,
       },
     }
-  end)
+  end, RELEASE_KEYS)
 end
 
 return {open = open}

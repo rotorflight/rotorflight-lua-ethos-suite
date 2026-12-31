@@ -6,6 +6,7 @@
 -- pulse display/auto-detect behavior.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local pageModules = requireModule("app/page_modules.lua")
 local bus = requireModule("lib/bus.lua")
 local boardId = requireModule("lib/board_id.lua")
 local closeKey = requireModule("app/close_key.lua")
@@ -27,9 +28,7 @@ end
 -- Codec and helper only this page uses; freed when the page closes.
 local UNLOAD_PACKAGE_KEYS = {"rfsuite.lib.msp_modes", "rfsuite.lib.msp_arming_hold"}
 local function unloadPageModules()
-  for i = 1, #UNLOAD_PACKAGE_KEYS do
-    package.loaded[UNLOAD_PACKAGE_KEYS[i]] = nil
-  end
+  pageModules.release(UNLOAD_PACKAGE_KEYS)
 end
 
 local PAGE_TITLE = "@i18n(app.modules.modes.name)@"

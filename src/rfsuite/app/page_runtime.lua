@@ -52,6 +52,7 @@ if package.loaded["rfsuite.app.page_runtime"] then
 end
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local pageModules = requireModule("app/page_modules.lua")
 local bus = requireModule("lib/bus.lua")
 local eeprom = requireModule("lib/msp_eeprom.lua")
 local reboot = requireModule("lib/msp_reboot.lua")
@@ -1833,9 +1834,7 @@ function PageRuntime:dispose()
   self.dataRef = nil
 
   if self.unloadPackageKeys then
-    for _, key in ipairs(self.unloadPackageKeys) do
-      package.loaded[key] = nil
-    end
+    pageModules.release(self.unloadPackageKeys)
     self.unloadPackageKeys = nil
   end
 
