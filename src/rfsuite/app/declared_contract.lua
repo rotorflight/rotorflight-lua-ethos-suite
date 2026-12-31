@@ -21,7 +21,8 @@ local function kept()
 end
 
 --- `dir`: the theme's folder. The declared version, nil for a theme without a contract, and true where it
---- is later than the one this suite keeps.
+--- is later than the one this suite keeps. 0 where the manifest names one and fails: the page is opened with
+--- `suite` then, and an error in it does not end the page.
 return function(dir)
   local file = io.open((dir:find(":", 1, true) and "" or "SCRIPTS:/rfsuite/") .. dir .. "/init.lua", "rb")
   if not file then return nil end
@@ -31,9 +32,15 @@ return function(dir)
     line = file:read("L")
   end
   file:close()
-  local chunk = named and loadfile(dir .. "/init.lua")
-  local ok, manifest = pcall(chunk or error)
-  local contract = ok and type(manifest) == "table" and manifest.contract
+  if not named then return nil end
+  local chunk, manifest = loadfile(dir .. "/init.lua")
+  local ok = chunk ~= nil
+  if chunk then ok, manifest = pcall(chunk) end
+  if not ok then
+    print("[settings] " .. dir .. "/init.lua failed: " .. tostring(manifest))
+    return 0
+  end
+  local contract = type(manifest) == "table" and manifest.contract
   if type(contract) ~= "number" then return nil end
   local suite = kept()
   return contract, suite ~= nil and contract > suite

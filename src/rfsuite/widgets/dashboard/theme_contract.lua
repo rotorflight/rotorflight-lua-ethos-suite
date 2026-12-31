@@ -167,9 +167,8 @@ end
 
 --- Puts the Default theme's layout in the place of one that failed. True when it did. The layout is named,
 --- because the phase, the settings or the entry itself can be others by now, and behind the load in it.
-function contract.replace(layouts, owners, key, layout, err, default, load)
+function contract.replace(layouts, owners, key, layout, default, load)
   if layouts[key] ~= layout then return false end
-  print("[dashboard] theme " .. key .. " failed, using Default: " .. tostring(err))
   local other = load(default, key:match("[^:]*$"))
   if layouts[key] ~= layout then return false end
   layouts[key], owners[key] = other, default

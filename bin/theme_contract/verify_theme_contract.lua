@@ -52,6 +52,13 @@ local MUTATIONS = {
   {"a load that goes on under the tool", DASHBOARD, "    if appRunning then\n      -- Ethos", "    if false then\n      -- Ethos"},
   {"the layout that failed", CONTRACT, "if failed and failed.layout then replaceLayout(widget, failed.key, failed.layout, failed.err) end",
     'if failed then local key = failed.key:match("^(.+:)") .. (widget.flightmodeState or "preflight") replaceLayout(widget, key, layouts[key], failed.err) end'},
+  {"an error under the tool", DASHBOARD, "      if ok or isInstructionBudgetError(prepared) then return end\n", "      do return end\n"},
+  {"what is let go before that error", DASHBOARD, "      markForRebuild(widget)\n      releaseDashboardModules()\n", "      if not ok then error(prepared, 0) end\n      markForRebuild(widget)\n      releaseDashboardModules()\n"},
+  {"the word on a manifest that failed meanwhile", DASHBOARD, "  if not def then print(", "  if not def and clears == themeClears then print("},
+  {"the word on a manifest that fails on the settings page", DECLARED, '    print("[settings] " .. dir .. "/init.lua failed: " .. tostring(manifest))\n', ""},
+  {"a suite for a theme whose manifest fails", DECLARED, "    return 0\n", "    return nil\n"},
+  {"the types of the boxes behind the release", ENGINE, "while pendingTypeCursor <= #pendingTypeQueue and", "while pendingTypeCursor <= count and"},
+  {"the word on a layout that failed under the tool", DASHBOARD, '  print("[dashboard] theme " .. key .. " failed: " .. tostring(err))\n', ""},
   {"an error in a box's wakeup", ENGINE, "      box._dashboardFailed = tostring(result)\n", ""},
   {"a type the suite has not got", ENGINE, '      box._dashboardFailed = "no box of the type " .. tostring(box.type)\n', ""},
   {"a subtype the suite has not got", WRAPPER, '                box._dashboardFailed = "no box of the subtype " .. tostring(subtype)\n', ""},
@@ -289,7 +296,7 @@ local FILES = {
   ["room/init.lua"] = 'return {contract = 2, preflight = "ground.lua"}',
   ["room/ground.lua"] = 'local suite = ... return {boxes = {{type = "func", col = 1, row = 1, paint = function() T.drawn = suite if T.picture then suite.image(T.picture) suite.somethingNew() end end}}}',
   ["bare/init.lua"] = 'return {preflight = "ground.lua", inflight = "ground.lua", postflight = "ground.lua"}',
-  ["bare/ground.lua"] = 'return {boxes = function() error("bare") end}',
+  ["bare/ground.lua"] = 'return {boxes = function() if T.pauseBoxes then T.pauseBoxes = false coroutine.yield() package.loaded["rfsuite.widgets.dashboard.behind"] = {} end error(T.boxError or "bare") end}',
   ["plain/configure.lua"] = 'T.plainConfigure = select("#", ...) return {configure = function() end}',
   ["mine/init.lua"] = MANIFEST,
   ["mine/shared.lua"] = "T.sharedRuns = (T.sharedRuns or 0) + 1 return {}",
@@ -329,7 +336,11 @@ local FILES = {
 local hLoadfile, loads = loadfile, {}
 loadfile = function(path, ...)
   loads[path] = (loads[path] or 0) + 1
-  if T.pauseFile == path then T.pauseFile = nil coroutine.yield() end
+  if T.pauseFile == path then
+    T.pauseFile = nil
+    coroutine.yield()
+    if T.fileError then return nil, T.fileError end
+  end
   local file = tostring(path):sub(1, #USER) == USER and path:sub(#USER + 1)
   if file then
     if not FILES[file] then return nil, "cannot open " .. path end
@@ -386,11 +397,20 @@ local function dashboard(settings)
     if not ok then D.err = D.err or tostring(result) end
     return result, coroutine.status(co) == "suspended" and co or nil
   end
-  -- Goes on with a callback that was left in the middle. An error in it counts like any other.
+  -- Goes on with a callback that was left in the middle. An error in it counts like any other. True at its end.
   function D.resume(co)
     if not co then return end
     local ok, result = coroutine.resume(co)
     if not ok then D.err = D.err or tostring(result) end
+    return coroutine.status(co) == "dead"
+  end
+  -- Runs wakeup() until one is left in the middle.
+  function D.pausedWakeup()
+    for _ = 1, 12 do
+      H.advance(0.05)
+      local _, co = D.call("wakeup")
+      if co then return co end
+    end
   end
   function D.create() return def.create() end
   function D.call2(widget, name, ...)
@@ -1440,7 +1460,11 @@ do
   end
   FILES["mine/init.lua"] = manifest
   D.bus.publish("settings.update", D.requireModule("lib/settings_store.lua").load())
+  local hPrint, told = print, 0
+  print = function(text) if tostring(text):find("half a file", 1, true) then told = told + 1 end end
   D.resume(paused)
+  print = hPrint
+  check(told == 1, "a manifest that failed before the caches were emptied stands in the log", told)
   T.drawn = nil
   D.tick(12)
   check(paused and T.drawn, "a manifest that failed before the caches were emptied does not leave Default behind")
@@ -1538,6 +1562,17 @@ do
   check(ok and T.inchSuite and T.inchSuite.contract == 1, "whatever else stands in its line", err)
   ok, err = openPage("keyed")
   check(ok and T.keyedSuite and T.keyedSuite.contract == 1, "and where its key stands in brackets", err)
+  -- A manifest that names one and fails: its error stands in the log, and the page is opened with a suite, so
+  -- that an error in it does not end the page.
+  local hPrint, told = print, 0
+  print = function(text) if tostring(text):find("rent/init.lua", 1, true) then told = told + 1 end end
+  FILES["rent/configure.lua"] = 'local suite = ... T.rentSuite = suite suite.load("nothing.lua")'
+  for i, manifest in ipairs({"return {contract = 1, ", "local contract = nil + 1"}) do
+    FILES["rent/init.lua"], T.rentSuite = manifest, nil
+    ok, err = openPage("rent")
+    check(ok and T.rentSuite and told == i, i == 1 and "a manifest that does not compile stands in the log, and its page raises nothing" or "nor does that of one that fails", err or told)
+  end
+  print = hPrint
   ok, err = openPage("mine")
   local suite = T.configureSuite
   check(ok and suite and suite.path == "user/mine" and suite.dir == USER .. "mine/", "configure.lua is handed a suite", err)
@@ -1642,13 +1677,7 @@ for _, starts in ipairs({true, false}) do
         return result
       end
     end
-    local paused
-    for _ = 1, 12 do
-      H.advance(0.05)
-      local _, co = D.call("wakeup")
-      paused = co
-      if paused then break end
-    end
+    local paused = D.pausedWakeup()
     D.bus.publish("tool.opening", {})
     if starts then D.bus.publish("app.state", {running = true}) end
     D.resume(paused)
@@ -1669,19 +1698,70 @@ for _, starts in ipairs({true, false}) do
   end
 end
 
+-- An error in a wakeup that goes on under the tool, or behind one that could not start: it is raised as without a
+-- tool, and only behind the release. The instruction limit is none, and in a theme with a contract it stands in the log.
+for _, starts in ipairs({true, false}) do
+  for _, case in ipairs({
+    {"in a load", theme = "bare", err = "no engine", raised = true},
+    {"in a layout", theme = "bare", err = "a real error", raised = true},
+    {"in a layout, the instruction limit", theme = "bare", err = "Max instructions count reached"},
+    {"in a layout with a contract", theme = "fails", err = "somethingNew", logged = true},
+  }) do
+    local D = dashboard(chosen(case.theme))
+    local hPrint, log = print, {}
+    print = function(text) log[#log + 1] = tostring(text) end
+    D.session()
+    if case[1] == "in a load" then
+      T.pauseFile, T.fileError = ENGINE, case.err
+    elseif case.theme == "bare" then
+      T.pauseBoxes, T.boxError = true, case.err
+    else
+      D.tick(12)
+      T.pauseBoxes = true
+      D.session({isArmed = true, flightState = "inflight"})
+    end
+    local paused = D.pausedWakeup()
+    local before = #log
+    D.bus.publish("tool.opening", {})
+    if starts then D.bus.publish("app.state", {running = true}) end
+    -- The layout "bare" leaves a module behind before its error, as a load does.
+    local ended = D.resume(paused)
+    print = hPrint
+    local left = {}
+    for key in pairs(package.loaded) do
+      if starts and (key:find("widgets.dashboard.", 1, true) or key:find("rfsuite.dashboard.", 1, true)) then left[#left + 1] = key end
+    end
+    local raised = D.err ~= nil and D.err:find(case.err, 1, true) ~= nil
+    local logged = table.concat(log, "\n", before + 1):find(case.err, 1, true) ~= nil
+    check(ended and D.widget.needsPaint and raised == (case.raised or false) and (raised or D.err == nil) and logged == (case.logged or false) and #left == 0,
+      "an error " .. case[1] .. (starts and ", under the tool, " or ", behind a tool that could not start, ")
+      .. (case.raised and "is raised" or case.logged and "stands in the log" or "raises nothing"), D.err or table.concat(left, " "))
+    D.bus.publish("app.state", {running = false})
+  end
+end
+
+-- The release empties the engine's list of box types, also where it is in the middle of loading them.
+for _, starts in ipairs({true, false}) do
+  local D = dashboard({dashboard = {use_same_theme = true, theme_preflight = "system/default"}})
+  T.pauseFile = "widgets/dashboard/objects/gauge.lua"
+  D.session()
+  local paused = D.pausedWakeup()
+  D.bus.publish("tool.opening", {})
+  if starts then D.bus.publish("app.state", {running = true}) end
+  local ended = D.resume(paused)
+  D.bus.publish("app.state", {running = false})
+  D.session()
+  D.tick(20)
+  check(ended and D.err == nil and D.widget.dashboardEverPainted, "a tool that " .. (starts and "opens" or "could not start") .. " while the types of the boxes load raises nothing", D.err)
+end
+
 -- A theme without a contract: its layout that was loaded while a tool opened is not kept, also where the tool
 -- could not start and nothing lets go of the caches behind it.
 do
   local D = dashboard(chosen("slow"))
   T.pauseSlow = true
   D.session()
-  local paused
-  for _ = 1, 12 do
-    H.advance(0.05)
-    local _, co = D.call("wakeup")
-    paused = co
-    if paused then break end
-  end
+  local paused = D.pausedWakeup()
   D.bus.publish("tool.opening", {})
   D.resume(paused)
   D.session()
@@ -1699,13 +1779,7 @@ do
   for _ = 1, 12 do D.tick() D.call2(other, "wakeup") D.call2(other, "paint") end
   D.bus.publish("settings.update", D.requireModule("lib/settings_store.lua").load())
   T.pauseLoad = true
-  local paused
-  for _ = 1, 12 do
-    H.advance(0.05)
-    local _, co = D.call("wakeup")
-    paused = co
-    if paused then break end
-  end
+  local paused = D.pausedWakeup()
   local hPrint, given = print, false
   print = function(text, ...)
     if tostring(text):find("is given up", 1, true) then given = true end

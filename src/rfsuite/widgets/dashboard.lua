@@ -320,12 +320,13 @@ local function loadThemeDef(theme)
     themeContract = themeContract or requireModule("widgets/dashboard/theme_contract.lua")
     suite = themeContract.create(ensureDashboardContext(), dashboardThemes.path(theme), dir)
   end
+  -- Before the two returns below: the next load can go well.
+  if not def then print("[dashboard] user theme " .. theme .. " not loaded, using Default: " .. tostring(err)) end
   -- Ethos can pause this wakeup() at a load and run others: the first result stands, and one from before
   -- the caches were emptied is not kept.
   if themeDefs[theme] then return themeDefs[theme] end
   if clears ~= themeClears then return loadThemeDef(theme) end
   if not def then
-    print("[dashboard] user theme " .. theme .. " not loaded, using Default: " .. tostring(err))
     def = loadThemeDef(dashboardThemes.DEFAULT_KEY)
     themeDefs[theme] = def
     loadedTheme = theme
@@ -2008,8 +2009,9 @@ end
 -- Default for the phase of a layout that failed, a theme's with a contract. The contract is gone where a tool
 -- opened while Ethos had this wakeup() paused, and the layouts with it.
 local function replaceLayout(widget, key, layout, err)
+  print("[dashboard] theme " .. key .. " failed: " .. tostring(err))
   local contract = themeContract
-  if contract and contract.replace(stateDefs, stateOwners, key, layout, err, dashboardThemes.DEFAULT_KEY, loadStateDef) then repaintAll() end
+  if contract and contract.replace(stateDefs, stateOwners, key, layout, dashboardThemes.DEFAULT_KEY, loadStateDef) then repaintAll() end
   requestPaint(widget)
 end
 
@@ -2714,7 +2716,8 @@ local function wakeup(widget)
       -- Ethos opened the tool while this wakeup() was paused in a load: what came in behind the release goes too.
       markForRebuild(widget)
       releaseDashboardModules()
-      return
+      -- Any other error is raised below.
+      if ok or isInstructionBudgetError(prepared) then return end
     end
     if not ok then
       if not isInstructionBudgetError(prepared) then error(prepared, 0) end
