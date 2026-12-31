@@ -381,4 +381,26 @@ function contract.painted(widget, def, key, layout, err)
   if err then widget.themeFailed = setmetatable({layout = layout, key = key, err = err}, WEAK) end
 end
 
+--- The contract's part of a dashboard's wakeup(), here and not there: that file is loaded from the start of the radio,
+--- with every theme. `layouts` and the functions are the dashboard's.
+function contract.wakeup(widget, context, layouts, setPreferences, noticeDue, replaceLayout)
+  local gesture = widget.themeGesture
+  if gesture then
+    widget.themeGesture = nil
+    -- The layout can have changed since the touch.
+    if gesture.layout and widget.themeTouchKey and layouts[widget.themeTouchKey] == gesture.layout then
+      context.setWidget(widget)
+      setPreferences(widget, widget.themeTouchKey:match("^(.+):"))
+      contract.deliver(gesture)
+      widget.needsPaint = true
+    end
+  end
+  -- A paint that Ethos stopped could not ask for the next one itself.
+  if contract.makeRoom(widget) or widget.themePainting then widget.needsPaint = true end
+  if noticeDue(widget) ~= widget.themeNoticeShown then widget.needsPaint = true end
+  local failed = widget.themeFailed
+  widget.themeFailed = nil
+  if failed and failed.layout then replaceLayout(widget, failed.key, failed.layout, failed.err) end
+end
+
 return contract

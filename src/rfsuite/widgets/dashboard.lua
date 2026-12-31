@@ -2693,27 +2693,7 @@ local function wakeup(widget)
     end
   end
 
-  -- Kept for the whole block: a tool that opens while Ethos has this wakeup() paused takes it from themeContract.
-  local contract = themeContract
-  if contract then
-    local gesture = widget.themeGesture
-    if gesture then
-      widget.themeGesture = nil
-      -- The layout can have changed since the touch.
-      if gesture.layout and widget.themeTouchKey and stateDefs[widget.themeTouchKey] == gesture.layout then
-        dashboardContext.setWidget(widget)
-        setDashboardPreferences(widget, widget.themeTouchKey:match("^(.+):"))
-        contract.deliver(gesture)
-        requestPaint(widget)
-      end
-    end
-    -- A paint that Ethos stopped could not ask for the next one itself.
-    if contract.makeRoom(widget) or widget.themePainting then requestPaint(widget) end
-    if themeNoticeDue(widget) ~= widget.themeNoticeShown then requestPaint(widget) end
-    local failed = widget.themeFailed
-    widget.themeFailed = nil
-    if failed and failed.layout then replaceLayout(widget, failed.key, failed.layout, failed.err) end
-  end
+  if themeContract then themeContract.wakeup(widget, dashboardContext, stateDefs, setDashboardPreferences, themeNoticeDue, replaceLayout) end
 
   local forcePaintRetry = widget.dashboardPaintRetryPending == true
   if forcePaintRetry then
