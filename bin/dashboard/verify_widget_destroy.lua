@@ -35,7 +35,8 @@ check("the dashboard widget is registered", def ~= nil)
 if def then
   check("the registration has destroy", type(def.destroy) == "function")
   -- Ethos may call destroy with no widget (reported for the Wingflight port). That must
-  -- not fail, and must release every widget still alive.
+  -- not fail, and must not close a widget that is still on the screen: which one was
+  -- deleted is not known then.
   local ok, err = pcall(def.destroy, nil)
   check("destroy without a widget does not fail" .. (ok and "" or (": " .. tostring(err))), ok)
   local a = def.create()
@@ -43,15 +44,28 @@ if def then
   local b = def.create()
   def.wakeup(b)
   check("two widgets subscribe", a.handler ~= nil and b.handler ~= nil)
+  -- A battery write and an erase in progress on a widget that is still shown.
+  a.batteryActive, a.eraseActive = true, true
   ok, err = pcall(def.destroy, nil)
-  check("destroy without a widget closes every live widget" .. (ok and "" or (": " .. tostring(err))),
-    ok and a.handler == nil and b.handler == nil and a.taskHandler == nil and b.taskHandler == nil)
+  check("destroy without a widget raises nothing" .. (ok and "" or (": " .. tostring(err))), ok)
+  check("destroy without a widget leaves the subscriptions of every live widget",
+    a.handler ~= nil and b.handler ~= nil and a.taskHandler ~= nil and b.taskHandler ~= nil)
+  check("destroy without a widget leaves a battery write and an erase in progress",
+    a.batteryActive == true and a.eraseActive == true)
   bus.publish("settings.update", {dashboard = {theme = "after-nil-destroy"}})
-  check("settings.update no longer reaches either widget after destroy without a widget",
-    (a.dashboardSettings == nil or a.dashboardSettings.theme ~= "after-nil-destroy")
-    and (b.dashboardSettings == nil or b.dashboardSettings.theme ~= "after-nil-destroy"))
-  ok = pcall(def.destroy, nil)
-  check("destroy without a widget with none live does not fail", ok)
+  check("settings.update still reaches both live widgets after destroy without a widget",
+    a.dashboardSettings ~= nil and a.dashboardSettings.theme == "after-nil-destroy"
+    and b.dashboardSettings ~= nil and b.dashboardSettings.theme == "after-nil-destroy")
+  ok, err = pcall(def.destroy, nil)
+  check("destroy without a widget with none live does not fail" .. (ok and "" or (": " .. tostring(err))), ok)
+  -- Destroying one of two live widgets closes that one and no other.
+  def.destroy(a)
+  check("destroy of one widget clears its own handlers", a.handler == nil and a.settingsHandler == nil)
+  check("destroy of one widget leaves the other one subscribed", b.handler ~= nil and b.settingsHandler ~= nil)
+  bus.publish("settings.update", {dashboard = {theme = "after-one-destroy"}})
+  check("settings.update reaches the widget that was not destroyed",
+    b.dashboardSettings ~= nil and b.dashboardSettings.theme == "after-one-destroy")
+  def.destroy(b)
 
   local widget = def.create()
   -- The subscriptions are made by the first wakeup, as on the radio.

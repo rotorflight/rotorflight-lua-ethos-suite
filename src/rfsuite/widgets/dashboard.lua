@@ -2693,15 +2693,20 @@ local function close(widget)
   clearThemeCache()
 end
 
--- Ethos may call destroy without the widget (reported for the Wingflight port). Then
--- every widget still registered is closed, so its bus handlers are released. With a
--- widget, only that one is closed.
+-- Ethos may call destroy without the widget (reported for the Wingflight port). Which
+-- instance that is cannot be told from here, so nothing is closed: closing the registered
+-- widgets would also close those still on the screen (their handlers, a running battery
+-- write, an erase in progress). With a widget, only that one is closed.
+local destroyWithoutWidgetLogged = false
 local function destroy(widget)
   if widget ~= nil then
     close(widget)
     return
   end
-  for live in pairs(liveWidgets) do close(live) end
+  if not destroyWithoutWidgetLogged then
+    destroyWithoutWidgetLogged = true
+    print("[dashboard] destroy called without a widget: no dashboard is closed")
+  end
 end
 
 local widget = {
