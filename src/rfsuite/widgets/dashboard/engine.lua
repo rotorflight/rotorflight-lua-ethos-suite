@@ -238,7 +238,8 @@ local function drainPendingTypes(maxCount)
   end
 
   local processed = 0
-  while pendingTypeCursor <= count and processed < maxCount do
+  -- Not `count`: Ethos can pause this load and call reset() meanwhile, by a tool that opens.
+  while pendingTypeCursor <= #pendingTypeQueue and processed < maxCount do
     loadObjectType(pendingTypeQueue[pendingTypeCursor])
     pendingTypeCursor = pendingTypeCursor + 1
     processed = processed + 1
