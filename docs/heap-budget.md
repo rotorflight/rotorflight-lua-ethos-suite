@@ -40,3 +40,21 @@ The Developer menu is opened by the tour: the harness turns developer mode on be
 - Dashboard themes.
 - The In-Flight and Post-Flight screens.
 - Small growth per visit: the per-page check allows 1 kB over the last four visits, which is 256 bytes per visit. Growth above 256 bytes per visit is caught, growth of 256 bytes per visit or less is not.
+
+## Layout sensitivity of the checks (#2986)
+
+Measured on the PC with Lua 5.4.6 on commit `03d72847` (before #3020) by adding unused, unique string constants to `app/tool.lua`, with the rest of the code unchanged. Six layouts, from 0 to 60 extra strings:
+
+| extra strings | background task, connected | second tour adds | ten opens and closes add |
+| --- | --- | --- | --- |
+| 0 | 906.0 kB | +5.5 kB | +0.0 kB |
+| 10 | 906.0 kB | +5.5 kB | +0.0 kB |
+| 20 | 938.0 kB | +5.5 kB | -1.5 kB |
+| 30 | 938.0 kB | +5.5 kB | +0.0 kB |
+| 40 | 938.0 kB | +5.5 kB | -1.5 kB |
+| 60 | 938.0 kB | +5.5 kB | +0.0 kB |
+
+- The absolute scene values step by 32 kB, once, between 10 and 20 extra strings. They stay flat from 20 to 60.
+- The second-tour growth and the ten-times check do not move with the step. On Lua 5.4.6 the second-tour check does not need a padding or a separate process.
+- The background scene keeps its step. Its limit has to cover one step, as set in `verify_heap_budget.lua`.
+- Lua 5.4.8 is not measured here. The issue asks for it, so #2986 stays open until that run exists.
