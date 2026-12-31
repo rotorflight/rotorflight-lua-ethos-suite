@@ -8,6 +8,7 @@ local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("
 local bus = requireModule("lib/bus.lua")
 local closeKey = requireModule("app/close_key.lua")
 local header = requireModule("app/header.lua")
+local pageModules = requireModule("app/page_modules.lua")
 
 local diagnostics_common = {}
 
@@ -88,7 +89,9 @@ function diagnostics_common.updateStatus(field, value)
   end
 end
 
-function diagnostics_common.openReadOnlyPage(opts, pageTitle, build)
+-- releaseKeys (optional): package.loaded keys of the modules the page file loaded
+-- for itself. They are released on Back and in the cleanup handler alike.
+function diagnostics_common.openReadOnlyPage(opts, pageTitle, build, releaseKeys)
   opts = opts or {}
   local disposed = false
   local session = {}
@@ -115,6 +118,7 @@ function diagnostics_common.openReadOnlyPage(opts, pageTitle, build)
     unsubscribeTopics()
     if opts.setWakeupHandler then opts.setWakeupHandler(nil) end
     if opts.setCleanupHandler then opts.setCleanupHandler(nil) end
+    pageModules.release(releaseKeys)
     if opts.onBack then opts.onBack() end
   end
 
@@ -149,6 +153,7 @@ function diagnostics_common.openReadOnlyPage(opts, pageTitle, build)
         sessionHandler = nil
       end
       unsubscribeTopics()
+      pageModules.release(releaseKeys)
     end)
   end
 

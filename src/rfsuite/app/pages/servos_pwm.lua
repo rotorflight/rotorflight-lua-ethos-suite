@@ -12,6 +12,7 @@ local closeKey = requireModule("app/close_key.lua")
 local fieldLayout = requireModule("app/field_layout.lua")
 local header = requireModule("app/header.lua")
 local pageRuntime = requireModule("app/page_runtime.lua")
+local pageModules = requireModule("app/page_modules.lua")
 local tileGrid = requireModule("app/tile_grid.lua")
 local progressDialog = requireModule("app/progress_dialog.lua")
 local eeprom = requireModule("lib/msp_eeprom.lua")
@@ -36,6 +37,23 @@ local YES_NO = {
 }
 
 local LIVE_SETTLE = 0.05
+
+-- Loaded by this file at load time, so the list page owns them and lets go of them
+-- when the list is left (leaveList, goBack in open), not only after an editor was
+-- opened. msp_serial_config is not here: app/servo_bus_guard.lua holds it for the
+-- whole tool session, and dropping the key would make the next visit parse a second
+-- copy (app/page_modules.lua).
+local LIST_MODULE_KEYS = {
+  "rfsuite.lib.msp_servo_center",
+  "rfsuite.lib.msp_servo_config",
+  "rfsuite.lib.msp_servo_override",
+  "rfsuite.lib.msp_mixer_config",
+  "rfsuite.lib.override_keeper",
+}
+
+local function releaseListModules()
+  pageModules.release(LIST_MODULE_KEYS)
+end
 
 local function servoTitle(index)
   return "@i18n(app.modules.servos.servo_prefix)@" .. index
@@ -162,16 +180,6 @@ local function openEditor(opts, listState, row)
       setCleanupHandler = opts.setCleanupHandler,
     },
     profileField = "none",
-    unloadPackageKeys = {
-      "rfsuite.lib.msp_servo_center",
-      "rfsuite.lib.msp_servo_config",
-      "rfsuite.lib.msp_servo_override",
-      -- Read at open to decide what servo_count means, and not needed after the
-      -- list is built. lib/require.lua memoises in package.loaded, so leaving it
-      -- here would hold its parse heap for the rest of the session; app/pages/
-      -- ports.lua clears the same module on dispose.
-      "rfsuite.lib.msp_serial_config",
-    },
     onLoaded = function()
       unpackFlags(runtime.data)
       lastCenter = runtime.data.mid
@@ -285,6 +293,7 @@ openList = function(opts, listState)
       listState.inOverride = false
       bus.publish("msp.request", eeprom.buildWriteMessage())
     end
+    releaseListModules()
     if opts.onBack then opts.onBack() end
   end
 
@@ -403,6 +412,7 @@ local function open(opts)
   local function goBack()
     disposed = true
     closeDialog(true)
+    releaseListModules()
     if opts.onBack then opts.onBack() end
   end
 

@@ -45,16 +45,33 @@
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 
--- Modules only the wizard uses: dispose() frees the ones this visit loaded,
--- as app/page_runtime.lua's unloadPackageKeys does for other pages. This
--- file runs again on every visit (app/menu_container.lua's loadPage()), so
--- the check is per visit. Each step frees its own the same way
+-- Modules the wizard shell loads at the top of this file. dispose() releases the
+-- ones this visit loaded (app/setup_wizard_ui.lua's unload(), through
+-- app/page_modules.lua). This file runs again on every visit (app/menu_container.lua's
+-- loadPage()), so the check is per visit. A module already loaded when the wizard
+-- opens belongs to someone else and is not in shellOwned; one another owner asks
+-- for during the visit is kept by app/page_modules.lua (tasks/session.lua keeps
+-- msp_governor_config, for example). Each step frees its own the same way
 -- (app/setup_wizard_ui.lua's notLoaded()).
+--
+-- Every module required below is listed, plus heli3d, except the shared ones
+-- (bus, header, msp_status, msp_eeprom, ...) and two that app/tool.lua keeps for
+-- the whole session: app/servo_bus_guard.lua, and the msp_serial_config it holds.
 local SHELL_MODULES = {
-  "rfsuite.lib.msp_mixer_input", "rfsuite.lib.msp_mixer_config", "rfsuite.lib.msp_servo_config",
-  "rfsuite.lib.msp_servo", "rfsuite.lib.msp_rc_channels", "rfsuite.lib.msp_motor",
-  "rfsuite.lib.msp_arming_hold", "rfsuite.lib.setup_wizard_heli",
-  "rfsuite.app.setup_wizard_ui", "rfsuite.app.setup_wizard_art", "rfsuite.lib.heli3d",
+  -- Mixer and swash reads and writes.
+  "rfsuite.lib.msp_mixer_input", "rfsuite.lib.msp_mixer_config", "rfsuite.lib.msp_mixer_override",
+  -- Servo reads and the servo override.
+  "rfsuite.lib.msp_servo_config", "rfsuite.lib.msp_servo", "rfsuite.lib.msp_servo_override",
+  -- Motor reads and the motor override, and the tracker that re-sends the timed
+  -- overrides (lib/override_hold.lua).
+  "rfsuite.lib.msp_motor", "rfsuite.lib.msp_motor_override", "rfsuite.lib.override_hold",
+  -- Receiver and arming checks.
+  "rfsuite.lib.msp_rc_channels", "rfsuite.lib.msp_arming_hold",
+  -- Board read, and the governor and feature reads and writes the wizard saves.
+  "rfsuite.lib.msp_board_info", "rfsuite.lib.msp_feature_config", "rfsuite.lib.msp_governor_config",
+  -- The wizard's own model, screens and drawing; heli3d is loaded by setup_wizard_art.
+  "rfsuite.lib.setup_wizard_heli", "rfsuite.app.setup_wizard_ui", "rfsuite.app.setup_wizard_art",
+  "rfsuite.lib.heli3d",
 }
 local shellOwned = {}
 for i = 1, #SHELL_MODULES do

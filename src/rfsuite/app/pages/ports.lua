@@ -18,6 +18,9 @@ local reboot = requireModule("lib/msp_reboot.lua")
 local boardInfo = requireModule("lib/msp_board_info.lua")
 local portLabels = requireModule("lib/port_labels.lua")
 local leaveConfirm = requireModule("app/leave_confirm.lua")
+local pageModules = requireModule("app/page_modules.lua")
+
+local RELEASE_KEYS = {"rfsuite.lib.msp_board_info", "rfsuite.lib.port_labels"}
 
 local PAGE_TITLE = "@i18n(app.modules.ports.name)@"
 local MSG_SAVE_TITLE = "@i18n(app.msg_save_settings)@"
@@ -368,9 +371,8 @@ local function open(opts)
     portsOriginal = {}
     portsWorking = {}
     fields = {}
-    package.loaded["rfsuite.lib.msp_serial_config"] = nil
-    package.loaded["rfsuite.lib.msp_board_info"] = nil
-    package.loaded["rfsuite.lib.port_labels"] = nil
+    -- msp_serial_config stays: app/servo_bus_guard.lua holds it for the tool session.
+    pageModules.release(RELEASE_KEYS)
     memstats.print("ports disposed")
   end
 

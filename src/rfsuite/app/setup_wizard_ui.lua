@@ -25,6 +25,7 @@ if package.loaded["rfsuite.app.setup_wizard_ui"] then
 end
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local pageModules = requireModule("app/page_modules.lua")
 local art = requireModule("app/setup_wizard_art.lua")
 
 local floor = math.floor
@@ -121,7 +122,7 @@ function ui.notLoaded(keys)
 end
 
 function ui.unload(keys)
-  for i = 1, #keys do package.loaded[keys[i]] = nil end
+  pageModules.release(keys)
 end
 
 function ui.new(wiz)

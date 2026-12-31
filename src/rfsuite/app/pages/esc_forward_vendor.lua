@@ -14,6 +14,7 @@ local header = requireModule("app/header.lua")
 local escError = requireModule("app/esc_error.lua")
 local progressDialog = requireModule("app/progress_dialog.lua")
 local boardId = requireModule("lib/board_id.lua")
+local pageModules = requireModule("app/page_modules.lua")
 
 local esc_forward_vendor = {}
 
@@ -163,9 +164,7 @@ function esc_forward_vendor.open(opts, config)
       if opts.setCleanupHandler then opts.setCleanupHandler(nil) end
     end
     if unloadPackageKeys then
-      for _, key in ipairs(unloadPackageKeys) do
-        package.loaded[key] = nil
-      end
+      pageModules.release(unloadPackageKeys)
       unloadPackageKeys = nil
     end
     mspModule = nil
@@ -194,9 +193,7 @@ function esc_forward_vendor.open(opts, config)
       if opts.setCleanupHandler then opts.setCleanupHandler(nil) end
     end
     if unloadPackageKeys then
-      for _, key in ipairs(unloadPackageKeys) do
-        package.loaded[key] = nil
-      end
+      pageModules.release(unloadPackageKeys)
       unloadPackageKeys = nil
     end
     mspModule = nil
