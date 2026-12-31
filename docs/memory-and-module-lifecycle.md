@@ -237,6 +237,13 @@ eviction converts a bounded, one-time pool into closure sets that grow
 linearly with the number of page visits, which is the exact thing §8's
 pooling exists to prevent.
 
+> **From Ethos 26.2.2 on (#3006):** Ethos releases form callbacks when a
+> dialog or page closes, so the retained widget no longer keeps the old
+> closure alive, and the argument above does not hold there. `app/tool.lua`
+> releases the field cache when the tool closes, and only then
+> (`lib/ethos_version.lua`, `fieldCacheReleasable`). On 26.2.0 and 26.2.1 the
+> argument holds and the cache is kept.
+
 Measured by replaying every page's real field inventory (356 field shapes
 across 33 pages, taken from the pages' own spec tables) through
 `app/field_layout.lua` on Lua 5.4, opening each page, building every
@@ -818,9 +825,10 @@ it resumes. On `close()` the tool:
   ID, and unloading it with its subscription would lose that figure (#2355);
 - collects, and leaves `field_layout`'s pool in place.
 
-`field_layout` is deliberately kept: its accessor pool is bounded by field
-shape, and evicting it per close is exactly the §8a regression (fresh closure
-sets per visit while retained Ethos widgets still hold the old ones). The pool
+`field_layout` is kept on Ethos before 26.2.2: its accessor pool is bounded by
+field shape, and evicting it per close is exactly the §8a regression (fresh
+closure sets per visit while retained Ethos widgets still hold the old ones).
+From 26.2.2 on the cache is released when the tool closes (§8a, #3006). The pool
 cost is real but bounded — after visiting Governor > General once, the kept
 module and its 12-slot pool cost about 27 KB; a session that never opens such a
 page does not load it. `app/page_runtime.lua`'s `owedRestarts` moved to

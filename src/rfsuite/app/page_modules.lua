@@ -29,6 +29,11 @@ local HELD_BY = {
   ["rfsuite.lib.msp_motor_config"] = "rfsuite.app.pages.esc_forward_4way",
   -- Cached when app/pages/esc_forward_goosky.lua loads it through requireModule.
   ["rfsuite.lib.msp_esc_parameters_am32"] = "rfsuite.app.pages.esc_forward_am32",
+  -- Cached by app/pages/esc_forward_vendor.lua, which loads it at file level.
+  -- The cache is released only when the tool closes from Ethos 26.2.2 on
+  -- (app/tool.lua, lib/ethos_version.lua). Tool close clears every app module
+  -- in one pass, the holder included, so no second copy is parsed.
+  ["rfsuite.app.field_layout"] = "rfsuite.app.pages.esc_forward_vendor",
   -- Kept by app/pages/setup_wizard_esctelemetry.lua.
   ["rfsuite.lib.msp_battery_config"] = "rfsuite.app.setup_wizard_power",
   ["rfsuite.lib.msp_battery_profile"] = "rfsuite.app.setup_wizard_power",

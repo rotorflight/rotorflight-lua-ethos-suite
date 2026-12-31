@@ -44,4 +44,12 @@ function ethos_version.progressDialogSafe()
   return revision >= 2
 end
 
+-- True when the tool may release the field cache (app/field_layout.lua) on close.
+-- Ethos 26.2.0 and 26.2.1 keep form callbacks after a dialog closes, and those
+-- callbacks can reference the cached fields; the fix is in 26.2.2. A version that
+-- cannot be read counts as older, so the cache is kept.
+function ethos_version.fieldCacheReleasable()
+  return ethos_version.atLeast({26, 2, 2})
+end
+
 return ethos_version

@@ -34,6 +34,7 @@
 -- module level and settingsStore.developerModeEnabled() both run from here at
 -- boot, and the whole point of a deferred load is that it does not.
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local ethosVersion = requireModule("lib/ethos_version.lua")
 local requireCapture = package.loaded["rfsuite.lib.require_capture"]
 local bus = requireModule("lib/bus.lua")
 local settingsStore = requireModule("lib/settings_store.lua")
@@ -136,17 +137,24 @@ local appKeys = {}
 local appSubscriptions = {}
 
 local APP_MODULE_PREFIX = "rfsuite.app."
--- The tool itself belongs to the boot registration, and field_layout's pool is
--- shared across page visits on purpose (docs/memory-and-module-lifecycle.md
--- section 8a: releasing it per visit creates a fresh closure set each time).
--- lib/esc_current_limit.lua is kept because its pendingLimit holds a page's read
--- until the session's next session.update carries the MCU ID; unloading it and
--- its subscription on close would lose that figure (#2355).
+-- The tool itself belongs to the boot registration. lib/esc_current_limit.lua is
+-- kept because its pendingLimit holds a page's read until the session's next
+-- session.update carries the MCU ID; unloading it and its subscription on close
+-- would lose that figure (#2355).
 local KEEP_APP_MODULES = {
   ["rfsuite.app.tool"] = true,
-  ["rfsuite.app.field_layout"] = true,
   ["rfsuite.lib.esc_current_limit"] = true,
 }
+
+-- field_layout's pool is shared across page visits. It is released on close only
+-- from Ethos 26.2.2 on (lib/ethos_version.lua). Released per visit it would
+-- create a fresh closure set each time (docs/memory-and-module-lifecycle.md
+-- section 8a).
+local FIELD_LAYOUT_KEY = "rfsuite.app.field_layout"
+local function keepAppModule(key)
+  if key == FIELD_LAYOUT_KEY then return not ethosVersion.fieldCacheReleasable() end
+  return KEEP_APP_MODULES[key] == true
+end
 
 local function captureAppOn()
   -- Both helpers are idempotent for the session's lists, so a retry after an
@@ -172,7 +180,7 @@ local function releaseAppSubscriptions()
   for i = 1, #appSubscriptions, 3 do
     local owner = appSubscriptions[i + 2]
     if owner == false
-        or (not KEEP_APP_MODULES[owner]
+        or (not keepAppModule(owner)
           and (not requireCapture or not requireCapture.isShared(owner))) then
       bus.unsubscribe(appSubscriptions[i], appSubscriptions[i + 1])
     end
@@ -185,7 +193,7 @@ local function releaseAppModules()
   -- cache themselves in package.loaded without going through requireModule).
   for key in pairs(package.loaded) do
     if type(key) == "string" and key:sub(1, #APP_MODULE_PREFIX) == APP_MODULE_PREFIX
-        and not KEEP_APP_MODULES[key] then
+        and not keepAppModule(key) then
       package.loaded[key] = nil
       if requireCapture then requireCapture.forget(key) end
     end
@@ -196,7 +204,7 @@ local function releaseAppModules()
   -- let a later task unload take it away from its other owner.
   for i = 1, #appKeys do
     local key = appKeys[i]
-    if not KEEP_APP_MODULES[key] and not (requireCapture and requireCapture.isShared(key)) then
+    if not keepAppModule(key) and not (requireCapture and requireCapture.isShared(key)) then
       if package.loaded[key] ~= nil then package.loaded[key] = nil end
       if requireCapture then requireCapture.forget(key) end
     end
