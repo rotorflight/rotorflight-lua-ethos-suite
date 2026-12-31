@@ -2693,6 +2693,22 @@ local function close(widget)
   clearThemeCache()
 end
 
+-- Ethos may call destroy without the widget (reported for the Wingflight port). Which
+-- instance that is cannot be told from here, so nothing is closed: closing the registered
+-- widgets would also close those still on the screen (their handlers, a running battery
+-- write, an erase in progress). With a widget, only that one is closed.
+local destroyWithoutWidgetLogged = false
+local function destroy(widget)
+  if widget ~= nil then
+    close(widget)
+    return
+  end
+  if not destroyWithoutWidgetLogged then
+    destroyWithoutWidgetLogged = true
+    print("[dashboard] destroy called without a widget: no dashboard is closed")
+  end
+end
+
 local widget = {
   key = "rf2sdh",
   name = "Rotorflight Dashboard",
@@ -2705,7 +2721,7 @@ local widget = {
   write = write,
   close = close,
   -- Ethos calls destroy when the widget is deleted or replaced (issue #3002); close is not called then.
-  destroy = close,
+  destroy = destroy,
   title = false,
 }
 
