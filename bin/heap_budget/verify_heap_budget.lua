@@ -34,10 +34,7 @@ local BUDGET = { -- kB, lua5.4 64 bit
   ["tool opened over the dashboard"] = 1135,
   ["highest page"] = 2060,
   ["menu after every page"] = 1860,
-  -- Raised from 1580 (#2997): the hooks for themes with a contract in widgets/dashboard.lua, which is loaded at
-  -- boot, add 7 to 9 kB to every scene. The contract itself, widgets/dashboard/theme_contract.lua, is loaded
-  -- only with a theme that declares one.
-  ["tool closed after every page"] = 1585,
+  ["tool closed after every page"] = 1580,
 }
 local MAX_GROWTH_SECOND_TOUR = 8 -- kB; the first tour fills caches, a second one finds them filled (see docs/heap-budget.md)
 local MAX_GROWTH_PER_PAGE = 1     -- kB over the last four of seven visits in a row
