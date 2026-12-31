@@ -1,0 +1,7 @@
+{
+  "id": "field-cache-gate",
+  "name": "The field cache is released on tool close only from Ethos 26.2.2 on",
+  "step": "Check the field cache release gate",
+  "script": "bin/field_cache_gate/verify_field_cache_gate.lua",
+  "rationale": "Issue #3006: field_layout's cache is about 229 kB after a full page tour on the PC. Ethos 26.2.0 and 26.2.1 keep form callbacks after a dialog closes, and the fix is in 26.2.2, so the release on tool close is gated on that version. The harness checks the gate for 26.1.2, 26.2.0, 26.2.1, 26.2.2, 26.2.3, 26.3.0, 27.0.0 and a version that cannot be read (kept). Its self-test moves the threshold to 26.2.1 and requires the 26.2.1 check to go red."
+}

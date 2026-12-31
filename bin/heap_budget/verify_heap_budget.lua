@@ -27,7 +27,12 @@ local BUDGET = { -- kB, lua5.4 64 bit
   -- and the table doubles (about 32 kB on 64-bit Lua, half of it on the radio's 32-bit Lua).
   -- master alone takes the same step with 250 unused unique strings added (904.5 -> 936.5 kB)
   -- and not with 120. #2986 is about making the checks independent of these steps.
-  ["background task, connected"] = 950,
+  -- Raised from 950 (#3006). The scene measures 939.0 kB with the change; 906.4 kB without the
+  -- change to app/tool.lua. Not isolated: removing the two new names alone, the new require alone,
+  -- or the rewritten keep check alone did not bring the scene back, and a single extra function
+  -- without new names did not raise it either. Master's step with 20 unused strings (906.0 -> 938.0
+  -- kB) is a similar size but not the same cause. 970 leaves 31 kB of room, not 11.
+  ["background task, connected"] = 970,
   -- Raised from 1295 (#2973): the measured 1294.5 kB left no margin; the splash state on the
   -- widget and the rebuild code add about 3 kB.
   ["dashboard"] = 1300,
