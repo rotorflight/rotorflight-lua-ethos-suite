@@ -173,6 +173,7 @@ local function load()
   -- The module takes lib/bus.lua from the require cache
   cache["lib/bus.lua"] = bus
   task = assert(loadfile(ROOT .. "tasks/tune_history.lua"))()
+  task.start()
 end
 
 local function update(fields)

@@ -17,7 +17,7 @@
 -- The gains are always read on the active profile; they are kept for the
 -- restart check below only when the flight was flown on that profile.
 --
--- Event-driven from "session.update", no scheduler job: a capture is armed
+-- Event-driven from "session.update": a capture is armed
 -- by a disarm and runs once the link and aircraft identity are there, so a
 -- flight that ends during a link loss is still captured on reconnect to the
 -- same aircraft (the FC kept the numbers). The flight is read from the FC of
@@ -580,19 +580,23 @@ local function resolveSupport()
   versionPending = false
 end
 
+-- A flight ended on this aircraft: its FC holds the flight, whatever is connected later.
+local function disarmed(mcuId, at)
+  pending = true
+  pendingMcu = mcuId
+  failures = 0
+  saveFailures = 0
+  clearReplies()
+  nextAt = at + START_SECONDS
+end
+
 local function onSessionUpdate(snapshot)
   if not snapshot then return end
   local armed = snapshot.isArmed
   if armed == true then
     pending = false               -- the next disarm captures this flight too
   elseif armed == false and lastArmed == true then
-    pending = true
-    -- the aircraft that was flown: its FC holds this flight, whatever is connected later
-    pendingMcu = snapshot.mcuId or link.mcuId
-    failures = 0
-    saveFailures = 0
-    clearReplies()
-    nextAt = os.clock() + START_SECONDS
+    disarmed(snapshot.mcuId or link.mcuId, os.clock())
   end
   if armed ~= nil then lastArmed = armed end
   -- A new link: a fresh pack restarted the FC, which the radio cannot tell from
@@ -633,6 +637,15 @@ local function wakeup()
   publishState()
 end
 
-bus.subscribe("session.update", onSessionUpdate)
+-- tasks/background.lua loads this task only at the first disarm after a flight and hands over that
+-- disarm: {mcuId, at}, or nil when the model was armed again meanwhile. Taken before the
+-- subscription, which replays the latest snapshot.
+local function start(firstDisarm)
+  if firstDisarm then
+    disarmed(firstDisarm.mcuId, firstDisarm.at)
+    lastArmed = false
+  end
+  bus.subscribe("session.update", onSessionUpdate)
+end
 
-return {wakeup = wakeup}
+return {wakeup = wakeup, start = start}

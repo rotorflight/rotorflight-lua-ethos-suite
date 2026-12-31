@@ -1,0 +1,7 @@
+{
+  "id": "tune-history-gate",
+  "name": "The Tune Advisor capture is loaded only at the first disarm after a flight",
+  "step": "Check that the Tune Advisor capture loads on demand",
+  "script": "bin/tune_history_gate/verify_tune_history_gate.lua",
+  "rationale": "Issue #2976: tasks/tune_history.lua and its codec, about 47 kB, were loaded at every boot, also\nwith firmware that has no Tune Advisor. The capture has nothing to do before the first disarm\nafter a flight, so tasks/background.lua loads it behind that disarm, and not for firmware that\nis known to be too old by then.\n\nThe harness drives the real background task and capture with session snapshots and answers the\nrequests with the codecs' simulator replies. Neither the capture nor its codec is loaded at\nboot, on the bench, in flight or after a flight on 4.6.0. A flight on 4.7.0 is read, saved and\ncleared, and not asked for before five seconds behind the disarm, also when it ended during a\nlink loss, when the version became known only after the disarm, when another aircraft came in\nbetween, when no tick had room at first, and when a load failed once. While the aircraft that\nflew is connected, the state that the Tune Advisor page listens to is \"reading\" from the disarm\nto the clear. The session, the MSP queue and the card are stubs."
+}

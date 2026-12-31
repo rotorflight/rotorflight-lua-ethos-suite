@@ -88,6 +88,7 @@ local UNLOAD_PACKAGE_KEYS = {
 }
 for _, key in ipairs({
   "rfsuite.lib.msp_tune_advisor",
+  "rfsuite.lib.tune_advisor_support",
   "rfsuite.lib.tune_history",
   "rfsuite.lib.tune_history_reader",
 }) do

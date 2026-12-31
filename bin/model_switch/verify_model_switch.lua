@@ -17,7 +17,8 @@
 --     limit (the simulator's own meter reads higher than this count, so this is
 --     not set close to 100%);
 --   * the settings file is read once, not once per switch or connect;
---   * a switch adds no bus subscription;
+--   * a switch adds no bus subscription; behind a flight the first disarmed reading loads the
+--     Tune Advisor capture (#2976), which subscribes once;
 --   * a switch is seen as a link loss and a reconnect, although the link of the
 --     new model is already up;
 --   * a flight still open at the switch ends with the old model;
@@ -163,6 +164,7 @@ check("the settings file is read once at boot", reads == 1, reads .. " reads")
 check("the link came up", edges[#edges] == true)
 
 local subscribedAtBoot = subscriptions
+local CAPTURE = NS .. ".tasks.tune_history"
 for i = 1, SWITCHES do
   peak, edges = 0, {true}
   run(task.init)
@@ -171,6 +173,10 @@ for i = 1, SWITCHES do
   check("switch " .. i .. " is a disconnect and a reconnect",
     #edges == 3 and edges[2] == false and edges[3] == true, #edges .. " link states")
 end
+
+check("switching adds no bus subscription", subscriptions == subscribedAtBoot,
+  (subscriptions - subscribedAtBoot) .. " more after " .. SWITCHES .. " switches")
+check("without a flight the Tune Advisor capture is not loaded", package.loaded[CAPTURE] == nil)
 
 -- An odd value reads as armed. The new model is disarmed.
 H.sensorValue = 13
@@ -188,8 +194,9 @@ check("the armed state of the old model is not carried over",
 ticks(20)
 
 check("switching does not read the settings file again", reads == 1, reads .. " reads")
-check("switching adds no bus subscription", subscriptions == subscribedAtBoot,
-  (subscriptions - subscribedAtBoot) .. " more after " .. SWITCHES .. " switches")
+check("behind the flight the capture is loaded, and subscribes once",
+  package.loaded[CAPTURE] ~= nil and subscriptions == subscribedAtBoot + 1,
+  (subscriptions - subscribedAtBoot) .. " more")
 check("no subtask failed", H.watched("[scheduler]") == 0)
 
 local store = package.loaded[NS .. ".lib.settings_store"]

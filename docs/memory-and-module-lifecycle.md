@@ -420,6 +420,13 @@ The same deferral pattern now covers a few more boot-only consumers:
   feature-only codecs (`msp_handshake`, `msp_battery`, `msp_flight_stats`,
   `msp_eeprom`, the dataflash codecs, SmartFuel, etc.) through `ensureX()`
   helpers on first use.
+- `tasks/background.lua` loads the subtasks in its `OPTIONAL` table only when
+  they are needed (#2976): telemetry logging and the switch announcements when
+  the settings ask for them, the Tune Advisor capture
+  (`tasks/tune_history.lua`) after the first disarm that ends a flight. A
+  request waits until a wakeup has room under the instruction limit. The
+  capture is not requested for firmware that is known to have no Tune Advisor;
+  `lib/tune_advisor_support.lua` answers that without the codec.
 - `tasks/tune_history.lua` defers `msp_tune_advisor.lua` and
   `tune_history.lua`, and `widgets/activelook.lua` defers
   `activelook_alerts.lua` until the widget is created.
