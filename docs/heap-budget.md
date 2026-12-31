@@ -35,7 +35,7 @@ The Developer menu is opened by the tour: the harness turns developer mode on be
 ## Not covered
 
 - Losing the connection to the flight controller.
-- Arming, and saving to the flight controller.
+- Arming, and saving to the flight controller. What the background task loads only behind a flight is therefore not counted: the Tune Advisor capture, `tasks/tune_history.lua` and the codec it keeps, about 47 kB (#2976).
 - The later steps of the setup wizard.
 - Dashboard themes.
 - The In-Flight and Post-Flight screens.

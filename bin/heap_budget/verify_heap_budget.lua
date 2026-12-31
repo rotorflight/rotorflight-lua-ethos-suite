@@ -22,6 +22,8 @@
 -- BUDGET is what this commit needs plus a margin. Raising a line is a decision, made in the diff.
 
 local BUDGET = { -- kB, lua5.4 64 bit
+  -- Every line lowered by 45 (#2976): the Tune Advisor capture is loaded only behind a flight, and
+  -- no scene here arms. The background task fell by 80, about 32 of them the step below taken back.
   -- Raised from 910 (#2973): one step of Lua's string table, not a leak. The new names and
   -- constants in widgets/dashboard.lua push the count of distinct strings over a power of two,
   -- and the table doubles (about 32 kB on 64-bit Lua, half of it on the radio's 32-bit Lua).
@@ -31,15 +33,15 @@ local BUDGET = { -- kB, lua5.4 64 bit
   -- change to app/tool.lua. Not isolated: removing the two new names alone, the new require alone,
   -- or the rewritten keep check alone did not bring the scene back, and a single extra function
   -- without new names did not raise it either. Master's step with 20 unused strings (906.0 -> 938.0
-  -- kB) is a similar size but not the same cause. 970 leaves 31 kB of room, not 11.
-  ["background task, connected"] = 970,
+  -- kB) is a similar size but not the same cause. 970 left 31 kB of room, not 11 (925 since #2976, see above).
+  ["background task, connected"] = 925,
   -- Raised from 1295 (#2973): the measured 1294.5 kB left no margin; the splash state on the
   -- widget and the rebuild code add about 3 kB.
-  ["dashboard"] = 1300,
-  ["tool opened over the dashboard"] = 1135,
-  ["highest page"] = 2060,
-  ["menu after every page"] = 1860,
-  ["tool closed after every page"] = 1580,
+  ["dashboard"] = 1255,
+  ["tool opened over the dashboard"] = 1090,
+  ["highest page"] = 2015,
+  ["menu after every page"] = 1815,
+  ["tool closed after every page"] = 1535,
 }
 local MAX_GROWTH_SECOND_TOUR = 8 -- kB; the first tour fills caches, a second one finds them filled (see docs/heap-budget.md)
 local MAX_GROWTH_PER_PAGE = 1     -- kB over the last four of seven visits in a row
