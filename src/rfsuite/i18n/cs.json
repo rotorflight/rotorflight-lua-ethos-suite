@@ -8142,6 +8142,12 @@
           "reverse_text": false,
           "translation": "%s (chybí)"
         },
+        "dashboard_theme_not_opened": {
+          "english": "This theme's settings could not be opened.",
+          "max_length": 42,
+          "needs_translation": false,
+          "translation": "Nastavení tohoto tématu nelze otevřít."
+        },
         "dashboard_theme_panel_global": {
           "english": "Default theme for all models",
           "max_length": 28,

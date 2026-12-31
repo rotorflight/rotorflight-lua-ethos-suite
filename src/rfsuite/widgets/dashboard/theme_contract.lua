@@ -11,6 +11,7 @@
 local CONTRACT = 1
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+-- In the boot closure already (tasks/session.lua), so this loads no code.
 local batteryProfileIndex = requireModule("lib/battery_profile_index.lua")
 
 local clock = os.clock
@@ -44,6 +45,10 @@ local isFullScreen = nil
 
 -- What a widget remembers of a touch names a layout and does not keep it.
 local WEAK = {__mode = "v"}
+-- Which dashboards asked for a picture: a dashboard that goes is not kept by it.
+local WEAK_KEYS = {__mode = "k"}
+-- Read in the place of a table the session has not sent yet. Never written.
+local EMPTY = {}
 
 -- There is one flight controller, so every theme and every dashboard reads the same table.
 local state = {units = {}, fuelLevels = {low = 30, critical = 15}}
@@ -51,15 +56,14 @@ local state = {units = {}, fuelLevels = {low = 30, critical = 15}}
 -- The settings of each theme as the dashboard read them last, by the key of the theme.
 local preferences = {}
 
---- Brings suite.state up to date. The dashboard calls it before it calls a theme. `last` is what it keeps of the
---- helicopter that was connected last, for the time without a link. The settings page has none.
+--- Brings suite.state up to date. The dashboard calls it before it calls a theme with a contract. `last` is what it
+--- keeps of the helicopter that was connected last, for the time without a link. The settings page has none.
 function contract.refresh(widget, last)
   lastHelicopter = last
   if widget.connected == true or not last then last = widget end
   if widget.dashboardPrefsTheme then preferences[widget.dashboardPrefsTheme] = widget.dashboardPrefsValues end
-  local general = widget.settingsSnapshot and widget.settingsSnapshot.general or {}
-  local stats = last.modelStats or {}
-  local battery = widget.batteryConfig or {}
+  local general = widget.settingsSnapshot and widget.settingsSnapshot.general or EMPTY
+  local stats = last.modelStats or EMPTY
   -- isArmed is nil while nothing was read and over a lost link. The session remembers whether the
   -- last answer was "armed" (sessionArmed), also for a dashboard that is opened later.
   local armed = widget.isArmed == true or (widget.isArmed == nil and widget.sessionArmed == true)
@@ -77,13 +81,13 @@ function contract.refresh(widget, last)
   state.flights = stats.flightcount or 0
   state.craftName = last.craftName
   state.mcuId = last.mcuId
-  -- As tasks/session.lua and lib/live_sensors.lua read them: the active profile's capacity once the
-  -- profile is known, and the counted cells where 0 is configured.
-  local profile = batteryProfileIndex.index0(widget.batteryProfile)
-  local capacity = profile and battery.profiles and tonumber(battery.profiles[profile]) or 0
-  state.batteryCapacity = capacity > 0 and capacity or tonumber(battery.batteryCapacity)
-  local cells = tonumber(battery.cellCount) or 0
-  state.batteryCellCount = cells > 0 and cells or tonumber(widget.telemetryCellCount)
+  -- The capacity SmartFuel uses (tasks/session.lua): the active profile's once the profile is known.
+  state.batteryCapacity = batteryProfileIndex.capacity(widget.batteryConfig, widget.batteryProfile)
+  -- The counted cells where 0 is configured, the rule of lib/live_sensors.lua, flight_stats.lua and the
+  -- dashboard context. Not shared: a helper in the boot closure would cost every radio its heap.
+  local cells = widget.batteryConfig and tonumber(widget.batteryConfig.cellCount)
+  if cells == nil or cells <= 0 then cells = tonumber(widget.telemetryCellCount) end
+  state.batteryCellCount = cells
   state.scheme = lcd.darkMode and lcd.darkMode() and "dark" or "light"
   state.units.temperature = tonumber(general.temperature_unit) == 1 and "F" or "C"
 end
@@ -95,16 +99,29 @@ local shelves = setmetatable({}, {__mode = "k"})
 local roomWanted = false
 -- Counts the times room was made, so that every dashboard is painted again behind it.
 local rooms = 0
--- Counts the paints, to tell the pictures of the last one from those of another phase or page.
+-- Counts the paints of all dashboards. Each dashboard keeps the count at which its frame on the screen
+-- began (widget.themeFrame): a paint that goes on behind a stop belongs to the frame it goes on with.
 local paints = 0
+-- The dashboard whose paint is running, for the pictures it asks for. Weak: it does not keep one that goes.
+local painting = setmetatable({}, WEAK)
 
---- Makes room for a picture that found none: every picture that the last paint did not ask for is let
---- go, and Lua collects. True when the widget was not painted since. Called from wakeup(), not from paint().
+-- Whether a picture is on a screen: asked for since the last paint began, or by the frame some dashboard
+-- shows. A dashboard that shows another theme or a theme without a contract has no frame here.
+local function shown(entry)
+  if entry.paint == paints then return true end
+  for widget, at in pairs(entry.seen) do
+    if widget.themeFrame and at >= widget.themeFrame then return true end
+  end
+  return false
+end
+
+--- Makes room for a picture that found none: every picture that no dashboard's frame asked for is let go,
+--- and Lua collects. True when the widget was not painted since. Called from wakeup(), not from paint().
 function contract.makeRoom(widget)
   if roomWanted then
     for pictures in pairs(shelves) do
       for file, entry in pairs(pictures) do
-        if entry.paint < paints then pictures[file] = nil end
+        if not shown(entry) then pictures[file] = nil end
       end
     end
     collectgarbage("collect")
@@ -129,11 +146,11 @@ function contract.note(told, theme, declared)
   print("[dashboard] theme " .. theme .. " is written for version " .. declared .. " of the theme contract, this suite has " .. CONTRACT)
 end
 
---- Whether the pilot is to be told now: on the ground alone, so only while the arm state is read as
---- disarmed, and not beside a warning or what the pilot has opened.
+--- Whether the pilot is to be told now: on a dashboard that has painted such a theme, on the ground alone,
+--- so only while the arm state is read as disarmed, and not beside a warning or what the pilot has opened.
 function contract.noticeDue(told, widget, alert)
   if told.till and clock() >= told.till then told.due, told.till = nil, nil end
-  return told.due == true and widget.isArmed == false and widget.flightmodeState ~= "inflight" and alert == nil
+  return told.due == true and widget.themeLaterShown == true and widget.isArmed == false and widget.flightmodeState ~= "inflight" and alert == nil
     and not (widget.luacNotice and widget.luacNotice.notice)
     and not (widget.toolbarVisible or widget.infoPanelVisible or widget.batteryPicker or widget.dashboardShowLoading)
 end
@@ -208,10 +225,15 @@ function contract.create(context, path, dir, settings)
     return "SCRIPTS:/" .. context.config.baseDir .. "/widgets/dashboard/gfx/logo-" .. (scheme == "dark" and "light" or "dark") .. ".png"
   end
 
+  local function ask(entry)
+    entry.paint = paints
+    if painting[1] then entry.seen[painting[1]] = paints end
+  end
+
   function suite.image(file)
     local entry = pictures[file]
     if entry then
-      entry.paint = paints
+      ask(entry)
       return entry.picture
     end
     if asked[file] and roomWanted or retryAt[file] and clock() < retryAt[file] then return nil end
@@ -228,7 +250,9 @@ function contract.create(context, path, dir, settings)
       return nil
     end
     asked[file] = nil
-    pictures[file] = {picture = picture, paint = paints}
+    entry = {picture = picture, seen = setmetatable({}, WEAK_KEYS)}
+    ask(entry)
+    pictures[file] = entry
     return picture
   end
 
@@ -307,6 +331,12 @@ end
 -- So the attempt is counted before it, and paintDone() behind the last overlay clears the count.
 function contract.paintStarts(widget, key)
   paints = paints + 1
+  painting[1] = widget
+  -- A paint that begins at the first box, or with another layout, begins a frame. One that goes on behind a
+  -- stop does not: the boxes before the one it goes on with asked for their pictures in the paints before.
+  if widget.themePainting ~= key or (widget.dashboardPaintRetryIndex or 1) <= 1 or not widget.themeFrame then
+    widget.themeFrame = paints
+  end
   if widget.themePainting ~= key then
     widget.themePainting, widget.themePaints, widget.themePaintBox = key, 0, 0
     -- Not in a paint that goes on: the box can have failed before the one that was stopped.
@@ -330,12 +360,19 @@ end
 
 function contract.paintDone(widget) widget.themePainting = nil end
 
+--- Called for a paint of a layout that is not a contract theme's own (Default in its place, a theme without
+--- a contract): the dashboard shows no picture of a suite then.
+function contract.paintsOther(widget) widget.themeFrame = nil end
+
 --- Called behind the paint of a layout. The next wakeup gives the phase to Default where the layout itself
 --- failed (`err`), and in a theme for a later contract also where a box that fills half of the window or
 --- more did (widget.themeBoxError): one for this contract gets on with the next paint, a later one may
 --- never, and the screen would stay empty.
 function contract.painted(widget, def, key, layout, err)
-  err = err or contract.isLater(def.contract) and widget.themeBoxError
+  local later = contract.isLater(def.contract)
+  -- The notice is for a dashboard that has shown such a theme, not for one that only had it loaded.
+  if later then widget.themeLaterShown = true end
+  err = err or later and widget.themeBoxError
   if err then widget.themeFailed = setmetatable({layout = layout, key = key, err = err}, WEAK) end
 end
 

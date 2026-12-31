@@ -342,6 +342,7 @@ end
 
 local function loadStateDef(theme, state)
   local def = loadThemeDef(theme)
+  local clears = themeClears
   local key = themeKey(theme) .. ":" .. tostring(state)
   if stateDefs[key] then
     loadedState = state
@@ -366,6 +367,9 @@ local function loadStateDef(theme, state)
   -- The caches can have been emptied or filled while Ethos had this wakeup() paused. The layout of a
   -- theme that was dropped or given up does not go in then, and one that is there already stands.
   if suite and themeSuites[themeKey(theme)] ~= suite then return stateDef end
+  -- Nor the layout of any theme that was loaded before the caches were emptied, a tool that opened among
+  -- others: with a contract or without one.
+  if clears ~= themeClears then return stateDef end
   if stateDefs[key] then return stateDefs[key] end
   stateDefs[key] = stateDef
   stateOwners[key] = owner
@@ -1960,7 +1964,8 @@ local function setDashboardPreferences(widget, theme)
     widget.dashboardPrefsValues = settingsStore.dashboardTheme(snapshot, theme)
   end
   ensureDashboardContext().widgets.dashboard.setPreferences(widget.dashboardPrefsValues)
-  if themeContract then themeContract.refresh(widget, lastHelicopter) end
+  -- suite.state is read by a theme with a contract alone: false is one that was given up.
+  if themeContract and themeSuites[theme] then themeContract.refresh(widget, lastHelicopter) end
 end
 
 -- The dashboard's cold loads: context.lua, engine.lua, the theme's init.lua
@@ -2061,6 +2066,8 @@ local function paintDashboardFrame(widget, theme, state, w, h)
   local sdef = loadStateDef(theme, state)
   local key = theme .. ":" .. tostring(state)
   local owned = themeSuites[theme] and stateOwners[key] == theme
+  -- This dashboard shows no picture of a suite now, so it keeps none from being let go.
+  if not owned and themeContract then themeContract.paintsOther(widget) end
   if owned and not themeContract.paintStarts(widget, key) then
     -- Default takes the theme's place in every phase. wakeup() loads it.
     themeSuites[theme] = false
@@ -2637,7 +2644,11 @@ local function wakeup(widget)
   -- full-screen app/menu (appRunning) or simply some other Ethos screen
   -- (lcd.isVisible() false). Matches master's dashboard.wakeup() early
   -- return; see appRunning's own comment above.
-  if appRunning or not lcd.isVisible() then return end
+  if appRunning or not lcd.isVisible() then
+    -- A dashboard that is not on the screen shows no picture, so it keeps none from being let go.
+    if themeContract then themeContract.paintsOther(widget) end
+    return
+  end
   handleDashboardResize(widget)
 
   if widget.pendingResetFlight then

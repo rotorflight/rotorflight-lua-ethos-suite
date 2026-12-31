@@ -7074,6 +7074,12 @@
           "needs_translation": false,
           "translation": "%s (not installed)"
         },
+        "dashboard_theme_not_opened": {
+          "english": "This theme's settings could not be opened.",
+          "max_length": 42,
+          "needs_translation": false,
+          "translation": "This theme's settings could not be opened."
+        },
         "dashboard_theme_panel_global": {
           "english": "Default theme for all models",
           "max_length": 28,

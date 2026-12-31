@@ -2446,6 +2446,13 @@
           "translation": "%s (לא מותקן)",
           "reverse_text": true
         },
+        "dashboard_theme_not_opened": {
+          "english": "This theme's settings could not be opened.",
+          "translation": "לא ניתן לפתוח את ההגדרות של ערכת נושא זו.",
+          "needs_translation": false,
+          "max_length": 42,
+          "reverse_text": true
+        },
         "dashboard_theme_use_same": {
           "english": "Use same theme",
           "translation": "השתמש באותו נושא",

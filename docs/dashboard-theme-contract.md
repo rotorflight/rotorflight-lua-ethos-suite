@@ -27,7 +27,7 @@ local suite = ...
 local parts = suite.load("parts.lua")
 ```
 
-`contract = 1` stands in `init.lua` itself, not in a file it loads. `init.lua` is handed nothing. A theme without `contract` is loaded as before and is handed nothing either.
+`contract = 1` (or `["contract"] = 1`) stands in `init.lua` itself, not in a file it loads. `init.lua` is handed nothing. A theme without `contract` is loaded as before and is handed nothing either.
 
 The number rises when a theme can rely on something more or on something else. A suite goes on serving every lower
 number. Something that is to go is announced here a release before it does. `suite.contract` is the number of the
@@ -35,7 +35,8 @@ installed suite, so a theme can ask for it before it uses something newer.
 
 A theme that declares a higher number than the suite has is run all the same, with the `suite` there is. What is newer is
 `nil` in it. The pilot is told: *"This theme is written for a newer RFSuite. Some of it may not work."* That stands where the
-theme is chosen, and once along the bottom of the dashboard, for ten seconds, while the model is known to be disarmed. A
+theme is chosen, and once along the bottom of a dashboard that has shown it, for ten seconds, while the model is known to
+be disarmed. A
 dashboard too narrow for it says "Theme for a newer RFSuite". The log
 names both numbers. See [When something goes wrong](#when-something-goes-wrong) for a theme that fails by it.
 
@@ -156,8 +157,8 @@ end
 ```
 
 A picture takes two bytes for each pixel, whatever the size of its file, and all scripts of the radio share 2.5 MB. That
-is three pictures of 800x480. If a picture finds no room, every picture that the last paint did not ask for is given back,
-whatever theme it is of, and the dashboards are painted again. If there is no room then either, the picture is tried again
+is three pictures of 800x480. If a picture finds no room, every picture that no dashboard on the screen asked for in its
+last paint is given back, whatever theme it is of, and the dashboards are painted again. If there is no room then either, the picture is tried again
 by the first paint five seconds later.
 
 ## Taps and swipes
@@ -216,6 +217,7 @@ The page is *Settings* → *Dashboard* → *Settings*. The dashboard loads the t
 - An error in a box, in `tap` or in `swipe` ends that call alone. In a theme for a higher number than the suite has, an
   error in a box that fills half of the window or more gives the phase to the Default theme, because next to nothing would be
   left on the screen.
-- A `configure.lua` that fails while it loads does not open. If its `configure` fails, the page ends there and cannot be saved.
+- A `configure.lua` that fails while it loads does not open, and the pilot is told. If its `configure` fails, the page ends
+  there and cannot be saved. If its `write` fails, nothing is saved, what it had set is taken back, and the pilot is told.
 
 The reason is printed to the log of Ethos.

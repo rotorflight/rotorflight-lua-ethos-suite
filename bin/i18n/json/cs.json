@@ -2446,6 +2446,12 @@
           "max_length": 24,
           "reverse_text": false
         },
+        "dashboard_theme_not_opened": {
+          "english": "This theme's settings could not be opened.",
+          "translation": "Nastavení tohoto tématu nelze otevřít.",
+          "needs_translation": false,
+          "max_length": 42
+        },
         "dashboard_theme_use_same": {
           "english": "Use same theme",
           "translation": "Použijte stejný motiv",

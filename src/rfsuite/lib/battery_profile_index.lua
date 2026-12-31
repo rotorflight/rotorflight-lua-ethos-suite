@@ -81,5 +81,26 @@ function battery_profile_index.label(index)
   return index + 1
 end
 
+-- The capacity in mAh of the active pack: the profile's, once the 0-based
+-- `profile` is known and its capacity is above 0, else config.batteryCapacity.
+-- `config` is the session's batteryConfig (profiles[0]..profiles[5]), or nil.
+-- SmartFuel (tasks/session.lua) and the dashboard theme contract
+-- (widgets/dashboard/theme_contract.lua) both read it here, so they agree.
+function battery_profile_index.capacity(config, profile)
+  if type(config) ~= "table" then return nil end
+  local capacity = tonumber(config.batteryCapacity)
+  -- Validate, never re-base: normalizing here used to decrement 1..5 and
+  -- look up the wrong pack's capacity, which fed straight into SmartFuel.
+  local active = battery_profile_index.index0(profile)
+  local profiles = config.profiles
+  if active ~= nil and type(profiles) == "table" then
+    local profileCapacity = tonumber(profiles[active])
+    if profileCapacity and profileCapacity > 0 then
+      capacity = profileCapacity
+    end
+  end
+  return capacity
+end
+
 package.loaded["rfsuite.lib.battery_profile_index"] = battery_profile_index
 return battery_profile_index

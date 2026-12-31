@@ -2136,6 +2136,12 @@
           "needs_translation": false,
           "max_length": 24
         },
+        "dashboard_theme_not_opened": {
+          "english": "This theme's settings could not be opened.",
+          "translation": "This theme's settings could not be opened.",
+          "needs_translation": false,
+          "max_length": 42
+        },
         "dashboard_theme_use_same": {
           "english": "Use same theme",
           "translation": "Use same theme",

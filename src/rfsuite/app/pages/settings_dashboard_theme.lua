@@ -207,8 +207,9 @@ end
 -- A theme that is written for a later contract than this suite has can be chosen, and the pilot is told.
 local function tellLaterContract(path)
   local dir, isUser = dashboardThemes.dir(path)
-  local declared = isUser and assert(loadfile("app/declared_contract.lua"))()(dir)
-  if not declared or not assert(loadfile("widgets/dashboard/theme_contract.lua"))().isLater(declared) then return end
+  if not isUser then return end
+  local _, later = assert(loadfile("app/declared_contract.lua"))()(dir)
+  if not later then return end
   form.openDialog({
     title = "@i18n(app.modules.settings.dashboard_theme)@",
     message = "@i18n(widgets.dashboard.theme_later_contract)@",
