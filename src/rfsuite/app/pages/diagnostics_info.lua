@@ -8,6 +8,9 @@ local bgtaskStatus = requireModule("lib/bgtask_status.lua")
 local PAGE_TITLE = "@i18n(app.modules.diagnostics.name)@ / @i18n(app.modules.info.name)@"
 local SUPPORTED_MSP = "12.09+"
 local REFRESH_INTERVAL = 1.0
+-- bgtask_status is plain functions with no state of its own; the page releases it
+-- when it is left (app/diagnostics_common.lua, on Back and in cleanup).
+local RELEASE_KEYS = {"rfsuite.lib.bgtask_status"}
 local STATE_TEXT = {
   running = "@i18n(app.modules.info.bgtask_running)@",
   stale = "@i18n(app.modules.info.bgtask_stale)@",
@@ -99,7 +102,7 @@ local function open(opts)
         end,
       },
     }
-  end)
+  end, RELEASE_KEYS)
 end
 
 return {open = open}

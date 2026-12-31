@@ -1,6 +1,7 @@
 -- System -> Logs browser/viewer.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local pageModules = requireModule("app/page_modules.lua")
 local closeKey = requireModule("app/close_key.lua")
 local header = requireModule("app/header.lua")
 local ini = requireModule("lib/ini.lua")
@@ -11,9 +12,7 @@ local ethosVersion = requireModule("lib/ethos_version.lua")
 -- Codec only this page uses; freed when the page closes.
 local UNLOAD_PACKAGE_KEYS = {"rfsuite.lib.log_columns"}
 local function unloadPageModules()
-  for i = 1, #UNLOAD_PACKAGE_KEYS do
-    package.loaded[UNLOAD_PACKAGE_KEYS[i]] = nil
-  end
+  pageModules.release(UNLOAD_PACKAGE_KEYS)
 end
 
 local PAGE_TITLE = "@i18n(app.modules.logs.name)@"

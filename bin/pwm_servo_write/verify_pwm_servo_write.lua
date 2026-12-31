@@ -297,5 +297,84 @@ for _, s in ipairs(SCENARIOS) do
   end
 end
 
+-- ---------------------------------------------------------------------------
+-- Release on leave (#2975)
+-- ---------------------------------------------------------------------------
+--
+-- The list page loads its codecs when the file loads, so the list lets go of them
+-- when it is left (leaveList, and goBack while it is still loading); the editor does
+-- not. msp_serial_config stays: app/servo_bus_guard.lua holds it for the session
+-- (app/page_modules.lua). Leaving clears package.loaded, which also holds this
+-- harness's mixer stub, so the loaded tables are put back before each leave.
+
+local LIST_KEYS = {
+  "rfsuite.lib.msp_servo_center",
+  "rfsuite.lib.msp_servo_config",
+  "rfsuite.lib.msp_servo_override",
+  "rfsuite.lib.msp_mixer_config",
+  "rfsuite.lib.override_keeper",
+}
+local SERIAL_KEY = "rfsuite.lib.msp_serial_config"
+local loadedTables = {}
+for _, key in ipairs(LIST_KEYS) do loadedTables[key] = package.loaded[key] end
+local serialTable = package.loaded[SERIAL_KEY]
+
+local function restoreListModules()
+  for _, key in ipairs(LIST_KEYS) do package.loaded[key] = loadedTables[key] end
+end
+
+local function stillLoaded()
+  local names = {}
+  for _, key in ipairs(LIST_KEYS) do
+    if package.loaded[key] ~= nil then names[#names + 1] = key end
+  end
+  return names
+end
+
+print("release on leave")
+check("every list module is loaded before the leave",
+  #stillLoaded() == #LIST_KEYS and serialTable ~= nil,
+  "loaded: " .. table.concat(stillLoaded(), ", "))
+
+-- Editor opened and closed: the list modules stay, the list still uses them.
+restoreListModules()
+openList(2, {{function_mask = 0}})
+tiles[1].press()
+for _ = 1, 10 do
+  if answerReads({servoRead = true}, function() return SERVO_FIXTURE end) == 0 then break end
+end
+runWakeups(5)
+local editorHeader = lastHeaderOpts
+check("the editor opens", runtimeRef ~= nil and editorHeader ~= nil and editorHeader.onBack ~= nil)
+if editorHeader and editorHeader.onBack then
+  editorHeader.onBack()
+  runWakeups(2)
+end
+check("closing the editor releases none of the list modules",
+  #stillLoaded() == #LIST_KEYS,
+  "still loaded: " .. table.concat(stillLoaded(), ", "))
+
+-- Back on the list, then Back to the menu.
+check("Back on the list is offered", lastHeaderOpts ~= nil and lastHeaderOpts.onBack ~= nil)
+if lastHeaderOpts and lastHeaderOpts.onBack then lastHeaderOpts.onBack() end
+check("leaving the list releases every list module",
+  #stillLoaded() == 0,
+  "still loaded: " .. table.concat(stillLoaded(), ", "))
+check("leaving the list keeps msp_serial_config, held by the bus guard",
+  package.loaded[SERIAL_KEY] == serialTable)
+
+-- Back while the list is still loading: nothing answered yet.
+restoreListModules()
+sent, tiles, dialogs, lastHeaderOpts, runtimeRef, currentWake = {}, {}, {}, nil, nil, nil
+page.open({onBack = function() end, setWakeupHandler = function(fn) currentWake = fn end})
+check("Back is offered while loading", lastHeaderOpts ~= nil and lastHeaderOpts.onBack ~= nil)
+if lastHeaderOpts and lastHeaderOpts.onBack then lastHeaderOpts.onBack() end
+check("Back while loading releases every list module",
+  #stillLoaded() == 0,
+  "still loaded: " .. table.concat(stillLoaded(), ", "))
+check("Back while loading keeps msp_serial_config",
+  package.loaded[SERIAL_KEY] == serialTable)
+restoreListModules()
+
 print(string.format("\n%d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)

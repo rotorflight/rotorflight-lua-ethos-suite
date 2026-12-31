@@ -1,6 +1,7 @@
 -- Controls -> Blackbox -> Status page.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local pageModules = requireModule("app/page_modules.lua")
 local bus = requireModule("lib/bus.lua")
 local closeKey = requireModule("app/close_key.lua")
 local header = requireModule("app/header.lua")
@@ -17,9 +18,7 @@ if not sdcardSummaryPreloaded then
   UNLOAD_PACKAGE_KEYS[1] = "rfsuite.lib.msp_sdcard_summary"
 end
 local function unloadPageModules()
-  for i = 1, #UNLOAD_PACKAGE_KEYS do
-    package.loaded[UNLOAD_PACKAGE_KEYS[i]] = nil
-  end
+  pageModules.release(UNLOAD_PACKAGE_KEYS)
 end
 
 local PAGE_TITLE = "@i18n(app.modules.blackbox.name)@ / @i18n(app.modules.blackbox.menu_status)@"
