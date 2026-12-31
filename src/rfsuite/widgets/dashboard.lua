@@ -79,8 +79,6 @@ local laterThemes = {}
 local lastHelicopter = {}
 -- Counts the times the caches were emptied, for a load that Ethos paused meanwhile.
 local themeClears = 0
-local loadedTheme = nil
-local loadedState = nil
 local systemToolHandle = nil
 -- Second stack sample point, and the reason it exists.
 --
@@ -221,8 +219,6 @@ local function clearThemeCache()
   for key in pairs(stateOwners) do stateOwners[key] = nil end
   for key in pairs(themeSuites) do themeSuites[key] = nil end
   themeClears = themeClears + 1
-  loadedTheme = nil
-  loadedState = nil
 end
 
 local function ensureDashboardContext()
@@ -304,10 +300,7 @@ end
 
 local function loadThemeDef(theme)
   theme = themeKey(theme)
-  if themeDefs[theme] then
-    loadedTheme = theme
-    return themeDefs[theme]
-  end
+  if themeDefs[theme] then return themeDefs[theme] end
   local dir, isUser = dashboardThemes.dir(theme)
   local clears = themeClears
   local def, suite, err
@@ -329,7 +322,6 @@ local function loadThemeDef(theme)
   if not def then
     def = loadThemeDef(dashboardThemes.DEFAULT_KEY)
     themeDefs[theme] = def
-    loadedTheme = theme
     return def
   end
   def.user = isUser or nil
@@ -337,7 +329,6 @@ local function loadThemeDef(theme)
   themeSuites[theme] = suite
   if suite then themeContract.note(laterThemes, theme, def.contract) end
   themeDefs[theme] = def
-  loadedTheme = theme
   return def
 end
 
@@ -345,10 +336,7 @@ local function loadStateDef(theme, state)
   local def = loadThemeDef(theme)
   local clears = themeClears
   local key = themeKey(theme) .. ":" .. tostring(state)
-  if stateDefs[key] then
-    loadedState = state
-    return stateDefs[key]
-  end
+  if stateDefs[key] then return stateDefs[key] end
   local file = def[state] or (state .. ".lua")
   local owner = themeKey(theme)
   local suite = themeSuites[owner]
@@ -374,7 +362,6 @@ local function loadStateDef(theme, state)
   if stateDefs[key] then return stateDefs[key] end
   stateDefs[key] = stateDef
   stateOwners[key] = owner
-  loadedState = state
   return stateDef
 end
 
@@ -2078,12 +2065,8 @@ local function paintDashboardFrame(widget, theme, state, w, h)
     return false
   end
   local ok, result = pcall(dashboardEngine.paint, widget, def, sdef, state, w, h)
-  if owned then themeContract.painted(widget, def, key, sdef, not ok and not isInstructionBudgetError(result) and tostring(result)) end
+  if owned then themeContract.painted(widget, def, key, sdef, ok, result, isInstructionBudgetError) end
   if not ok then error(result, 0) end
-  -- Not a stop: the engine is still loading the types of the boxes.
-  if owned and result == false and not widget.dashboardPaintRetryIndex then themeContract.paintDone(widget) end
-  -- Taps and swipes go to the layout that was painted last, and to none without them.
-  if result ~= false then widget.themeTouchKey = owned and (sdef.tap or sdef.swipe) and key or nil end
   -- The armed label is drawn after the theme. engine.paint() has just prepared this
   -- layout, so headerDrawn() answers for the frame painted here. The side comes from the
   -- theme that owns the state drawn: a user theme whose state fell back to Default
@@ -2498,14 +2481,7 @@ local function event(widget, category, value, x, y)
 
   -- A tap or a sideways swipe over a theme that asks for them. Up and down stay with the code below.
   local layout = category == EVT_TOUCH and widget.themeTouchKey and stateDefs[widget.themeTouchKey]
-  if layout then
-    if widget.toolbarVisible or widget.infoPanelVisible or not lcd.isVisible() then
-      widget.themeTouch = nil
-    elseif x and y and themeContract.touch(widget, layout, value, x, y) then
-      if value == TOUCH_END then widget.gestureActive = false end
-      return true
-    end
-  end
+  if layout and themeContract.touch(widget, layout, value, x, y) then return true end
 
   if category == EVT_TOUCH and value == TOUCH_START and x and y then
     widget.gestureActive = true

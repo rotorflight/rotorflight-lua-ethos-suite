@@ -280,6 +280,8 @@ end
 -- is not called here: Ethos ends an event at 20000 instructions, a wakeup it only pauses. What was
 -- recognized waits in widget.themeGesture.
 function contract.touch(widget, layout, value, x, y)
+  if widget.toolbarVisible or widget.infoPanelVisible or not lcd.isVisible() then widget.themeTouch = nil return false end
+  if not (x and y) then return false end
   local now, from = clock(), widget.themeTouch
   -- A busy radio leaves out the start of a quick swipe, and no end comes when the finger leaves the
   -- window. So a move begins a new touch where none is going on. A touch belongs to one layout.
@@ -316,7 +318,9 @@ function contract.touch(widget, layout, value, x, y)
     end
   end
   -- over: true for a swipe that was handed on, false for a touch that is not the theme's.
-  return from.over ~= false
+  if from.over == false then return false end
+  if value == TOUCH_END then widget.gestureActive = false end
+  return true
 end
 
 --- Hands a recognized gesture to the layout it was made on.
@@ -364,6 +368,7 @@ function contract.paintDone(widget) widget.themePainting = nil end
 --- Default stands in for one that is written for a later contract, the pilot is told of it on this dashboard too.
 function contract.paintsOther(widget, def)
   widget.themeFrame = nil
+  if def then widget.themeTouchKey = nil end
   if def and contract.isLater(def.contract) then widget.themeLaterShown = true end
 end
 
@@ -371,7 +376,15 @@ end
 --- failed (`err`), and in a theme for a later contract also where a box that fills half of the window or
 --- more did (widget.themeBoxError): one for this contract gets on with the next paint, a later one may
 --- never, and the screen would stay empty.
-function contract.painted(widget, def, key, layout, err)
+function contract.painted(widget, def, key, layout, ok, result, isStop)
+  local err = not ok and not isStop(result) and tostring(result)
+  if ok and result ~= false then
+    -- Taps and swipes go to the layout that was painted last, and to none without them.
+    widget.themeTouchKey = (layout.tap or layout.swipe) and key or nil
+  elseif ok and not widget.dashboardPaintRetryIndex then
+    -- Not a stop: the engine is still loading the types of the boxes.
+    contract.paintDone(widget)
+  end
   local later = contract.isLater(def.contract)
   -- The notice is for a dashboard that has shown such a theme, or Default in its place (paintsOther()), not for one
   -- that only had it loaded.
