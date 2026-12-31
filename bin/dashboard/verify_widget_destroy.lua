@@ -34,7 +34,24 @@ end
 check("the dashboard widget is registered", def ~= nil)
 if def then
   check("the registration has destroy", type(def.destroy) == "function")
-  check("destroy releases what close releases", def.destroy == def.close)
+  -- Ethos may call destroy with no widget (reported for the Wingflight port). That must
+  -- not fail, and must release every widget still alive.
+  local ok, err = pcall(def.destroy, nil)
+  check("destroy without a widget does not fail" .. (ok and "" or (": " .. tostring(err))), ok)
+  local a = def.create()
+  def.wakeup(a)
+  local b = def.create()
+  def.wakeup(b)
+  check("two widgets subscribe", a.handler ~= nil and b.handler ~= nil)
+  ok, err = pcall(def.destroy, nil)
+  check("destroy without a widget closes every live widget" .. (ok and "" or (": " .. tostring(err))),
+    ok and a.handler == nil and b.handler == nil and a.taskHandler == nil and b.taskHandler == nil)
+  bus.publish("settings.update", {dashboard = {theme = "after-nil-destroy"}})
+  check("settings.update no longer reaches either widget after destroy without a widget",
+    (a.dashboardSettings == nil or a.dashboardSettings.theme ~= "after-nil-destroy")
+    and (b.dashboardSettings == nil or b.dashboardSettings.theme ~= "after-nil-destroy"))
+  ok = pcall(def.destroy, nil)
+  check("destroy without a widget with none live does not fail", ok)
 
   local widget = def.create()
   -- The subscriptions are made by the first wakeup, as on the radio.

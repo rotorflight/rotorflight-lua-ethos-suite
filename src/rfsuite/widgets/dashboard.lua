@@ -2693,6 +2693,17 @@ local function close(widget)
   clearThemeCache()
 end
 
+-- Ethos may call destroy without the widget (reported for the Wingflight port). Then
+-- every widget still registered is closed, so its bus handlers are released. With a
+-- widget, only that one is closed.
+local function destroy(widget)
+  if widget ~= nil then
+    close(widget)
+    return
+  end
+  for live in pairs(liveWidgets) do close(live) end
+end
+
 local widget = {
   key = "rf2sdh",
   name = "Rotorflight Dashboard",
@@ -2705,7 +2716,7 @@ local widget = {
   write = write,
   close = close,
   -- Ethos calls destroy when the widget is deleted or replaced (issue #3002); close is not called then.
-  destroy = close,
+  destroy = destroy,
   title = false,
 }
 
