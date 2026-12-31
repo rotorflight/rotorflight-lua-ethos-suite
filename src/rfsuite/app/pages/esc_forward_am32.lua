@@ -99,7 +99,7 @@ local function openEditor(opts, selection, pageTitle, logTag, summaryBrand)
     eepromWrite = false,
     rebootAfterSave = false,
     release4WayOnExit = true,
-    unloadPackageKeys = {"rfsuite.lib.msp_esc_parameters_am32", "rfsuite.lib.msp_motor_config", "rfsuite.lib.msp_4wif_esc_fwd_prog"},
+    unloadPackageKeys = {"rfsuite.lib.msp_esc_parameters_am32"},
   })
 end
 

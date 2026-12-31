@@ -47,7 +47,7 @@ local function open(opts)
     logTag = "esc_hw5",
     mspModule = msp,
     fields = FIELDS,
-    unloadPackageKeys = {"rfsuite.lib.msp_esc_parameters_hw5", "rfsuite.lib.msp_4wif_esc_fwd_prog"},
+    unloadPackageKeys = {"rfsuite.lib.msp_esc_parameters_hw5"},
   })
 end
 
