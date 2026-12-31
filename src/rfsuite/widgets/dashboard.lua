@@ -2215,7 +2215,11 @@ local function drawFocusFrame(w, h)
   lcd.drawFilledRectangle(w - t, 0, t, h)
 end
 
+-- Ethos can call any handler with no widget: when create() failed, and at times during a
+-- script reload (FrSkyRC/ETHOS-Feedback-Community#6526). paint(), event(), wakeup() and
+-- close() do nothing then.
 local function paint(widget)
+  if widget == nil then return end
   sampleStackFromPaint()
   local w, h = lcd.getWindowSize()
   -- A pending theme reload is finished by wakeup() (requestThemeReload() sets
@@ -2291,6 +2295,7 @@ local function consumeTouchEvents()
 end
 
 local function event(widget, category, value, x, y)
+  if widget == nil then return false end
   if category == EVT_KEY then invalidateWidget(widget) end
   if widget.gestureConsumeUntilTouchEnd and category == EVT_TOUCH then
     local now = clock()
@@ -2442,6 +2447,7 @@ local function event(widget, category, value, x, y)
 end
 
 local function wakeup(widget)
+  if widget == nil then return end
   -- Keep retained session/task/settings subscriptions above the visibility
   -- guard so state tracking is never gated behind a check that only exists
   -- to skip expensive per-tick dashboard prep work.
@@ -2660,6 +2666,7 @@ local function write(widget)
 end
 
 local function close(widget)
+  if widget == nil then return end
   if widget.handler then
     bus.unsubscribe("session.update", widget.handler)
     widget.handler = nil
