@@ -191,9 +191,11 @@ end
 local function releaseAppModules()
   -- Every app module, including the pages loaded through loadfile() (which
   -- cache themselves in package.loaded without going through requireModule).
+  -- A key the background task or the dashboard asked for too is theirs (lib/require.lua marks it shared),
+  -- as in the lib loop below.
   for key in pairs(package.loaded) do
     if type(key) == "string" and key:sub(1, #APP_MODULE_PREFIX) == APP_MODULE_PREFIX
-        and not keepAppModule(key) then
+        and not keepAppModule(key) and not (requireCapture and requireCapture.isShared(key)) then
       package.loaded[key] = nil
       if requireCapture then requireCapture.forget(key) end
     end
