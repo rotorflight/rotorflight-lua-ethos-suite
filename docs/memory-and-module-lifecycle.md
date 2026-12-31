@@ -815,15 +815,16 @@ it resumes. On `close()` the tool:
   next open (`unloadTask()` does the same at the end of its unload);
 - clears its local references (`nav`, `menuContainer`, the guards, `memstats`,
   `armedGating`, the menu tables) before collecting;
-- removes every `rfsuite.app.*` module except `rfsuite.app.tool`,
-  `rfsuite.app.field_layout` and `rfsuite.lib.esc_current_limit`, and every
+- removes every `rfsuite.app.*` module except `rfsuite.app.tool` and
+  `rfsuite.lib.esc_current_limit`, and `rfsuite.app.field_layout` from Ethos
+  26.2.2 on (kept before that or when the version cannot be read), and every
   captured `lib.*` module the task or dashboard did not ask for
   (`lib/require.lua` marks those shared); a shared key keeps its bookkeeping
   (`shared`, `loadedOwner`, `loadedBy`) so a later task unload cannot drop it;
   `esc_current_limit` is kept because
   `pendingLimit` waits for the session's next `session.update` to carry the MCU
   ID, and unloading it with its subscription would lose that figure (#2355);
-- collects, and leaves `field_layout`'s pool in place.
+- collects, and leaves `field_layout`'s pool in place before Ethos 26.2.2.
 
 `field_layout` is kept on Ethos before 26.2.2: its accessor pool is bounded by
 field shape, and evicting it per close is exactly the §8a regression (fresh
