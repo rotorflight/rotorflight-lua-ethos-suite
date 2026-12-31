@@ -35,9 +35,8 @@ installed suite, so a theme can ask for it before it uses something newer.
 
 A theme that declares a higher number than the suite has is run all the same, with the `suite` there is. What is newer is
 `nil` in it. The pilot is told: *"This theme is written for a newer RFSuite. Some of it may not work."* That stands where the
-theme is chosen, and once along the bottom of a dashboard that has shown it, for ten seconds, while the model is known to
-be disarmed. A
-dashboard too narrow for it says "Theme for a newer RFSuite". The log
+theme is chosen, and once along the bottom of a dashboard that has shown it, or Default in its place, for ten seconds,
+while the model is known to be disarmed. A dashboard too narrow for it says "Theme for a newer RFSuite". The log
 names both numbers. See [When something goes wrong](#when-something-goes-wrong) for a theme that fails by it.
 
 ## What `suite` holds

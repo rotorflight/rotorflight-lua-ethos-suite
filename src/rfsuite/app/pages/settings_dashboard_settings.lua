@@ -243,7 +243,11 @@ local function open(opts)
       if not ok or type(result) ~= "table" then
         print("[settings] theme " .. theme.key .. " not opened: " .. tostring(ok and "no table" or result))
         -- A Reload of the page would leave the last form and its Save behind: back to the themes.
-        if themeShown then open(opts) end
+        -- The header goes with it: onReload would give the focus to a button that is gone.
+        if themeShown then
+          headerHandle = nil
+          open(opts)
+        end
         form.openDialog({
           title = theme.label,
           message = NOT_OPENED,

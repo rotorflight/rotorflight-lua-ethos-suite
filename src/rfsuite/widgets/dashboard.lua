@@ -2067,7 +2067,7 @@ local function paintDashboardFrame(widget, theme, state, w, h)
   local key = theme .. ":" .. tostring(state)
   local owned = themeSuites[theme] and stateOwners[key] == theme
   -- This dashboard shows no picture of a suite now, so it keeps none from being let go.
-  if not owned and themeContract then themeContract.paintsOther(widget) end
+  if not owned and themeContract then themeContract.paintsOther(widget, def) end
   if owned and not themeContract.paintStarts(widget, key) then
     -- Default takes the theme's place in every phase. wakeup() loads it.
     themeSuites[theme] = false

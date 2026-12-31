@@ -25,7 +25,7 @@ local MUTATIONS = {
   {"a load from before the caches were emptied", DASHBOARD, "if clears ~= themeClears then return loadThemeDef(theme) end", ""},
   {"a failed load from before the caches were emptied", DASHBOARD, "if clears ~= themeClears then return", "if def and clears ~= themeClears then return"},
   {"a touch that keeps no layout", CONTRACT, 'local WEAK = {__mode = "v"}', "local WEAK = {}"},
-  {"the later contract", CONTRACT, "return declared > CONTRACT end", "return false end"},
+  {"the later contract", CONTRACT, 'return type(declared) == "number" and declared > CONTRACT end', "return false end"},
   {"telling once", CONTRACT, "if told[theme] or not", "if not"},
   {"one notice behind a tool", DASHBOARD, "  themeContract = nil\n", "  themeContract = nil\n  laterThemes = {}\n"},
   {"the end of the notice", CONTRACT, "if told.till and clock() >= told.till then", "if false then"},
@@ -147,7 +147,9 @@ local MUTATIONS = {
   {"an error in write()", PAGE, "      local ok, err = pcall(themeModule.write)", "      local ok, err = true, themeModule.write()"},
   {"taking back what write() set", PAGE, "        ensureDashboardContext().widgets.dashboard.setPreferences(settingsStore.dashboardTheme(settings, key))\n", ""},
   {"telling that write() failed", PAGE, "        settingsSave.reportFailure()\n        return", "        return"},
-  {"back to the themes behind a Reload", PAGE, "        if themeShown then open(opts) end\n", ""},
+  {"back to the themes behind a Reload", PAGE, "          open(opts)\n        end\n        form.openDialog", "        end\n        form.openDialog"},
+  {"no focus for a page that is gone", PAGE, "          headerHandle = nil\n", ""},
+  {"the notice over Default", CONTRACT, "  if def and contract.isLater(def.contract) then widget.themeLaterShown = true end\n", ""},
   {"telling that a page did not open", PAGE, "          message = NOT_OPENED,", "          message = nil,"},
   {"a paint that got through", CONTRACT, "function contract.paintDone(widget) widget.themePainting = nil end", "function contract.paintDone() end"},
   {"paints that take turns", CONTRACT, "if box > widget.themePaintBox then", "if box ~= widget.themePaintBox then"},
@@ -535,6 +537,16 @@ do
     end
     check(own and not other and D.err == nil, "the notice stands on the dashboard that showed the theme, not on another one" .. radio,
       D.err or tostring(own) .. "/" .. tostring(other))
+
+    -- One that never comes to a paint of its own, by what is missing here: Default stands there, and the pilot is told why
+    for _, text in ipairs({"local suite = ... suite.somethingNew()", "local suite = ... return {boxes = function() return suite.somethingNew() end}"}) do
+      local kept = FILES["later/ground.lua"]
+      FILES["later/ground.lua"] = text
+      D = dashboard(chosen("later"))
+      local _, told = run(D, 14, {})
+      FILES["later/ground.lua"] = kept
+      check(told > 9.8 and told < 10.2 and D.err == nil, "the notice stands over Default in the place of such a theme" .. radio, D.err or told)
+    end
   end
   system.toast = nil
 
@@ -1455,14 +1467,20 @@ do
     local own = tostring(path):match("^SCRIPTS:/rfsuite/(.*)$")
     return hOpen(own or path, mode)
   end
+  -- Which form a button belongs to: a button of a form that was cleared takes no focus.
+  local forms, stale = 0, 0
   form = H.permissive({
+    clear = function() forms = forms + 1 end,
     height = function() return 400 end,
     addExpansionPanel = function() return H.permissive({}) end,
     getFieldSlots = function() return setmetatable({}, {__index = function() return {x = 0, y = 0, w = 60, h = 40} end}) end,
     addButton = function(_, _, options)
       presses[#presses + 1] = options
-      local index = #presses
-      return H.permissive({enable = function(_, on) savable[index] = on end})
+      local index, of = #presses, forms
+      return H.permissive({
+        enable = function(_, on) savable[index] = on end,
+        focus = function() if of ~= forms then stale = stale + 1 end end,
+      })
     end,
     addChoiceField = function(_, _, rows, _, set) choices[#choices + 1] = {rows = rows, set = set} return H.permissive({}) end,
     openDialog = function(dialog)
@@ -1496,9 +1514,10 @@ do
   ok, err = openPage("later")
   local onPage = #presses
   FILES["later/configure.lua"] = "local suite = ... suite.somethingNew()"
-  dialogs = {}
+  dialogs, stale = {}, 0
   if ok then ok, err = pcall(presses[opened + 3].press) end
   check(ok and #presses > onPage and dialogs[1] == NOT_OPENED, "a Reload that fails goes back to the themes and tells the pilot", err or (#presses - onPage))
+  check(stale == 0, "and the focus is not given to a button of the page that is gone", stale)
   FILES["later/configure.lua"] = "local suite = ... return {configure = function() T.half = true suite.somethingNew() end}"
   ok, err = openPage("later")
   check(ok and T.half and savable[opened + 2] == false, "a page that ends early raises no error and cannot be saved", err or savable[opened + 2])

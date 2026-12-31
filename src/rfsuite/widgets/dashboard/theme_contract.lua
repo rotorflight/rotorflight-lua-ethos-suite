@@ -136,7 +136,7 @@ end
 
 --- True for a theme that is written for a later contract than this suite has. It is handed the `suite`
 --- there is, and the pilot is told that some of it may not work.
-function contract.isLater(declared) return declared > CONTRACT end
+function contract.isLater(declared) return type(declared) == "number" and declared > CONTRACT end
 
 --- Notes such a theme, once for each start of the radio. `told` is the dashboard's, because this module
 --- goes while a tool is open.
@@ -361,8 +361,12 @@ end
 function contract.paintDone(widget) widget.themePainting = nil end
 
 --- Called for a paint of a layout that is not a contract theme's own (Default in its place, a theme without
---- a contract): the dashboard shows no picture of a suite then.
-function contract.paintsOther(widget) widget.themeFrame = nil end
+--- a contract): the dashboard shows no picture of a suite then. `def` is the definition of the chosen theme: where
+--- Default stands in for one that is written for a later contract, the pilot is told of it on this dashboard too.
+function contract.paintsOther(widget, def)
+  widget.themeFrame = nil
+  if def and contract.isLater(def.contract) then widget.themeLaterShown = true end
+end
 
 --- Called behind the paint of a layout. The next wakeup gives the phase to Default where the layout itself
 --- failed (`err`), and in a theme for a later contract also where a box that fills half of the window or
@@ -370,7 +374,8 @@ function contract.paintsOther(widget) widget.themeFrame = nil end
 --- never, and the screen would stay empty.
 function contract.painted(widget, def, key, layout, err)
   local later = contract.isLater(def.contract)
-  -- The notice is for a dashboard that has shown such a theme, not for one that only had it loaded.
+  -- The notice is for a dashboard that has shown such a theme, or Default in its place (paintsOther()), not for one
+  -- that only had it loaded.
   if later then widget.themeLaterShown = true end
   err = err or later and widget.themeBoxError
   if err then widget.themeFailed = setmetatable({layout = layout, key = key, err = err}, WEAK) end
