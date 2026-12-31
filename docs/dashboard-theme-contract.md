@@ -51,8 +51,8 @@ names both numbers. See [When something goes wrong](#when-something-goes-wrong) 
 | `image(file)` | On the dashboard only. A picture from the theme's folder, or from a full path such as `suite.logo("dark")`. See [Pictures](#pictures). |
 | `logo(scheme)` | The full path of the Rotorflight logo for a `"light"` or a `"dark"` ground. |
 | `state` | What the helicopter and the radio are doing. See [State](#state). |
-| `getSensor(name)` | A reading and its unit, for example `local volts, unit = suite.getSensor("voltage")`. `nil` while nothing was read and without a link. Temperatures come in the pilot's unit. |
-| `getSensorStats(name)` | A table with `min`, `max` and `avg` of the flight, `nil` for a name it does not know. Each of the three is `nil` until it was taken: the lowest headspeed and current are taken only under power. Read the table at once and do not keep it. |
+| `getSensor(name)` | A reading and its unit, for example `local volts, unit = suite.getSensor("voltage")`. `nil` while nothing was read and without a link. Temperatures come in the pilot's unit. `link` comes in dB or in percent, as the receiver sends it, so show its unit. |
+| `getSensorStats(name)` | A table with `min`, `max` and `avg` of the last flight. It holds until the next one is in the air or another link is up. A link that is back within 30 seconds of a flight can still be the same flight, and keeps it. `nil` for a name it does not know, and for `esc_load` until that was taken. Each of the three is `nil` until it was taken: the lowest headspeed and current are taken only under power. Read the table at once and do not keep it. |
 | `getLanding()` | A table with `voltage` and, where the count is known, `cells` as they were at the landing, or `nil`. |
 | `getPreference(key)` | A setting of the theme, `nil` where the pilot has saved none. |
 | `savePreference(key, value)` | In the `write` of `configure.lua` only. Let a key begin with a letter and have letters, digits and `_` only: others can be lost. |
@@ -67,7 +67,8 @@ names both numbers. See [When something goes wrong](#when-something-goes-wrong) 
 `getSensor` knows `voltage`, `cell_voltage`, `current`, `watts`, `consumption`, `fuel`, `rpm`, `tailspeed`,
 `throttle_percent`, `esc_load`, `temp_esc`, `temp_mcu`, `bec_voltage`, `altitude`, `link`, `rssi`, `vfr`, `governor` (the
 number of its state), `pid_profile`, `rate_profile` and `battery_profile`, where the flight controller or the receiver
-sends them. `getSensorStats` knows the measured ones.
+sends them. `getSensorStats` knows the measured ones. The three profiles count from 1. On ExpressLRS `link` is the signal
+strength and `rssi` the link quality in percent, or the signal strength too where the firmware is too old to send the quality.
 
 Other parts of the suite can be reached from Lua, but they change without notice. A theme does not talk to the flight
 controller: its settings belong to the suite's pages, which know when it may be written.
@@ -82,17 +83,24 @@ theme's settings page only `scheme`, `units` and `fuelLevels` say something.
 | `state.flightMode` | `"preflight"`, `"armed"` (armed, not flown yet), `"inflight"`, `"postflight"` or `"offline"` (landed, and the link is gone). |
 | `state.rfConnected` | `true` while the flight controller is connected. |
 | `state.armed`, `state.armedSeen` | Whether the model is armed, as last read. While `armedSeen` is `false` nothing was read on this connection, and `armed` being `false` says nothing. |
-| `state.flightSeconds` | The flight timer. |
-| `state.lastFlightSeconds`, `state.totalFlightSeconds`, `state.flights` | The last flight, all flights together, and their number. |
+| `state.flightSeconds` | The flight timer. It adds up all flights since the link came up. |
+| `state.lastFlightSeconds`, `state.totalFlightSeconds`, `state.flights` | What the flight timer showed at the last landing, all flights together, and their number. Behind a second flight on one pack the first of them is the time of both. |
 | `state.craftName`, `state.mcuId` | The name and the id of the flight controller, `nil` until read. A theme that remembers something for a helicopter keeps it by `mcuId`. |
 | `state.batteryCapacity`, `state.batteryCellCount` | The capacity of the active battery profile in mAh and the number of cells, `nil` until read. |
 | `state.fuelLevels` | `low` and `critical`, in percent: at and below them a theme shows the battery yellow and red. 30 and 15. |
 | `state.scheme` | `"dark"` or `"light"`, as the radio's theme is. |
 | `state.units.temperature` | `"C"` or `"F"`, as set on *Settings* → *General*. |
 
+**Without a link** the name, the id, the flight timer, the times and the number of flights stay as they were read last, so
+behind a landing a theme can go on showing them. A flight whose link does not come back is in the flight timer, not yet in
+`lastFlightSeconds` and `totalFlightSeconds`. As soon as a link is up they are what is read of that helicopter, `nil` and 0
+until then. Only a link that is back within 30 seconds of a flight keeps them until the id is read again. A restart of the
+radio forgets them. `rfConnected` says whether a helicopter is connected.
+
 **A link lost in flight** is not a landing. `flightMode` stays `"inflight"` and `rfConnected` is `false`. That holds for every
 model that was armed when the link went, also one that had not taken off, until its arm state is read again. The dashboard
-draws the file for `postflight` then, so that file looks for this case:
+draws the file for `postflight` then, or the one for `preflight` where the model had not taken off, so both files look for
+this case:
 
 ```lua
 if suite.state.flightMode == "inflight" and not suite.state.rfConnected then
@@ -130,6 +138,9 @@ While the model is armed, the suite draws a red line along the top edge and hang
 unless the pilot has switched that off. The label is in the middle. `armed_badge = "left"` or `"right"` in `init.lua` or in
 the file of a phase moves it, so that it does not cover a logo or a value there. Under a header row it stays in the middle.
 
+Read the values in `paint`. A box's `wakeup` is not called behind every change, so what it noted can be old, behind a lost
+link for example. Use it to measure and to load files.
+
 The dashboard is painted when a value has changed. A theme that moves by itself calls `lcd.invalidate()` in its paint.
 
 ## Pictures
@@ -156,16 +167,21 @@ A layout can have two functions beside its boxes:
 ```lua
 return {
   boxes = boxes,
-  tap = function(x, y) detail = not detail end,
+  tap = function(x, y, w, h) detail = not detail end,
   swipe = function(direction) page = direction == "left" and 2 or 1 end,
 }
 ```
 
-`tap` is handed the place where the finger came down, in the window. `swipe` is handed `"left"` or `"right"` as soon as
-the finger has moved 50 pixels to that side, and further than up or down. Both are called just after the touch, in the dashboard's `wakeup`, so
+`tap` is handed the place where the finger came down, in the window, and the width and height of the window.
+`swipe` is handed `"left"` or `"right"` as soon as the finger has moved 50 pixels to that side, and further than up or down. Both are called just after the touch, in the dashboard's `wakeup`, so
 `suite.load` may be used in them. The dashboard is painted again behind them. A touch is dropped when another layout is on
 the screen by then.
 
+- A tap or a swipe does not make the suite ask `boxes` or `layout` again where they are functions. Draw a page that a tap
+  turns in a box of the type `func`.
+- `touch = "fullscreen"` in the layout: the theme takes taps and sideways swipes in full screen alone, where
+  `suite.isFullScreen(w, h)` answers `true`. In any other window they stay with Ethos, as if the layout had neither
+  function: a tap opens Ethos' menu, a sideways swipe changes the screens.
 - Swipes up and down belong to the suite, and so does a touch that begins as one. A theme does not see them, and nothing while the toolbar, the info panel or the
   battery choice is open.
 - Over a layout with `swipe`, a sideways swipe no longer changes the screens of Ethos. The PAGE key does.

@@ -37,6 +37,11 @@ local DRAWING = {
 
 local contract = {}
 
+-- What the dashboard keeps of the helicopter that was connected last. It says whether the link comes in percent.
+local lastHelicopter = nil
+-- The dashboard's isFullScreen(), known with the first theme.
+local isFullScreen = nil
+
 -- What a widget remembers of a touch names a layout and does not keep it.
 local WEAK = {__mode = "v"}
 
@@ -46,11 +51,14 @@ local state = {units = {}, fuelLevels = {low = 30, critical = 15}}
 -- The settings of each theme as the dashboard read them last, by the key of the theme.
 local preferences = {}
 
---- Brings suite.state up to date. The dashboard calls it before it calls a theme.
-function contract.refresh(widget)
+--- Brings suite.state up to date. The dashboard calls it before it calls a theme. `last` is what it keeps of the
+--- helicopter that was connected last, for the time without a link. The settings page has none.
+function contract.refresh(widget, last)
+  lastHelicopter = last
+  if widget.connected == true or not last then last = widget end
   if widget.dashboardPrefsTheme then preferences[widget.dashboardPrefsTheme] = widget.dashboardPrefsValues end
   local general = widget.settingsSnapshot and widget.settingsSnapshot.general or {}
-  local stats = widget.modelStats or {}
+  local stats = last.modelStats or {}
   local battery = widget.batteryConfig or {}
   -- isArmed is nil while nothing was read and over a lost link. The session remembers whether the
   -- last answer was "armed" (sessionArmed), also for a dashboard that is opened later.
@@ -63,12 +71,12 @@ function contract.refresh(widget)
   state.rfConnected = widget.connected == true
   state.armed = armed
   state.armedSeen = armed or widget.isArmed ~= nil
-  state.flightSeconds = widget.timerLive or 0
+  state.flightSeconds = last.timerLive or 0
   state.lastFlightSeconds = stats.lastflighttime or 0
   state.totalFlightSeconds = stats.totalflighttime or 0
   state.flights = stats.flightcount or 0
-  state.craftName = widget.craftName
-  state.mcuId = widget.mcuId
+  state.craftName = last.craftName
+  state.mcuId = last.mcuId
   -- As tasks/session.lua and lib/live_sensors.lua read them: the active profile's capacity once the
   -- profile is known, and the counted cells where 0 is configured.
   local profile = batteryProfileIndex.index0(widget.batteryProfile)
@@ -159,6 +167,7 @@ function contract.create(context, path, dir, settings)
   local utils = dashboard.utils
   local modules, pictures, asked, retryAt = {}, {}, {}, {}
   shelves[pictures] = true
+  isFullScreen = utils.isFullScreen
   dir = dir .. "/"
 
   local suite = {
@@ -189,6 +198,9 @@ function contract.create(context, path, dir, settings)
 
   function suite.getSensor(name)
     local value, _, unit = telemetry.getSensor(name)
+    if name == "link" and lastHelicopter and lastHelicopter.linkQualityIsPercent then unit = "%" end
+    -- From 1, as the pilot is shown it and as the other two profiles are.
+    if name == "battery_profile" then value = batteryProfileIndex.label(value) end
     return value, unit
   end
 
@@ -248,9 +260,15 @@ function contract.touch(widget, layout, value, x, y)
   local now, from = clock(), widget.themeTouch
   -- A busy radio leaves out the start of a quick swipe, and no end comes when the finger leaves the
   -- window. So a move begins a new touch where none is going on. A touch belongs to one layout.
-  if from and from.layout ~= layout then from = nil end
+  if from and from.layout ~= layout then from.layout, from.over = layout, from.over or false end
   if value == TOUCH_START or (value == TOUCH_MOVE and not (from and now - from.at < TOUCH_GAP)) then
-    from = setmetatable({layout = layout, x = x, y = y}, WEAK)
+    local w, h = lcd.getWindowSize()
+    from = setmetatable({layout = layout, x = x, y = y, w = w, h = h}, WEAK)
+    -- In a smaller window the whole touch is left to Ethos, where the layout says so.
+    if layout.touch == "fullscreen" and not isFullScreen(w, h) then from.over = false end
+    -- The dashboard's own swipe up or down begins here as well, also where the start is missing.
+    widget.gestureActive, widget.gestureTriggered = true, false
+    widget.gestureStartX, widget.gestureStartY = x, y
   end
   widget.themeTouch = from
   if not from then return false end
@@ -271,7 +289,7 @@ function contract.touch(widget, layout, value, x, y)
     widget.themeTouch = nil
     if from.over == nil and not from.moved then
       if not layout.tap then return false end
-      widget.themeGesture = setmetatable({layout = layout, name = "tap", from.x, from.y}, WEAK)
+      widget.themeGesture = setmetatable({layout = layout, name = "tap", from.x, from.y, from.w, from.h}, WEAK)
     end
   end
   -- over: true for a swipe that was handed on, false for a touch that is not the theme's.
@@ -280,7 +298,7 @@ end
 
 --- Hands a recognized gesture to the layout it was made on.
 function contract.deliver(gesture)
-  local ok, err = pcall(gesture.layout[gesture.name], gesture[1], gesture[2])
+  local ok, err = pcall(gesture.layout[gesture.name], gesture[1], gesture[2], gesture[3], gesture[4])
   if not ok then print("[dashboard] theme " .. gesture.name .. " failed: " .. tostring(err)) end
 end
 

@@ -74,6 +74,9 @@ local themeContract = nil
 local themeSuites = {}
 -- Themes written for a later contract that the pilot was told of (theme_contract.lua's note()).
 local laterThemes = {}
+-- What a theme with a contract is told of the helicopter that was connected last. Behind a landing the session lets go
+-- of it as soon as the link is gone. Kept here, because the contract's module goes while a tool is open.
+local lastHelicopter = {}
 -- Counts the times the caches were emptied, for a load that Ethos paused meanwhile.
 local themeClears = 0
 local loadedTheme = nil
@@ -1159,6 +1162,7 @@ local function applyResetFlight(widget)
   widget.flightmodeState = "preflight"
   widget.timerLive = 0
   widget.timerSession = 0
+  lastHelicopter.timerLive = 0
 
   if model and type(model.resetFlight) == "function" then
     pcall(model.resetFlight)
@@ -1911,6 +1915,14 @@ local function update(widget, snapshot)
     end
   end
 
+  local last = lastHelicopter
+  if widget.connected or widget.modelStats then
+    last.craftName, last.mcuId, last.modelStats = widget.craftName, widget.mcuId, widget.modelStats
+    last.linkQualityIsPercent = snapshot.linkQualityIsPercent
+  end
+  -- The session's timer goes on while it holds a flight over a lost link, and is 0 behind a landing without one.
+  if widget.connected or widget.timerLive > 0 then last.timerLive = widget.timerLive end
+
   -- Reconnect and craft changes reset the flight phase and extremes in the
   -- session (lib/flight_stats.lua), which sees the same transitions.
   if previousConnected == false and widget.connected == true then
@@ -1948,7 +1960,7 @@ local function setDashboardPreferences(widget, theme)
     widget.dashboardPrefsValues = settingsStore.dashboardTheme(snapshot, theme)
   end
   ensureDashboardContext().widgets.dashboard.setPreferences(widget.dashboardPrefsValues)
-  if themeContract then themeContract.refresh(widget) end
+  if themeContract then themeContract.refresh(widget, lastHelicopter) end
 end
 
 -- The dashboard's cold loads: context.lua, engine.lua, the theme's init.lua
@@ -2826,6 +2838,8 @@ local function close(widget)
   clearToolbarMasks(widget)
   setInfoPanelVisible(widget, false)
   liveWidgets[widget] = nil
+  -- From here on nobody hears of the next helicopter.
+  if next(liveWidgets) == nil then lastHelicopter = {} end
   releaseSplash(widget)
   clearThemeCache()
   repaintAll()

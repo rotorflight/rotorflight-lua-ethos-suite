@@ -101,8 +101,28 @@ local MUTATIONS = {
   {"up and down stay the suite's", CONTRACT, "high >= UPDOWN_MIN_DY and wide <= UPDOWN_MAX_DX or", ""},
   {"one swipe for each gesture", CONTRACT, "if from.over == nil then", "if true then"},
   {"no tap behind a swipe", CONTRACT, "if from.over == nil and not from.moved then", "if true then"},
-  {"a touch on one layout alone", CONTRACT, "if from and from.layout ~= layout then from = nil end", ""},
+  {"a touch on one layout alone", CONTRACT, "if from and from.layout ~= layout then from.layout, from.over = layout, from.over or false end", ""},
+  {"where a touch began on another layout", CONTRACT, "then from.layout, from.over = layout, from.over or false end", "then from = nil end"},
+  {"a swipe that was handed over on another layout", CONTRACT, "from.over = layout, from.over or false end", "from.over = layout, false end"},
   {"the toolbar over a theme", DASHBOARD, "if widget.toolbarVisible or widget.infoPanelVisible or", "if"},
+  {"taps and swipes in full screen alone", CONTRACT, 'if layout.touch == "fullscreen" and', "if false and"},
+  {"the word for full screen alone", CONTRACT, 'if layout.touch == "fullscreen" and', "if"},
+  {"the window of a touch that begins", CONTRACT, "local w, h = lcd.getWindowSize()", "local w, h = widget.dashboardWindowW, widget.dashboardWindowH"},
+  {"a touch that Ethos was left", CONTRACT, "isFullScreen(w, h) then from.over = false end", "isFullScreen(w, h) then from = nil end"},
+  {"the size of the window for a tap", CONTRACT, "from.x, from.y, from.w, from.h}", "from.x, from.y}"},
+  {"the place a swipe up or down began at", CONTRACT, "    widget.gestureStartX, widget.gestureStartY = x, y\n", ""},
+  {"the last helicopter without a link", DASHBOARD, "if widget.connected or widget.modelStats then", "if true then"},
+  {"nothing of the last helicopter for the next one", DASHBOARD, "if widget.connected or widget.modelStats then", "if widget.modelStats then"},
+  {"the last helicopter behind a tool", DASHBOARD, "  themeContract = nil\n", "  themeContract = nil\n  lastHelicopter = {}\n"},
+  {"resetting the flight without a link", DASHBOARD, "  lastHelicopter.timerLive = 0\n", ""},
+  {"the unit of the link", CONTRACT, 'if name == "link" and lastHelicopter and lastHelicopter.linkQualityIsPercent then', "if false then"},
+  {"the last helicopter for a dashboard on another screen", DASHBOARD, "local last = lastHelicopter", "if not lcd.isVisible() then return end local last = lastHelicopter"},
+  {"the timer of a flight that is held", DASHBOARD, "if widget.connected or widget.timerLive > 0 then last", "if widget.connected or widget.modelStats then last"},
+  {"a timer that falls to 0", DASHBOARD, "if widget.connected or widget.timerLive > 0 then last", "if true then last"},
+  {"what the dashboard itself knows of a helicopter", CONTRACT, "if widget.connected == true or not last then", "if not last then"},
+  {"the last dashboard that goes", DASHBOARD, "  if next(liveWidgets) == nil then lastHelicopter = {} end\n", ""},
+  {"another dashboard that stays", DASHBOARD, "if next(liveWidgets) == nil then lastHelicopter = {} end", "lastHelicopter = {}"},
+  {"a battery profile from 1", CONTRACT, 'if name == "battery_profile" then', "if false then"},
   {"handing a gesture over", DASHBOARD, "contract.deliver(gesture)", ""},
   {"the layout a gesture was made on", DASHBOARD, "stateDefs[widget.themeTouchKey] == gesture.layout then", "true then"},
   {"counting stopped paints", CONTRACT, "return widget.themePaints <= PAINT_ATTEMPTS", "return true"},
@@ -232,6 +252,14 @@ local FILES = {
   ["taps/init.lua"] = 'return {contract = 1, preflight = "ground.lua"}',
   ["taps/ground.lua"] = 'local suite = ... return {boxes = {{type = "func", col = 1, row = 1, paint = function() T.drawn = suite end}}, tap = function() suite.load("page.lua") end}',
   ["taps/page.lua"] = "if T.pausePage then T.pausePage = false coroutine.yield() end return {}",
+  ["full/init.lua"] = 'return {contract = 1, preflight = "ground.lua"}',
+  ["full/ground.lua"] = [[
+    T.suite = ...
+    return {touch = T.touch, boxes = {{type = "func", col = 1, row = 1, paint = function() end}},
+      tap = function(...) T.tapWith = table.concat({...}, " ") end, swipe = function(direction) T.swiped = (T.swiped or "") .. direction end}]],
+  ["leaves/init.lua"] = 'return {contract = 1, preflight = "ground.lua", inflight = "flight.lua"}',
+  ["leaves/ground.lua"] = 'return {boxes = {}, swipe = function(direction) T.swipes = (T.swipes or "") .. direction .. " " end}',
+  ["leaves/flight.lua"] = "return {boxes = {}}",
   ["room/init.lua"] = 'return {contract = 2, preflight = "ground.lua"}',
   ["room/ground.lua"] = 'local suite = ... return {boxes = {{type = "func", col = 1, row = 1, paint = function() T.drawn = suite if T.picture then suite.image(T.picture) suite.somethingNew() end end}}}',
   ["bare/init.lua"] = 'return {preflight = "ground.lua", inflight = "ground.lua", postflight = "ground.lua"}',
@@ -785,6 +813,197 @@ do
   D.tick()
   check(T.taps == 1, "a tap beside the open toolbar is not the theme's")
   check(D.err == nil, "no touch raised an error", D.err)
+end
+
+-- Taps and swipes in full screen alone
+do
+  local function touched(touch, w, h)
+    H.window.w, H.window.h = w, h
+    local D = dashboard(chosen("full"))
+    T.touch = touch
+    D.session()
+    D.tick(12)
+    local tap = D.touch({DOWN, 100, 90}, {UP, 100, 90})
+    D.tick()
+    H.advance(1)
+    local swipe = D.touch({DOWN, 400, 100}, {MOVE, 380, 102}, {MOVE, 340, 105})
+    D.tick()
+    H.window.w, H.window.h = 800, 480
+    return tap == true, T.tapWith, swipe == true, T.swiped, D.err
+  end
+  local tap, with, swipe, swiped, err = touched(nil, 784, 294)
+  check(tap and with == "100 90 784 294" and swipe and swiped == "left" and not err, "a tap is handed over with the size of the window", err or with)
+  tap, with, swipe, swiped, err = touched("fullscreen", 800, 480)
+  check(tap and with == "100 90 800 480" and swipe and swiped == "left" and not err, "a layout for full screen alone gets taps and swipes there", err or with)
+  tap, with, swipe, swiped, err = touched("fullscreen", 784, 294)
+  check(not tap and not with and not swipe and not swiped and not err, "and leaves them to Ethos in a smaller window", err or with or swiped)
+  -- The window changes under the finger: the touch stays what it began as
+  local D = dashboard(chosen("full"))
+  T.touch = "fullscreen"
+  D.session()
+  D.tick(12)
+  D.touch({DOWN, 400, 300}, {MOVE, 340, 300})
+  H.window.w, H.window.h = 784, 294
+  D.tick()
+  D.touch({MOVE, 330, 300}, {MOVE, 330, 270}, {UP, 330, 270})
+  D.tick()
+  check(T.swiped == "left" and not D.widget.toolbarVisible, "a swipe that was handed over opens no toolbar when the window changes")
+  D.touch({DOWN, 100, 90})
+  H.window.w, H.window.h = 800, 480
+  D.touch({MOVE, 105, 90}, {UP, 105, 90})
+  D.tick()
+  check(not T.tapWith, "and one that Ethos was left does not become the theme's", T.tapWith)
+  -- And a touch behind it is judged by the window there is, before a wakeup has seen it
+  H.window.w, H.window.h = 800, 480
+  D.tick(4)
+  H.window.w, H.window.h = 784, 294
+  H.advance(1)
+  tap = D.touch({DOWN, 100, 90}, {UP, 100, 90})
+  H.window.w, H.window.h = 800, 480
+  check(tap ~= true and D.err == nil, "the next touch is judged by the size of the window at that moment", D.err)
+end
+
+-- The dashboard's own swipes over a layout with taps and swipes
+do
+  local function moved(...)
+    local D = dashboard(chosen("full"))
+    D.session()
+    D.tick(12)
+    H.advance(1)
+    D.touch(...)
+    return D
+  end
+  check(moved({MOVE, 400, 300}, {MOVE, 400, 270}).widget.toolbarVisible, "a quick swipe up whose start is missing opens the toolbar")
+  check(moved({MOVE, 400, 200}, {MOVE, 400, 230}).widget.infoPanelVisible, "and one down the info panel")
+  local D = moved({DOWN, 400, 300}, {MOVE, 380, 300}, {MOVE, 340, 300})
+  H.advance(1)
+  D.touch({MOVE, 400, 200}, {MOVE, 400, 212}, {MOVE, 400, 225})
+  check(D.widget.infoPanelVisible and not D.widget.toolbarVisible, "a sideways swipe that never ended does not reach into the next one up or down")
+  check(D.err == nil, "no swipe raised an error", D.err)
+  -- The phase changes under the finger, to a layout with taps and to one without
+  for _, theme in ipairs({"mine", "leaves"}) do
+    D = dashboard(chosen(theme))
+    D.session()
+    D.tick(12)
+    D.touch({DOWN, 400, 300}, {MOVE, 340, 300})
+    D.tick()
+    D.session({isArmed = true, flightState = "inflight"})
+    for _ = 1, 4 do D.call("wakeup") D.call("paint") end
+    D.touch({MOVE, 330, 300}, {MOVE, 330, 270}, {UP, 330, 270})
+    check(T.swipes == "left " and not D.widget.toolbarVisible, "a sideways swipe opens no toolbar when another layout comes under the finger, " .. theme, T.swipes)
+  end
+  D = dashboard(chosen("mine"))
+  D.session()
+  D.tick(12)
+  D.touch({DOWN, 400, 300}, {MOVE, 340, 300})
+  D.tick()
+  D.session({isArmed = true, flightState = "inflight"})
+  for _ = 1, 4 do D.call("wakeup") D.call("paint") end
+  D.touch({MOVE, 400, 270}, {UP, 400, 245})
+  D.tick()
+  check(T.swipes == "left " and not D.widget.toolbarVisible and not T.flightTap, "nor when the finger goes back to where it began and up", T.swipes)
+end
+
+-- What stays of a helicopter whose pack is out
+do
+  local OUT = {connected = false, isArmed = "nil", flightState = "offline", timerLive = 0, modelStats = "nil", craftName = "nil", mcuId = "nil"}
+  local D = dashboard(chosen("mine"))
+  local function reads(fields)
+    D.session(fields)
+    D.tick(12)
+    local state = T.suite.state
+    return string.format("%s %s %s %s %s %s", state.craftName, state.mcuId, state.flightSeconds, state.lastFlightSeconds, state.totalFlightSeconds, state.flights)
+  end
+  local none = "nil nil 0 0 0 0"
+  check(reads(OUT) == none, "before the first link there is no helicopter and no flight")
+  local flown = reads({flightState = "postflight", timerLive = 100, modelStats = {flightcount = 4, totalflighttime = 700, lastflighttime = 100}})
+  local out = reads(OUT)
+  check(flown == "Bench abc123 100 100 700 4" and out == flown and not T.suite.state.rfConnected, "behind the landing the helicopter and its flights stay without a link", out)
+  D.bus.publish("tool.opening", true)
+  T.suite = nil
+  D.tick(30)
+  out = reads(OUT)
+  check(out == flown, "also behind the suite's tool", out)
+  D.widget.pendingResetFlight = true
+  D.tick(2)
+  check(T.suite.state.flightSeconds == 0 and T.suite.state.flights == 4, "resetting the flight on the toolbar sets the timer to 0", T.suite.state.flightSeconds)
+  out = reads({timerLive = 0, modelStats = "nil", craftName = "nil", mcuId = "nil"})
+  check(out == none, "the next one has none of them, also before it is read", out)
+  check(reads(OUT) == none and D.err == nil, "nor when it goes unread", D.err)
+  -- A link that is lost in flight: the session holds the flight for 30 seconds, then its timer goes to 0
+  local stats = {flightcount = 4, totalflighttime = 700, lastflighttime = 60}
+  reads({isArmed = true, flightState = "inflight", timerLive = 100, modelStats = stats})
+  local LOST = {connected = false, isArmed = "nil", armedUnconfirmed = true, flightState = "offline", timerLive = 100, modelStats = stats}
+  local held = reads(LOST)
+  out = reads({connected = false, isArmed = "nil", armedUnconfirmed = true, flightState = "offline", timerLive = 0, modelStats = "nil", craftName = "nil", mcuId = "nil"})
+  check(held == "Bench abc123 100 60 700 4" and out == held and T.suite.state.flightMode == "inflight", "the timer of a flight whose link is lost stands", out)
+  local UNREAD = {isArmed = true, flightState = "inflight", timerLive = 10, modelStats = "nil", craftName = "nil", mcuId = "nil"}
+  reads(UNREAD)
+  UNREAD.connected, UNREAD.isArmed, UNREAD.armedUnconfirmed, UNREAD.timerLive = false, "nil", true, 11
+  out = reads(UNREAD)
+  check(out == "nil nil 11 0 0 0", "also that of one that was not read, with its last second", out)
+
+  -- The session's timer still has the flight before when another helicopter is read within its 30 seconds
+  reads({mcuId = "other", timerLive = 0})
+  D.session({mcuId = "abc123", timerLive = 100})
+  D.call("wakeup")
+  D.call("paint")
+  check(T.suite.state.mcuId == "abc123" and T.suite.state.flightSeconds == 0, "the flight timer of one helicopter does not come with the id of the next", T.suite.state.flightSeconds)
+  -- A second dashboard is handed the same snapshot, and has seen no other helicopter
+  reads({mcuId = "other", timerLive = 0})
+  D.session({mcuId = "abc123", timerLive = 100})
+  D.call("wakeup")
+  local second = D.create()
+  D.call2(second, "wakeup")
+  D.tick()
+  check(T.suite.state.flightSeconds == 0, "nor when another dashboard is opened just then", T.suite.state.flightSeconds)
+  D.call2(second, "destroy")
+  -- The session tells every dashboard, also one that is on a screen the pilot does not see
+  lcd.isVisible = function() return false end
+  D.session({flightState = "postflight", timerLive = 40, modelStats = {flightcount = 5, totalflighttime = 740, lastflighttime = 40}})
+  D.call("wakeup")
+  D.session(OUT)
+  D.call("wakeup")
+  lcd.isVisible = function() return true end
+  out = reads(OUT)
+  check(out == "Bench abc123 40 40 740 5", "a dashboard that was on another screen meanwhile knows the last flight too", out)
+  local first = D.widget
+  D.widget = D.create()
+  out = reads(OUT)
+  check(out == "Bench abc123 40 40 740 5" and D.err == nil, "and so does one that is opened behind it", D.err or out)
+  D.call2(first, "destroy")
+  out = reads(OUT)
+  check(out == "Bench abc123 40 40 740 5", "one dashboard that goes takes nothing from the other", out)
+  -- Without any dashboard nobody hears of the next helicopter
+  D.call("destroy")
+  D.widget = D.create()
+  T.suite = nil
+  D.session(OUT)
+  D.tick(20)
+  out = reads(OUT)
+  check(out == none and D.err == nil, "the last one that goes takes the helicopter with it", D.err or out)
+end
+
+-- Readings that are handed over in another form than the suite keeps them
+do
+  local D = dashboard(chosen("mine"))
+  local function reads(name, fields)
+    D.session(fields)
+    D.tick(4)
+    local value, unit = T.suite.getSensor(name)
+    return tostring(value) .. " " .. tostring(unit)
+  end
+  D.session()
+  D.tick(12)
+  local percent = reads("link", {linkQuality = 88, linkQualityIsPercent = true})
+  local dB = reads("link", {linkQuality = -60, linkQualityIsPercent = false})
+  check(percent == "88 %" and dB == "-60 dB", "the link comes with the unit the receiver sends", percent .. ", " .. dB)
+  -- A theme whose file Ethos paused goes on behind a snapshot, before the dashboard is woken again
+  D.session({linkQuality = 88, linkQualityIsPercent = true})
+  local value, unit = T.suite.getSensor("link")
+  check(value == 88 and unit == "%", "also behind a load that was paused", tostring(value) .. " " .. tostring(unit))
+  local first, unread = reads("battery_profile", {batteryProfile = 0}), reads("battery_profile", {batteryProfile = "nil"})
+  check(first == "1 nil" and unread == "nil nil", "the battery profile counts from 1", first .. ", " .. unread)
 end
 
 -- Pictures
