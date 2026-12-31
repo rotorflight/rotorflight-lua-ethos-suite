@@ -59,9 +59,24 @@
 -- checks to go red. A check that cannot detect retention is worthless.
 
 local SELF_TEST = false
-for _, arg in ipairs(arg or {}) do
-  if arg == "--self-test" then SELF_TEST = true end
+-- `--ethos X.Y.Z` runs the same cycles on a radio that reports that Ethos version. From 26.2.2 on
+-- the tool releases field_layout on close (app/tool.lua); below it the cache is kept. Without the
+-- argument the version is unreadable, which keeps it. Run with no argument, this file also runs
+-- itself for 26.2.1 (kept) and 26.2.2 (released), since the release path is otherwise never driven.
+local ETHOS = nil
+for i, a in ipairs(arg or {}) do
+  if a == "--self-test" then SELF_TEST = true end
+  if a == "--ethos" then ETHOS = arg[i + 1] end
 end
+local ETHOS_MAJOR, ETHOS_MINOR, ETHOS_REVISION
+if ETHOS then ETHOS_MAJOR, ETHOS_MINOR, ETHOS_REVISION = ETHOS:match("^(%d+)%.(%d+)%.(%d+)$") end
+assert(not ETHOS or ETHOS_MAJOR, "--ethos takes X.Y.Z")
+-- Stated here from the release, not read from lib/ethos_version.lua: the harness checks that
+-- module, so it must not take its answer from it.
+local RELEASES_FIELD_LAYOUT = ETHOS ~= nil
+  and (tonumber(ETHOS_MAJOR) > 26
+    or (tonumber(ETHOS_MAJOR) == 26 and (tonumber(ETHOS_MINOR) > 2
+      or (tonumber(ETHOS_MINOR) == 2 and tonumber(ETHOS_REVISION) >= 2))))
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -114,7 +129,12 @@ _G.system = {
   -- reports protocol 0 (NONE), which disables all of them -- so without this
   -- the ESC Tools tile press below is a no-op and the page never opens. The
   -- guard's own isSimulation() branch enables every tile and sends no read.
-  getVersion = function() return {simulation = true, radio = {name = "stub"}} end,
+  getVersion = function()
+    if ETHOS then
+      return {simulation = true, major = tonumber(ETHOS_MAJOR), minor = tonumber(ETHOS_MINOR), revision = tonumber(ETHOS_REVISION)}
+    end
+    return {simulation = true, radio = {name = "stub"}}
+  end,
   registerSystemTool = function(tool) registeredTool = tool return tool end,
   getMemoryUsage = function() return {} end,
   formatBytes = function(n) return tostring(n) end,
@@ -560,8 +580,13 @@ local function analyse(m, n)
   for i = 1, n do
     check(string.format("cycle %d  releases the session modules (%d left)", i, m.stale[i]),
       m.stale[i] == 0, m.stale[i] .. " still in package.loaded")
-    check(string.format("cycle %d  keeps field_layout loaded (%d)", i, m.fieldLayout[i]),
-      m.fieldLayout[i] == m.fieldLayout[1] and m.fieldLayout[1] == 1)
+    if RELEASES_FIELD_LAYOUT then
+      check(string.format("cycle %d  releases field_layout on close, Ethos %s (%d loaded)", i, ETHOS, m.fieldLayout[i]),
+        m.fieldLayout[i] == 0)
+    else
+      check(string.format("cycle %d  keeps field_layout loaded (%d)", i, m.fieldLayout[i]),
+        m.fieldLayout[i] == m.fieldLayout[1] and m.fieldLayout[1] == 1)
+    end
   end
   for i = 2, n do
     check(string.format("cycle %d  no new reachable tables (%d)", i, m.tables[i]),
@@ -669,6 +694,22 @@ if SELF_TEST then
   out("SELF-TEST PASSED -- the census checks go red when form widget allocations are retained")
 
   checks, failures = pass1Checks, pass1Failures
+end
+
+-- The release path: the same cycles on each side of the Ethos version where field_layout is released. Each
+-- runs in its own process, since the module tree is loaded once per process.
+if not ETHOS then
+  local lua = os.getenv("LUA") or arg[-1] or "lua5.4"
+  for _, version in ipairs({"26.2.1", "26.2.2"}) do
+    -- As verify_theme_contract.lua does it: the interpreter unquoted, the script quoted (cmd.exe refuses a
+    -- quoted interpreter path that starts with a slash).
+    local pipe = assert(io.popen(string.format('%s "%s" --ethos %s 2>&1', lua, arg[0], version)))
+    local text = pipe:read("a")
+    pipe:close()
+    local passed = text:find("ALL CHECKS PASSED", 1, true) ~= nil
+    check(string.format("the cycles pass on Ethos %s (%s)", version,
+      version == "26.2.2" and "field_layout released" or "field_layout kept"), passed, (not passed) and text:sub(-600) or nil)
+  end
 end
 
 -- The verdict is pass 1's: without --self-test, pass 2 never ran; with it,

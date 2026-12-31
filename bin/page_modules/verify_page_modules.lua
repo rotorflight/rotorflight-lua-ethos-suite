@@ -192,6 +192,17 @@ check("a HELD_BY key is kept while its holder is loaded", package.loaded[heldKey
 package.loaded[holderKey] = nil
 pageModules.release({heldKey})
 check("a HELD_BY key is released once its holder is gone", package.loaded[heldKey] == nil)
+-- field_layout is held by esc_forward_vendor (#3006). No release list names it today: tool close releases it
+-- from Ethos 26.2.2 on (app/tool.lua). If a page list ever names it, the holder keeps it, as for any key here.
+local layoutKey = "rfsuite.app.field_layout"
+local layoutHolder = HELD_BY[layoutKey]
+package.loaded[layoutKey] = {}
+package.loaded[layoutHolder] = {}
+pageModules.release({layoutKey})
+check("field_layout is kept while esc_forward_vendor holds it", package.loaded[layoutKey] ~= nil)
+package.loaded[layoutHolder] = nil
+pageModules.release({layoutKey})
+check("field_layout is released once esc_forward_vendor is gone", package.loaded[layoutKey] == nil)
 pageModules.release(nil)
 check("release(nil) does nothing", true)
 package.loaded["rfsuite.lib.test_shared"] = nil
