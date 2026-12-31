@@ -34,6 +34,13 @@ end
 check("the dashboard widget is registered", def ~= nil)
 if def then
   check("the registration has destroy", type(def.destroy) == "function")
+  -- Ethos can call any handler with no widget: when create() failed, and at times during a
+  -- script reload (FrSkyRC/ETHOS-Feedback-Community#6526).
+  for _, name in ipairs({"read", "write", "configure", "wakeup", "paint", "event", "close"}) do
+    local called, result = pcall(def[name], nil)
+    check(name .. " without a widget raises nothing" .. (called and "" or (": " .. tostring(result))), called)
+  end
+  check("event without a widget is not consumed", select(2, pcall(def.event, nil)) == false)
   -- Ethos may call destroy with no widget (reported for the Wingflight port). That must
   -- not fail, and must not close a widget that is still on the screen: which one was
   -- deleted is not known then.

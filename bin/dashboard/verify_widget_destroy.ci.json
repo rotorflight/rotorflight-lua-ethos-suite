@@ -3,5 +3,5 @@
   "name": "The dashboard widget releases its subscriptions when Ethos destroys it",
   "step": "Check the dashboard widget releases its subscriptions on destroy",
   "script": "bin/dashboard/verify_widget_destroy.lua",
-  "rationale": "Ethos calls a widget's destroy when it is deleted or replaced, not close (issue #3002). Without destroy registered the dashboard keeps its session, task and settings subscriptions after a model change or a replacement, and the old widget keeps running on every update. The harness checks the registration and that destroy removes the three subscriptions."
+  "rationale": "Ethos calls a widget's destroy when it is deleted or replaced, not close (issue #3002). Without destroy registered the dashboard keeps its session, task and settings subscriptions after a model change or a replacement, and the old widget keeps running on every update. The harness checks the registration and that destroy removes the three subscriptions. It also calls every handler without a widget, as Ethos does when create() failed (FrSkyRC/ETHOS-Feedback-Community#6526): none may raise an error."
 }
