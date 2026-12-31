@@ -15451,14 +15451,14 @@
         "english": "This theme is written for a newer RFSuite. Some of it may not work.",
         "max_length": 72,
         "needs_translation": false,
-        "reverse_text": false,
+        "reverse_text": true,
         "translation": "ערכת הנושא נכתבה ל-RFSuite חדשה יותר. ייתכן שחלק ממנה לא יעבוד."
       },
       "theme_later_contract_short": {
         "english": "Theme for a newer RFSuite",
         "max_length": 32,
         "needs_translation": false,
-        "reverse_text": false,
+        "reverse_text": true,
         "translation": "ערכת נושא ל-RFSuite חדשה יותר"
       },
       "throttle": {

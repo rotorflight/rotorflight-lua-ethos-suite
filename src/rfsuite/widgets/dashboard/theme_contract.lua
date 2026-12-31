@@ -43,8 +43,12 @@ local WEAK = {__mode = "v"}
 -- There is one flight controller, so every theme and every dashboard reads the same table.
 local state = {units = {}, fuelLevels = {low = 30, critical = 15}}
 
+-- The settings of each theme as the dashboard read them last, by the key of the theme.
+local preferences = {}
+
 --- Brings suite.state up to date. The dashboard calls it before it calls a theme.
 function contract.refresh(widget)
+  if widget.dashboardPrefsTheme then preferences[widget.dashboardPrefsTheme] = widget.dashboardPrefsValues end
   local general = widget.settingsSnapshot and widget.settingsSnapshot.general or {}
   local stats = widget.modelStats or {}
   local battery = widget.batteryConfig or {}
@@ -214,6 +218,16 @@ function contract.create(context, path, dir, settings)
     asked[file] = nil
     pictures[file] = {picture = picture, paint = paints}
     return picture
+  end
+
+  -- The settings page reads what stands in its fields. On the dashboard a theme reads its own settings: Ethos can
+  -- pause one of its files, and a phase with another theme is painted meanwhile.
+  if not settings then
+    local own = path:match("^system/(.*)") or path
+    function suite.getPreference(key)
+      local values = preferences[own]
+      return values and values[key]
+    end
   end
 
   -- Room is made between the dashboard's paints, so pictures are the dashboard's alone.

@@ -15487,14 +15487,14 @@
         "translation": "ערכת נושא ל-RFSuite חדשה יותר",
         "needs_translation": false,
         "max_length": 32,
-        "reverse_text": false
+        "reverse_text": true
       },
       "theme_later_contract": {
         "english": "This theme is written for a newer RFSuite. Some of it may not work.",
         "translation": "ערכת הנושא נכתבה ל-RFSuite חדשה יותר. ייתכן שחלק ממנה לא יעבוד.",
         "needs_translation": false,
         "max_length": 72,
-        "reverse_text": false
+        "reverse_text": true
       },
       "startup_unsupported_version": {
         "english": "Unsupported firmware",

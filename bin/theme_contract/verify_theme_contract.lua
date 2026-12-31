@@ -66,7 +66,8 @@ local MUTATIONS = {
   {"no saving of half a page", PAGE, "headerHandle.setSaveEnabled(complete)", "headerHandle.setSaveEnabled(true)"},
   {"telling where the theme is chosen", THEMES, "if not declared or not", "if true or"},
   {"telling of a later contract alone", THEMES, 'if not declared or not assert(loadfile("widgets/dashboard/theme_contract.lua"))().isLater(declared) then', "if not declared then"},
-  {"other themes' manifests on the settings page", DECLARED, [[not line:find("^%s*%-%-") and line:find("contract%s*=") ~= nil]], "true"},
+  {"other themes' manifests on the settings page", DECLARED, [[not line:find("^%s*%-%-") and line:find("contract", 1, true) ~= nil]], "true"},
+  {"a declaration over two lines", DECLARED, 'line:find("contract", 1, true)', 'line:find("contract%s*=")'},
   {"manifests that only speak of a contract", DECLARED, [[not line:find("^%s*%-%-") and]], ""},
   {"a failure of another phase", DASHBOARD, "  widget.themePainting, widget.themeTouchKey = nil, nil\n", "  widget.themePainting, widget.themeTouchKey, widget.themeFailed = nil, nil, nil\n"},
   {"a number on the settings page", DECLARED, 'return type(contract) == "number" and contract or nil', "return contract and 1 or nil"},
@@ -116,6 +117,9 @@ local MUTATIONS = {
   {"paints that take turns", CONTRACT, "if box > widget.themePaintBox then", "if box ~= widget.themePaintBox then"},
   {"a paint that gets on", CONTRACT, "if box > widget.themePaintBox then widget.themePaints, widget.themePaintBox = 0, box end", "widget.themePaintBox = box"},
   {"all attempts for a box that was reached", CONTRACT, "widget.themePaints, widget.themePaintBox = 0, box end", "widget.themePaints, widget.themePaintBox = math.max(widget.themePaints - 1, 0), box end"},
+  {"its own settings for each theme", CONTRACT, "if not settings then", "if false then"},
+  {"the settings page's own values", CONTRACT, "if not settings then", "if true then"},
+  {"settings that were changed", CONTRACT, "if widget.dashboardPrefsTheme then", "if widget.dashboardPrefsTheme and not preferences[widget.dashboardPrefsTheme] then"},
   {"saving only on the settings page", CONTRACT, "settings and dashboard.savePreference or nil", "dashboard.savePreference"},
   {"suite for the settings page", PAGE, "return assert(loadfile(theme.configure))(suite) end", "return assert(loadfile(theme.configure))() end"},
 }
@@ -189,6 +193,12 @@ local FILES = {
   ["other-kind/init.lua"] = 'local contract = 1 return {contract = "none", preflight = "ground.lua"}',
   ["lines/init.lua"] = 'return {\n  name = "A--B", contract = -- the first\n    1,\n  preflight = "ground.lua",\n}',
   ["lines/configure.lua"] = 'T.linesSuite = ... return {configure = function() end}',
+  ["apart/init.lua"] = 'return {\n  contract\n    = 1,\n  preflight = "ground.lua",\n}',
+  ["apart/configure.lua"] = 'T.apartSuite = ... return {configure = function() end}',
+  ["quoted/init.lua"] = 'return {["contract"] = 1, preflight = "ground.lua"}',
+  ["quoted/configure.lua"] = 'T.quotedSuite = ... return {configure = function() end}',
+  ["late/init.lua"] = 'return {contract = 1, preflight = "ground.lua", inflight = "ground.lua", postflight = "ground.lua"}',
+  ["late/ground.lua"] = 'local suite = ... if T.pauseLate then T.pauseLate = false coroutine.yield() end T.lateSetting = suite.getPreference("v") return {boxes = {}}',
   ["other-kind/configure.lua"] = 'T.otherKind = select("#", ...) return {configure = function() end}',
   ["later/init.lua"] = 'return {contract = 2, preflight = "ground.lua", inflight = "ground.lua", postflight = "ground.lua"}',
   ["later/ground.lua"] = [[
@@ -1146,6 +1156,10 @@ do
   check(ok and T.otherKind == 0, "nor is one that is no number", err or T.otherKind)
   ok, err = openPage("lines")
   check(ok and T.linesSuite and T.linesSuite.contract == 1, "a contract is found however it is written", err)
+  ok, err = openPage("apart")
+  check(ok and T.apartSuite and T.apartSuite.contract == 1, "also over two lines", err)
+  ok, err = openPage("quoted")
+  check(ok and T.quotedSuite and T.quotedSuite.contract == 1, "and with its name in quotes", err)
   ok, err = openPage("inch")
   check(ok and T.inchSuite and T.inchSuite.contract == 1, "whatever else stands in its line", err)
   ok, err = openPage("mine")
@@ -1357,6 +1371,51 @@ for _, how in ipairs({"another dashboard goes", "the radio's theme changes", "an
     end
     lcd.darkMode = hDark
   end
+end
+
+-- A theme reads its own settings, also where Ethos pauses one of its files and a phase with another theme is
+-- painted or prepared meanwhile. A dashboard paints meanwhile only while it is warm: where the theme itself was
+-- loaded before, for the phase in front.
+for _, how in ipairs({"its own dashboard paints", "a second dashboard prepares"}) do
+  local D = dashboard({dashboard = {use_same_theme = false, theme_preflight = "user/mine", theme_inflight = "user/late", theme_postflight = "user/late"},
+    ["dashboard.user/mine"] = {v = 99}, ["dashboard.user/late"] = {v = 7}})
+  local other = how == "a second dashboard prepares" and D.create()
+  local function run(fields)
+    D.session(fields)
+    for _ = 1, 12 do D.tick() if other then D.call2(other, "wakeup") D.call2(other, "paint") end end
+  end
+  run()
+  run({isArmed = true, flightState = "inflight"})
+  local first = T.lateSetting
+  T.pauseLate, T.lateSetting = true, nil
+  D.session({isArmed = false, flightState = "postflight"})
+  local paused
+  for _ = 1, 8 do
+    H.advance(0.05)
+    local _, co = D.call("wakeup")
+    paused = co
+    if paused then break end
+  end
+  D.session({isArmed = false, flightState = "preflight"})
+  if other then
+    for _ = 1, 4 do H.advance(0.05) D.call2(other, "wakeup") end
+  else
+    D.call("paint")
+  end
+  D.resume(paused)
+  check(paused and tonumber(first) == 7 and tonumber(T.lateSetting) == 7 and D.err == nil,
+    "a file that was paused reads the settings of its own theme when " .. how .. " another one", D.err or T.lateSetting)
+end
+do
+  local D = dashboard(chosen("mine", {["dashboard.user/mine"] = {v = 7}}))
+  D.session()
+  D.tick(12)
+  local before, changed = T.atLoad.setting, D.requireModule("lib/settings_store.lua").load()
+  changed["dashboard.user/mine"] = {v = 8}
+  D.bus.publish("settings.update", changed)
+  D.tick(12)
+  check(tonumber(before) == 7 and tonumber(T.atLoad.setting) == 8 and tonumber(T.suite.getPreference("v")) == 8 and D.err == nil,
+    "and what the pilot changed", D.err or T.atLoad.setting)
 end
 
 -- What the pilot opens over a theme is not the theme's: a paint that is stopped in it does not count, and goes
