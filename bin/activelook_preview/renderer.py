@@ -79,7 +79,9 @@ class WidgetRenderer:
             value = sensors.get(key)
             return value if type(value) in (int, float) and math.isfinite(value) else None
         snapshot = {key: number(key) for key in ("voltage", "current", "consumption", "tempEsc", "tempMcu", "rpm", "governorState", "throttlePercent", "escSignature", "escStatusWord")}
-        snapshot.update(connected=sensors.get("connected", True) is True, isArmed=sensors.get("armed") is True,
+        # An arm state the request does not carry is unread (None), not disarmed (#2991).
+        armed = sensors.get("armed")
+        snapshot.update(connected=sensors.get("connected", True) is True, isArmed=armed if type(armed) is bool else None,
                         fuelPercent=number("fuel"), linkQuality=number("link"), linkQualityIsPercent=sensors.get("linkPercent") is True, timerLive=number("timer"), timerSession=number("timer"),
                         batteryConfig={"cellCount": number("cellCount")}, smartfuelModelType=number("modelType"))
         cfg = {"activelook": settings.get("activelook", {}), "general": settings.get("general", {}), "events": settings.get("events", {})}
