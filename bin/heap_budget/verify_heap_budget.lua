@@ -38,7 +38,9 @@ local BUDGET = { -- kB, lua5.4 64 bit
   ["background task, connected"] = 930,
   -- Raised from 1295 (#2973): the measured 1294.5 kB left no margin; the splash state on the
   -- widget and the rebuild code add about 3 kB.
-  ["dashboard"] = 1260,
+  -- Raised from 1260 (#3029): master measures 1261.1 kB here and the paint-retry flag adds
+  -- 0.8 kB, 1261.9 kB with it. Margin 10 kB, as for the scene behind a flight (#2997).
+  ["dashboard"] = 1272,
   ["tool opened over the dashboard"] = 1095,
   ["highest page"] = 2020,
   ["menu after every page"] = 1820,
