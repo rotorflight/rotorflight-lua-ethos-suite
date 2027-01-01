@@ -142,7 +142,8 @@ do
       and background:find("  registerSubtasks()", 1, true) ~= nil
       and select(2, background:gsub("\n  registerSubtasks()", "")) == 3,
     select(2, background:gsub("\n  registerSubtasks()", "")) .. " call sites")
-  -- Four: the bytecode pass (#2977) also listens to session.update, to know whether the model is armed.
+  -- Four: one on session.update, for the bytecode pass (#2977: is the model armed) and for the
+  -- load of the Tune Advisor capture at the first disarm (#2976).
   check("the task keeps its four bus subscriptions",
     select(2, background:gsub("bus%.subscribe%(", "")) == 4)
   check("taskInit still loads sim_sensors only in the simulator",
