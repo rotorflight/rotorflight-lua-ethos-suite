@@ -981,10 +981,6 @@ function PageRuntime:performSave(focusFn)
     return
   end
 
-  -- The data as it is sent. A value the pilot changes while the save runs is not part of
-  -- it: the saved state is this copy, so that change still counts as unsaved (#2935).
-  local sentData = cloneValue(self.data)
-
   -- rebootIfChanged: worked out now, while cleanData still holds what was read
   -- (commitSave() replaces it before rebootRequested() runs)
   local changedReboot = false
@@ -1077,8 +1073,50 @@ function PageRuntime:performSave(focusFn)
   -- the old fire-and-forget, which closed the dialog and reported the save
   -- finished while the board was still booting: the pilot could not tell "saved"
   -- from "rebooting", and a page left open kept showing the pre-restart values.
+  -- What each source's write sent, taken as its payload is built (#2935): a value the pilot
+  -- changes later in the save is not part of it, and still counts as unsaved. Keyed by source
+  -- index; a retried write takes its snapshot again.
+  local sentBySource = {}
+
+  local function outcomeSet(source)
+    local set = {}
+    local fields = source and source.mspModule and source.mspModule.OUTCOME_FIELDS or {}
+    for _, key in ipairs(fields) do set[key] = true end
+    return set
+  end
+
+  -- The saved state of one source: what its write sent. The keys its write or reply wrote back
+  -- (the codec's OUTCOME_FIELDS, and any key the page has that the write did not send) take
+  -- the page's value: that is the FC's answer, not a change the pilot made.
+  local function savedSource(sent, live, outcome)
+    if sent == nil then return cloneValue(live) end
+    local clean = sent  -- a private copy taken when the write was built; used only here
+    if type(live) == "table" then
+      for key, value in pairs(live) do
+        if clean[key] == nil or outcome[key] then clean[key] = cloneValue(value) end
+      end
+    end
+    for key in pairs(outcome) do
+      if type(live) ~= "table" or live[key] == nil then clean[key] = nil end
+    end
+    return clean
+  end
+
+  local function savedState()
+    if self_.singleSource then
+      return savedSource(sentBySource[1], self_.data, outcomeSet(self_.sources[1]))
+    end
+    local clean = cloneValue(self_.data)
+    for index, source in ipairs(self_.sources) do
+      if sentBySource[index] ~= nil then
+        clean[source.key] = savedSource(sentBySource[index], self_.data[source.key], outcomeSet(source))
+      end
+    end
+    return clean
+  end
+
   local function commitSave()
-    if not self_.disposed then self_.cleanData = sentData end
+    if not self_.disposed then self_.cleanData = savedState() end
     -- Dirty against the saved state: a change made during the save stays unsaved (#2935).
     self_:refreshDirty()
     self_:updateSaveEnabled()
@@ -1230,6 +1268,9 @@ function PageRuntime:performSave(focusFn)
     end
 
     local values = self_.singleSource and self_.data or self_.data[source.key]
+    -- What this write sends, before the codec builds it: the codec writes its outcome into the
+    -- same table (see savedState above).
+    sentBySource[index] = cloneValue(values)
 
     -- A codec may decline to build a message. lib/msp_governor_profile.lua
     -- does exactly that when its table is missing a field, because the
