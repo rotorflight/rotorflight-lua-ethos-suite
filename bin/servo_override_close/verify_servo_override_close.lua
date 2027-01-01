@@ -1,20 +1,18 @@
--- Behaviour check for Issue #3008: the PWM servo page must list only the PWM outputs,
--- and must write each one raw (MSP_SET_SERVO_CONFIG, cmd 124).
+-- Behaviour check for Issue #3008: closing the tool from a servo editor must switch the
+-- list's servo override off. The list holds it on with the write-all (cmd 196) at
+-- OVERRIDE_CENTER; the close must send cmd 196 with OVERRIDE_OFF (2001).
 --
 -- Run it:
---     lua5.4 bin/pwm_servo_write/verify_pwm_servo_write.lua
+--     lua5.4 bin/servo_override_close/verify_servo_override_close.lua
 --
 -- What it drives, and why:
---   * The real app/pages/servos_pwm.lua, the real app/page_runtime.lua, the real
---     app/servo_bus_guard.lua and the real MSP servo-config module. Status, mixer
---     and serial-config reads are stubs that the scenario answers; the servo-config
---     write builders are the real ones, so the command number and the index in the
---     payload are the ones the firmware would receive.
---   * Three bench layouts. No bus port: PWM servos only. A FBUS port or an SBUS port
---     with bus channels in servo_count: the list must show the PWM outputs only.
---   * Against unpatched master the list shows the packed count (16 tiles in the bus
---     layout), and every save is written with cmd 212 and the packed index, which the
---     firmware translates to a bus servo.
+--   * The real app/pages/servos_pwm.lua and app/pages/servos_bus.lua, the real
+--     app/page_runtime.lua and the real MSP servo-override module. Status, mixer and
+--     serial-config reads are stubs that the scenario answers.
+--   * For each page: the override is turned on in the list, the editor opens over it,
+--     and the cleanup handler the tool installed is called, as the tool does on close.
+--   * The check reads the value of each write-all from its payload, so an OVERRIDE_CENTER
+--     write (or a restart of the keeper) cannot pass for the override-off write.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -264,10 +262,17 @@ end
 -- slot to the page runtime, so a tool close from the editor must still switch the
 -- override off. Without that, 12.09 keeps the servos at centre while disarmed.
 
-local function writeAllCount()
+local OVERRIDE_CENTER, OVERRIDE_OFF = 0, 2001
+
+-- The value a write-all carries: the first U16 of the payload, little-endian (writeU16).
+local function writeAllValue(m)
+  return (m.payload[1] or 0) + 256 * (m.payload[2] or 0)
+end
+
+local function writeAllCount(value)
   local n = 0
   for _, m in ipairs(sent) do
-    if m.command == 196 and m.isWrite then n = n + 1 end
+    if m.command == 196 and m.isWrite and writeAllValue(m) == value then n = n + 1 end
   end
   return n
 end
@@ -277,7 +282,7 @@ local function openListWithCleanup(closePage, servoCount, ports)
   sent, tiles, dialogs, lastHeaderOpts, runtimeRef, currentWake = {}, {}, {}, nil, nil, nil
   cleanupHandler = nil
   assert(loadfile("lib/bus.lua"))().publish("session.update", {connected = true, mcuId = "TEST-MCU", handshake = {mcuId = true, apiVersion = true}})
-  page.open({
+  closePage.open({
     onBack = function() end,
     setWakeupHandler = function(fn) currentWake = fn end,
     setCleanupHandler = function(fn) cleanupHandler = fn end,
@@ -304,8 +309,8 @@ local function runCloseScenario(label, closePage)
     end
   end
   runWakeups(2)
-  local onBefore = writeAllCount()
-  check("the override is on in the list", onBefore > 0, "write-all sent: " .. onBefore)
+  local onBefore = writeAllCount(OVERRIDE_CENTER)
+  check("the override is on in the list", onBefore > 0, "write-all at centre sent: " .. onBefore)
   check("the list installed a cleanup handler", type(cleanupHandler) == "function")
 
   tiles[1].press()
@@ -316,13 +321,13 @@ local function runCloseScenario(label, closePage)
   check("the editor opens over the list", runtimeRef ~= nil)
 
   -- Tool close from the editor: the tool calls whatever cleanup handler is installed.
-  local before = writeAllCount()
+  local before = writeAllCount(OVERRIDE_OFF)
   if cleanupHandler then cleanupHandler() end
   runWakeups(2)
-  local offSent = writeAllCount() - before
+  local offSent = writeAllCount(OVERRIDE_OFF) - before
   check("closing the tool from the editor switches the override off",
     offSent >= 1,
-    "write-all sent on close: " .. offSent)
+    "write-all at off sent on close: " .. offSent)
 
 end
 

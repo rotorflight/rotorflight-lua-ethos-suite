@@ -24,6 +24,7 @@ local overrideKeeper = requireModule("lib/override_keeper.lua")
 local status = requireModule("lib/msp_status.lua")
 local serialConfig = requireModule("lib/msp_serial_config.lua")
 local servoBusGuard = requireModule("app/servo_bus_guard.lua")
+local servoListOverride = requireModule("app/servo_list_override.lua").new(servoOverride)
 
 local PAGE_TITLE = "@i18n(app.modules.servos.pwm)@"
 local MSG_LOADING_TITLE = "@i18n(app.msg_loading)@"
@@ -138,28 +139,6 @@ local function pwmServoModule(index)
   }
 end
 
--- The editor's page runtime replaces the cleanup slot with its own dispose, which
--- drops the list's cleanup. That cleanup switches the list's override off when the
--- tool closes, so it runs here after the editor's dispose (#3008). A nil argument
--- (the runtime clearing the slot) is passed on unchanged.
-local function listCleanupKeeper(opts, listState)
-  return function(fn)
-    if not opts.setCleanupHandler then return end
-    if fn == nil then
-      opts.setCleanupHandler(nil)
-      return
-    end
-    opts.setCleanupHandler(function()
-      fn()
-      if listState.inOverride then
-        listState.keeper:stop()
-        publishOverrideAll(servoOverride.OVERRIDE_OFF)
-        listState.inOverride = false
-      end
-    end)
-  end
-end
-
 local function openEditor(opts, listState, row)
   local inheritedOverride = listState.inOverride == true
   local inOverride = inheritedOverride
@@ -172,9 +151,7 @@ local function openEditor(opts, listState, row)
 
   local function disableOverride()
     if listState.inOverride then
-      listState.keeper:stop()
-      publishOverrideAll(servoOverride.OVERRIDE_OFF)
-      listState.inOverride = false
+      servoListOverride.release(listState)
     else
       keeper:stop()
       publishOverride(index, servoOverride.OVERRIDE_OFF)
@@ -199,7 +176,7 @@ local function openEditor(opts, listState, row)
       setEventHandler = opts.setEventHandler,
       setWakeupHandler = opts.setWakeupHandler,
       setPaintHandler = opts.setPaintHandler,
-      setCleanupHandler = listCleanupKeeper(opts, listState),
+      setCleanupHandler = servoListOverride.keepCleanup(opts, listState),
     },
     profileField = "none",
     onLoaded = function()
@@ -310,9 +287,7 @@ openList = function(opts, listState)
 
   local function leaveList()
     if listState.inOverride then
-      listState.keeper:stop()
-      publishOverrideAll(servoOverride.OVERRIDE_OFF)
-      listState.inOverride = false
+      servoListOverride.release(listState)
       bus.publish("msp.request", eeprom.buildWriteMessage())
     end
     releaseListModules()
@@ -332,9 +307,7 @@ openList = function(opts, listState)
         buttons = {
           {label = BTN_OK, action = function()
             if listState.inOverride then
-              listState.keeper:stop()
-              publishOverrideAll(servoOverride.OVERRIDE_OFF)
-              listState.inOverride = false
+              servoListOverride.release(listState)
               bus.publish("msp.request", eeprom.buildWriteMessage())
             else
               listState.keeper:start()
@@ -371,13 +344,7 @@ openList = function(opts, listState)
   end
   if opts.setPaintHandler then opts.setPaintHandler(nil) end
   if opts.setCleanupHandler then
-    opts.setCleanupHandler(function()
-      if listState.inOverride then
-        listState.keeper:stop()
-        publishOverrideAll(servoOverride.OVERRIDE_OFF)
-        listState.inOverride = false
-      end
-    end)
+    opts.setCleanupHandler(function() servoListOverride.release(listState) end)
   end
 
   local windowWidth, windowHeight = lcd.getWindowSize()
