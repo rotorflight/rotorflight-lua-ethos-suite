@@ -2294,8 +2294,18 @@ local function consumeTouchEvents()
   if TOUCH_END then system.killEvents(TOUCH_END) end
 end
 
+-- Ethos takes the focus away from a widget after 10 seconds without a touch or key
+-- press; lcd.resetFocusTimeout() restarts that count. PAGE, the toolbar keys and Exit
+-- reach the dashboard only while it has focus, so the count is restarted by every
+-- input and while an overlay the pilot works with is open (toolbar, info panel,
+-- battery picker). On an idle dashboard the count runs out as before.
+local function keepFocusAlive()
+  if lcd.resetFocusTimeout then lcd.resetFocusTimeout() end
+end
+
 local function event(widget, category, value, x, y)
   if widget == nil then return false end
+  if category == EVT_KEY or category == EVT_TOUCH then keepFocusAlive() end
   if category == EVT_KEY then invalidateWidget(widget) end
   if widget.gestureConsumeUntilTouchEnd and category == EVT_TOUCH then
     local now = clock()
@@ -2593,6 +2603,10 @@ local function wakeup(widget)
     else
       invalidateWidget(widget)
     end
+  end
+
+  if widget.toolbarVisible or widget.infoPanelVisible or widget.batteryPicker then
+    keepFocusAlive()
   end
 
   if widget.toolbarVisible then
