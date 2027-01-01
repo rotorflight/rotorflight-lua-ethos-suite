@@ -188,6 +188,7 @@ local realGating = assert(loadfile(ROOT .. "/src/rfsuite/app/armed_gating.lua"))
 local env
 local realMenuData = nil
 local moduleStubs = {}
+local toolTarget = {take = function() return nil end}
 local function stubModule(path)
   if path == "app/armed_gating.lua" then return realGating end
   if path == "app/menu_data.lua" then
@@ -198,7 +199,8 @@ local function stubModule(path)
     return realMenuData
   end
   -- A plain open of the tool has no jump target waiting: the root is what create() opens.
-  if path == "lib/tool_target.lua" then return {take = function() return nil end} end
+  -- Section 9 sets take() to hand over a jump.
+  if path == "lib/tool_target.lua" then return toolTarget end
   if not moduleStubs[path] then
     moduleStubs[path] = setmetatable({}, stubIndex)
   end
@@ -219,6 +221,7 @@ end
 
 local captured = {}
 stubModule("app/menu_container.lua").openRoot = function(_, rootEntries, _, _, _, _, menus, _, armedState)
+  captured.rootOpened = (captured.rootOpened or 0) + 1
   captured.rootEntries = rootEntries
   captured.menus = menus
   captured.armedState = armedState
@@ -485,6 +488,41 @@ if ROOT_ENTRIES and MENUS then
     eq("Advanced again: setup_menu open", MENUS.setup_menu.lockedWhileArmed, false)
   end
 end
+
+--------------------------------------------------------------------
+-- 9. A toolbar jump that fails part way: the page it opened is cleaned up before
+--    the root replaces it, and the root still opens (#2999 review)
+--------------------------------------------------------------------
+
+local cleaned = 0
+stubModule("app/menu_container.lua").openTarget = function(_, _, _, _, _, _, _, setCleanupHandler)
+  setCleanupHandler(function() cleaned = cleaned + 1 end)
+  error("the jumped-to page failed to build")
+end
+local pendingJump = {script = "app/pages/failing.lua"}
+toolTarget.take = function()
+  local taken = pendingJump
+  pendingJump = nil
+  return taken
+end
+local rootBefore = captured.rootOpened or 0
+registeredTool.create()
+registeredTool.wakeup({})
+check("a failed jump runs the failed page's cleanup once", cleaned == 1, "cleaned=" .. cleaned)
+check("a failed jump still opens the root", (captured.rootOpened or 0) == rootBefore + 1,
+  "root opened " .. ((captured.rootOpened or 0) - rootBefore) .. " times")
+
+-- The same when that cleanup raises: the error is reported, and the root still opens.
+stubModule("app/menu_container.lua").openTarget = function(_, _, _, _, _, _, _, setCleanupHandler)
+  setCleanupHandler(function() error("cleanup failed") end)
+  error("the jumped-to page failed to build")
+end
+pendingJump = {script = "app/pages/failing.lua"}
+rootBefore = captured.rootOpened or 0
+registeredTool.create()
+registeredTool.wakeup({})
+check("a cleanup that raises still lets the root open", (captured.rootOpened or 0) == rootBefore + 1,
+  "root opened " .. ((captured.rootOpened or 0) - rootBefore) .. " times")
 
 --------------------------------------------------------------------
 -- Result

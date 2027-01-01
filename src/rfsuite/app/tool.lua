@@ -444,6 +444,15 @@ local function openPendingJump()
   local menuContainerModule = ensureMenuContainer()
   local opened = pcall(menuContainerModule.openTarget, ensureNav(), MENUS, ROOT_ENTRIES, jump, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, taskGuard, function() return sessionArmed end)
   if not opened then
+    -- The page the failed jump opened may have installed a cleanup (its session
+    -- subscriptions). The root would drop it without running it, so run it first.
+    -- Its own error is reported and does not stop the root from opening.
+    local cleanup = currentCleanupHandler
+    currentCleanupHandler = nil
+    if cleanup then
+      local cleanupOk, cleanupErr = pcall(cleanup)
+      if not cleanupOk then print("tool: cleanup of a failed jump: " .. tostring(cleanupErr)) end
+    end
     -- The failed jump may have pushed its frame: the root starts a clean stack.
     ensureNav().clear()
     menuContainerModule.openRoot(ensureNav(), ROOT_ENTRIES, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, MENUS, taskGuard, function() return sessionArmed end)

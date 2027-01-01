@@ -701,6 +701,12 @@ function menu_container.openTarget(nav, menus, rootEntries, target, setEventHand
   local function back()
     local hadFrame, parent = nav.pop()
     if not hadFrame then
+      -- The page's Info button asked for Info on the way out (app/header.lua). With no
+      -- frame to return to, the root is built and it opens Info, as on every screen.
+      if header.infoRequestPending() then
+        openBack(nil)
+        return
+      end
       system.exit()
       return
     end
