@@ -267,8 +267,13 @@ local function visit(entries, menus)
       call(tool.event, {}, EVT_CLOSE, 0, 0, 0)
       ticks(3, true)
       if perVisit and e.script then
-        local after
-        for n = 1, 6 do
+        -- Visits 3 to 7 may add at most MAX_GROWTH_PER_PAGE. A cache that fills slowly settles,
+        -- a leak goes on (#2986): when a page grows there, four more visits decide. On Lua 5.4.8
+        -- one page settles one window later than on 5.4.6 (+1.1 kB, then +0.1, then 0).
+        local after, firstWindow
+        local last, n = 6, 0
+        while n < last do
+          n = n + 1
           local now, entry = visible(entries), nil
           for j, x in ipairs(now) do if x == e then entry = buttons[#buttons - #now + j] end end
           if not (entry and entry.press) then
@@ -281,8 +286,14 @@ local function visit(entries, menus)
           call(tool.event, {}, EVT_CLOSE, 0, 0, 0)
           ticks(3, true)
           if n == 2 then after = heap()
-          elseif n == 6 and heap() - after > MAX_GROWTH_PER_PAGE then
-            growing[e.script] = string.format("%s %+.1f kB", e.script, heap() - after)
+          elseif n == 6 then
+            local grown = heap() - after
+            if grown > MAX_GROWTH_PER_PAGE then firstWindow, after, last = grown, heap(), 10 end
+          elseif n == 10 then
+            local grown = heap() - after
+            if grown > MAX_GROWTH_PER_PAGE then
+              growing[e.script] = string.format("%s %+.1f kB, then %+.1f kB", e.script, firstWindow, grown)
+            end
           end
         end
       end
