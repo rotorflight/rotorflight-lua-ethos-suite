@@ -39,9 +39,14 @@ therefore re-sends the current value four times a second while the override is e
 Without that the motor would stop by itself about a second after you let go of the wheel,
 which reads as an intermittent fault.
 
+A re-send carries the value it was built with. If an answer is lost, the radio does not send
+that old value again after you have moved the wheel: the next refresh sends the value you have
+now. A lost zero is different and is repeated, since it is the one that has to arrive.
+
 **Leaving the page releases the motor.** Back, a page switch and closing the tool all run
 the same release, and it names *every* motor the page could have touched - not only the
-selected one - because the pilot may have moved between them in between.
+selected one - because the pilot may have moved between them in between. The selected motor's
+zero goes first, since the flight controller has one deadline for all the motors.
 
 **An armed model cannot be overridden at all.** The firmware ignores the write outright
 while armed (`motors.c`, `setMotorOverride` checks the arming flag first). The switch is

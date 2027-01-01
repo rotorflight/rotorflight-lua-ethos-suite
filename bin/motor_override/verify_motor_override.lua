@@ -916,6 +916,72 @@ do
     "motor 1 = " .. tostring(first) .. " after enabling, expected 0")
 end
 
+local DEFAULT_MAX_RETRIES = 5   -- tasks/msp/queue.lua, DEFAULT_MAX_RETRIES
+
+--- Repeats the queue would still send for the running writes: a message without
+--- maxRetries gets the default, a message with maxRetries = 0 gets none.
+local function staleRepeats()
+  local n = 0
+  for _, m in ipairs(published) do
+    if m.command == 195 then
+      local value = m.payload[2] + (m.payload[3] or 0) * 256
+      if value ~= 0 then n = n + (m.maxRetries or DEFAULT_MAX_RETRIES) end
+    end
+  end
+  return n
+end
+
+--- The index of the first zero written after position `from` in the trace, or nil.
+local function firstZeroAfter(from)
+  for i = from + 1, #published do
+    local m = published[i]
+    if m.command == 195 and m.payload[2] + (m.payload[3] or 0) * 256 == 0 then
+      return m.payload[1]
+    end
+  end
+  return nil
+end
+
+out("part I: a lost answer does not bring back an old value (#2964)")
+do
+  -- The board never answers in this harness, so every write is lost. The queue repeats
+  -- an unanswered write with the payload it was built with (DEFAULT_MAX_RETRIES = 5 in
+  -- tasks/msp/queue.lua), so a lost running value would be sent again after the pilot
+  -- has set 0 %. staleRepeats() counts those repeats over every running write sent.
+  local page = openPage(nil)
+  loadPage(page, 1)
+  confirmOverride(page, 20)
+  run(page, 0.3)
+  check("the 20 % write is sent while it is held", liveMotor() ~= nil and liveMotor().value ~= 0,
+    "no running write was sent")
+  setThrottle(0)
+  run(page, 6)
+  check("the zero is sent after the pilot sets 0 %", lastValueFor(0) == 0,
+    "motor 1 = " .. tostring(lastValueFor(0)))
+  local stale = staleRepeats()
+  check("no repeat of a lost running write is queued", stale == 0,
+    "the unanswered running writes would be repeated " .. tostring(stale) .. " more times")
+  page.dispose()
+end
+
+do
+  -- Leaving with motor 2 selected: its zero is the first one sent, because the firmware
+  -- has one deadline for all the motors (#2964).
+  local page = openPage(nil)
+  loadPage(page, 2)
+  local selector = motorSelector()
+  confirmOverride(page, 40)
+  run(page, 0.3)
+  if selector then touch(selector, 1) end
+  setThrottle(25)
+  run(page, 0.3)
+  local before = #published
+  page.dispose()
+  local first = firstZeroAfter(before)
+  check("leaving sends motor 2's zero first", first == 1,
+    "the first zero went to index " .. tostring(first))
+end
+
 -- ── self-test ──────────────────────────────────────────────────────────────
 
 local selfTest = false
@@ -1032,7 +1098,7 @@ if selfTest then
   -- motor (msp.c:2966-2972), so the others keep whatever they had.
   do
     local page = openPage(splicePage(
-      "for i = 0, count() - 1 do\n      percent[i] = 0\n      writeOverride(i, 0)\n    end",
+      "for k = 0, n - 1 do\n      local i = (first + k) % n\n      percent[i] = 0\n      writeOverride(i, 0)\n    end",
       "percent[selected] = 0\n    writeOverride(selected, 0)"))
     loadPage(page, 4)
     local selector = motorSelector()
@@ -1124,6 +1190,39 @@ if selfTest then
     check("the arming release gate goes red without the handling",
       lastValueFor(0) ~= nil and lastValueFor(0) ~= 0,
       "motor 1 = " .. tostring(lastValueFor(0)) .. " after arming")
+  end
+
+  do
+    -- The running write sent with repeats, as before the fix.
+    local page = openPage(splicePage(
+      "writeOverride(selected, percent[selected] or 0, true)",
+      "writeOverride(selected, percent[selected] or 0)"))
+    loadPage(page, 1)
+    confirmOverride(page, 20)
+    run(page, 0.3)
+    setThrottle(0)
+    run(page, 6)
+    check("the repeat gate goes red without the single send", staleRepeats() > 0,
+      "the spliced page repeated no running write")
+    page.dispose()
+  end
+
+  do
+    -- The release in index order, as before the fix.
+    local page = openPage(splicePage(
+      "local first = selected < n and selected or 0",
+      "local first = 0"))
+    loadPage(page, 2)
+    local selector = motorSelector()
+    confirmOverride(page, 40)
+    run(page, 0.3)
+    if selector then touch(selector, 1) end
+    setThrottle(25)
+    run(page, 0.3)
+    local before = #published
+    page.dispose()
+    check("the release-order gate goes red in index order", firstZeroAfter(before) ~= 1,
+      "the spliced page sent motor 2's zero first anyway")
   end
 end
 
