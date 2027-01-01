@@ -24,7 +24,13 @@ Commands:
 
     python bin/ci/harnesses.py --self-test      prove the reader can go red
     python bin/ci/harnesses.py                  print the jobs as JSON
-    python bin/ci/harnesses.py --github-output  write the job matrix to $GITHUB_OUTPUT
+    python bin/ci/harnesses.py --github-output  write the job matrices to $GITHUB_OUTPUT
+
+GitHub makes at most MATRIX_LIMIT (256) jobs from one matrix, and from a larger
+one it makes none, without a red check on the pull request (#2937). The jobs are
+therefore dealt out to MATRICES matrices, one job in pr.yml for each. The reader
+goes red when they do not fit, so a pull request cannot pass with harnesses that
+did not run.
 """
 
 import glob
@@ -40,6 +46,10 @@ Harness = namedtuple("Harness", "id name step script rationale")
 
 FIELDS = ("id", "name", "step", "script", "rationale")
 ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+
+# GitHub: at most 256 jobs from one matrix. pr.yml has one job per matrix.
+MATRIX_LIMIT = 256
+MATRICES = 2
 
 
 class HarnessError(Exception):
@@ -119,6 +129,24 @@ def matrix_for(jobs):
     return {"include": [
         {"id": j.id, "name": j.name, "step": j.step, "script": j.script} for j in jobs
     ]}
+
+
+def split(jobs, matrices=MATRICES, limit=MATRIX_LIMIT):
+    """The jobs dealt out to `matrices` lists of near-equal size, in order.
+
+    Raises HarnessError when they do not fit: more than `limit` jobs for one
+    matrix means GitHub runs none of them (#2937). An empty list is a matrix
+    with no jobs, and pr.yml leaves its job out for that case.
+    """
+    if len(jobs) > matrices * limit:
+        raise HarnessError(
+            "%d harness jobs do not fit in %d matrices of %d: add a matrix job to pr.yml and raise MATRICES"
+            % (len(jobs), matrices, limit))
+    size = -(-len(jobs) // matrices) if jobs else 0
+    chunks = [jobs[i * size:(i + 1) * size] for i in range(matrices)]
+    if any(len(c) > limit for c in chunks):
+        raise HarnessError("a matrix would hold more than %d jobs" % limit)
+    return chunks
 
 
 def _write(path, data):
@@ -206,6 +234,29 @@ def self_test():
         failures.append("the matrix is an object with the jobs under include")
     print("  %s  the matrix is an object with the jobs under include" % ("ok  " if shaped else "FAIL"))
 
+    # The jobs are dealt out without loss or reordering, and a set that does not fit is refused.
+    def fake(n):
+        return [Harness("job-%d" % i, "name %d" % i, "step", "bin/x/verify_x.lua", "") for i in range(n)]
+
+    def split_ok(label, ok):
+        if not ok:
+            failures.append(label)
+        print("  %s  %s" % ("ok  " if ok else "FAIL", label))
+
+    two = split(fake(300))
+    split_ok("300 jobs are dealt out to two matrices of 150", [len(c) for c in two] == [150, 150])
+    split_ok("the dealt jobs keep their order and lose none",
+             [j.id for c in two for j in c] == ["job-%d" % i for i in range(300)])
+    split_ok("the largest fit is accepted: 512 jobs in two matrices of 256",
+             [len(c) for c in split(fake(512))] == [256, 256])
+    refused = False
+    try:
+        split(fake(513))
+    except HarnessError:
+        refused = True
+    split_ok("513 jobs, more than two matrices of 256 hold, are refused", refused)
+    split_ok("no jobs give two empty matrices", [len(c) for c in split([])] == [0, 0])
+
     for root in roots:
         shutil.rmtree(root, ignore_errors=True)
 
@@ -228,18 +279,28 @@ def main(argv):
     if not jobs:
         print("harness metadata: no bin/*/*.ci.json found", file=sys.stderr)
         return 1
-    matrix = [{"id": j.id, "name": j.name, "step": j.step, "script": j.script} for j in jobs]
     if "--github-output" in argv:
+        try:
+            chunks = split(jobs)
+        except HarnessError as err:
+            print("harness metadata: %s" % err, file=sys.stderr)
+            return 1
+        # matrix / count for the first matrix, matrix2 / count2 for the second, and so on.
+        lines = []
+        for i, chunk in enumerate(chunks):
+            n = "" if i == 0 else str(i + 1)
+            lines.append("matrix%s=%s\n" % (n, json.dumps(matrix_for(chunk), separators=(",", ":"))))
+            lines.append("count%s=%d\n" % (n, len(chunk)))
+        line = "".join(lines)
         out = os.environ.get("GITHUB_OUTPUT")
-        line = "matrix=%s\n" % json.dumps(matrix_for(jobs), separators=(",", ":"))
         if out:
             with open(out, "a", encoding="utf-8") as f:
                 f.write(line)
         else:
             sys.stdout.write(line)
-        print("%d harness jobs" % len(matrix))
+        print("%d harness jobs in %d matrices: %s" % (len(jobs), len(chunks), ", ".join(str(len(c)) for c in chunks)))
         return 0
-    print(json.dumps(matrix, indent=2))
+    print(json.dumps([{"id": j.id, "name": j.name, "step": j.step, "script": j.script} for j in jobs], indent=2))
     return 0
 
 
