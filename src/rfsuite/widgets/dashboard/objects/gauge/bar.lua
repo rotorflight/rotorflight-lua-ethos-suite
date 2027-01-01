@@ -496,6 +496,10 @@ function render.wakeup(box)
 
     local displayValue
     if value ~= nil then displayValue = cfg.transformFn(value) end
+    -- A transform with no figure to show (nil, as a cell voltage without a cell count, #3011)
+    -- is no reading: the fill must not be drawn from the raw value, so the bar takes the
+    -- no-value path below.
+    if value ~= nil and displayValue == nil then value = nil end
 
     if cfg.hidevalue == true then displayValue = nil end
 

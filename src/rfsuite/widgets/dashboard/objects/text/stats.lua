@@ -177,7 +177,11 @@ function render.wakeup(box)
         end
     else
         displayValue = cfg.transformFn(value)
-        if telemetryActive then
+        if displayValue == nil then
+            -- A transform with no figure to show (#3011): the dots, as with no value. Nothing is
+            -- kept for later, so a stale figure is not shown in its place.
+            displayValue = getPulsingDots(box)
+        elseif telemetryActive then
             -- Keep the rendered post-flight value stable even if telemetry or battery config
             -- has already been torn down and transform dependencies (for example cell count)
             -- are no longer available.

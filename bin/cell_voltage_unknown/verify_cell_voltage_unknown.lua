@@ -1,29 +1,17 @@
--- Behaviour check for the cell voltage of a telemetry text box when the cell count
--- is not known (#3011).
+-- Behaviour check for the cell voltage of a dashboard box when the cell count is not
+-- known (#3011).
 --
--- Built on the bar harness (bin/bar_disconnect). The claim: without a cell count the
--- pack voltage is not shown as the voltage of one cell. With a cell count the cell
--- voltage is shown as before.
---
--- Behaviour check for the dashboard battery/fuel bar after telemetry loss (#2534).
+-- Drives the real telemetry text box, stats box and bar gauge with the real
+-- utils.maxVoltageToCellVoltage transform. The claim: a pack voltage is not shown as the
+-- voltage of one cell. With a known cell count (configured, or read from Cel# on
+-- auto-detect) the cell voltage is shown. Without one, the text boxes show their dots and
+-- the bar draws no fill.
 --
 -- Run it:
---     lua5.4 bin/bar_disconnect/verify_bar_disconnect.lua
+--     lua5.4 bin/cell_voltage_unknown/verify_cell_voltage_unknown.lua
 --
--- Drives the real widgets/dashboard/objects/gauge/bar.lua (render.wakeup) with a
--- fake telemetry source. The claim: when the sensor drops out before flight, the bar
--- shows the loading state instead of the last percentage; once a flight is under way
--- the last reading is held, in flight as well as in postflight, so a momentary
--- telemetry gap does not blank a gauge the pilot is flying on. Against unpatched
--- master the preflight claims fail.
-
--- Not established here: that a momentary loss in flight is short. The harness shows
--- that the reading SURVIVES a drop in "inflight" and across a second drop; it does
--- not measure how long the source stays away, which is the flight controller's
--- telemetry rate and not this gauge's business.
-
--- Against unpatched upstream/master the preflight checks must fail; that run is
--- the proof that the checks can go red.
+-- Against unpatched upstream/master the checks without a cell count, and the auto-detect
+-- check with Cel#, must fail; that run is the proof that the checks can go red.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -157,98 +145,101 @@ pcall(descriptor.wakeup, state)
 
 
 -- ---------------------------------------------------------------------------
--- Drive the real bar gauge
+-- Drive the real text box, stats box and bar gauge with the real transform
 -- ---------------------------------------------------------------------------
 
 local rfsuite = requireModule("widgets/dashboard/context.lua")
 rfsuite.tasks = rfsuite.tasks or {}
-local sensors = {}
+local sensors, sensorStats = {}, {}
 rfsuite.tasks.telemetry = {
-  sensorTable = {smartfuel = {unit_string = "%"}},
+  sensorTable = {},
   getSensor = function(name)
     local s = sensors[name]
     if s then return s[1], nil, s[3] end
     return nil, nil, nil
   end,
+  getSensorStats = function(name) return sensorStats[name] end,
 }
 rfsuite.flightmode = {current = "preflight"}
 
-local bar = requireModule("widgets/dashboard/objects/gauge/bar.lua")
-
--- #3011: the cell voltage of a text box whose cell count is not known.
-local context = requireModule("widgets/dashboard/context.lua")
+local context = rfsuite
 local utils = context.widgets.dashboard.utils
 local telemetryText = requireModule("widgets/dashboard/objects/text/telemetry.lua")
-local function cellBox()
-  return {source = "voltage", decimals = 2, unit = "V", transform = function(v) return utils.maxVoltageToCellVoltage(v, 2) end}
-end
-local function shown(widgetCells)
-  context.setWidget(widgetCells and {batteryConfig = {cellCount = widgetCells}} or {batteryConfig = {}})
+local statsText = requireModule("widgets/dashboard/objects/text/stats.lua")
+local bar = requireModule("widgets/dashboard/objects/gauge/bar.lua")
+
+-- The widget as the radio has it: the configured cell count (0 is auto-detect), and the
+-- count the flight controller sends on Cel#, if any. The pack reads 25.2 V.
+local function setCells(configured, fromTelemetry)
+  context.setWidget({batteryConfig = {cellCount = configured}, telemetryCellCount = fromTelemetry})
   sensors.voltage = {25.2, nil, "V"}
-  local b = cellBox()
+  sensorStats.voltage = {max = 25.2, min = 25.2}
+end
+
+local function cellTransform(value)
+  return utils.maxVoltageToCellVoltage(value, 2)
+end
+
+local function textShown(configured, fromTelemetry)
+  setCells(configured, fromTelemetry)
+  local b = {source = "voltage", decimals = 2, unit = "V", transform = cellTransform}
   local ok, err = pcall(telemetryText.wakeup, b)
   if not ok then print("        wakeup error: " .. tostring(err)) end
   return b._currentDisplayValue
 end
-local LOADING_SHOWN = {[".."] = true, ["."] = true, ["..."] = true}
-local withCells = shown(6)
-check("with 6 cells the cell voltage is shown", withCells ~= nil and tonumber(withCells) ~= nil and math.abs(tonumber(withCells) - 4.2) < 0.01,
-  "shown=" .. tostring(withCells))
-local noCells = shown(nil)
-check("without a cell count the pack voltage is not shown as a cell",
-  noCells ~= 25.2 and noCells ~= "25.20" and tonumber(noCells) ~= 25.2,
-  "shown=" .. tostring(noCells))
-check("without a cell count the box shows its dots or nothing",
-  noCells == nil or LOADING_SHOWN[tostring(noCells)] == true,
-  "shown=" .. tostring(noCells))
 
-check("the bar gauge module loads", type(bar) == "table" and type(bar.wakeup) == "function")
-
-local box = {source = "smartfuel", min = 0, max = 100}
-
-local function wake()
-  local ok, err = pcall(bar.wakeup, box)
+local function statsShown(configured, fromTelemetry)
+  setCells(configured, fromTelemetry)
+  local b = {source = "voltage", stattype = "max", decimals = 2, transform = cellTransform}
+  local ok, err = pcall(statsText.wakeup, b)
   if not ok then print("        wakeup error: " .. tostring(err)) end
-  return box._cache or {}
+  return b._currentDisplayValue
 end
 
+local function barDrawn(configured, fromTelemetry)
+  setCells(configured, fromTelemetry)
+  local b = {source = "voltage", min = 0, max = 30, transform = cellTransform}
+  local ok, err = pcall(bar.wakeup, b)
+  if not ok then print("        wakeup error: " .. tostring(err)) end
+  return b._cache or {}
+end
+
+local function isCell(value, expected)
+  return value ~= nil and tonumber(value) ~= nil and math.abs(tonumber(value) - expected) < 0.01
+end
+local DOTS = {["..."] = true}
 local LOADING = {[".."] = true, ["."] = true, ["..."] = true}
 
--- 1. Connected before flight: the value is shown.
-sensors.smartfuel = {85, nil, "%"}
-local c = wake()
-check("connected: the bar shows 85", c.value == 85, "value=" .. tostring(c.value))
+-- Text box
+local text6 = textShown(6, nil)
+check("with 6 cells the text box shows the cell voltage 4.2", isCell(text6, 4.2), "shown=" .. tostring(text6))
+local textNone = textShown(nil, nil)
+check("without a cell count the text box does not show the pack voltage as a cell",
+  textNone ~= 25.2 and tonumber(textNone) ~= 25.2, "shown=" .. tostring(textNone))
+check("without a cell count the text box shows its dots", DOTS[tostring(textNone)] == true,
+  "shown=" .. tostring(textNone))
+local textAuto = textShown(0, 6)
+check("auto-detect with Cel# 6 shows the cell voltage 4.2", isCell(textAuto, 4.2), "shown=" .. tostring(textAuto))
+local textAutoNone = textShown(0, nil)
+check("auto-detect without Cel# shows the dots, not the pack voltage",
+  DOTS[tostring(textAutoNone)] == true, "shown=" .. tostring(textAutoNone))
 
--- 2. The pack is unplugged before flight: the bar must not keep 85.
-sensors.smartfuel = nil
-c = wake()
-check("disconnected before flight: the bar does not keep the last 85%",
-  c.value ~= 85, "value=" .. tostring(c.value))
-check("disconnected before flight: the bar shows the loading state",
-  LOADING[tostring(c.displayValue)] == true, "displayValue=" .. tostring(c.displayValue))
+-- Stats box (min and max cell voltage in the post-flight boxes)
+local stats6 = statsShown(6, nil)
+check("with 6 cells the stats box shows the cell voltage 4.2", isCell(stats6, 4.2), "shown=" .. tostring(stats6))
+local statsNone = statsShown(nil, nil)
+check("without a cell count the stats box shows its dots, not a blank or the pack voltage",
+  DOTS[tostring(statsNone)] == true, "shown=" .. tostring(statsNone))
 
--- 3. Reconnected before flight: the new value is shown.
-sensors.smartfuel = {60, nil, "%"}
-rfsuite.flightmode.current = "preflight"
-c = wake()
-check("reconnected: the bar shows 60", c.value == 60, "value=" .. tostring(c.value))
-
--- 4. In flight the last reading is HELD, so a momentary telemetry gap does not
---    blank a gauge the pilot is flying on, and does not discard the reading.
-rfsuite.flightmode.current = "inflight"
-sensors.smartfuel = nil
-c = wake()
-check("inflight: a dropped sensor keeps the last 60%", c.value == 60, "value=" .. tostring(c.value))
-check("inflight: a dropped sensor does not show the loading state",
-  LOADING[tostring(c.displayValue)] ~= true, "displayValue=" .. tostring(c.displayValue))
-c = wake()
-check("inflight: the value survives a second drop", c.value == 60, "value=" .. tostring(c.value))
-
--- 5. Postflight keeps the last value on purpose (flight statistics for review).
-rfsuite.flightmode.current = "postflight"
-sensors.smartfuel = nil
-c = wake()
-check("postflight: the last value 60 is kept for review", c.value == 60, "value=" .. tostring(c.value))
+-- Bar gauge: with no cell count there is no reading to fill the bar with
+local bar6 = barDrawn(6, nil)
+check("with 6 cells the bar label shows the cell voltage 4.2", isCell(bar6.displayValue, 4.2),
+  "displayValue=" .. tostring(bar6.displayValue))
+local barNone = barDrawn(nil, nil)
+check("without a cell count the bar draws no fill from the pack voltage", barNone.percent == 0,
+  "percent=" .. tostring(barNone.percent))
+check("without a cell count the bar label shows loading dots", LOADING[tostring(barNone.displayValue)] == true,
+  "displayValue=" .. tostring(barNone.displayValue))
 
 print(string.format("\n%d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)
