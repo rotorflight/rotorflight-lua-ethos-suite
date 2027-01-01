@@ -64,7 +64,7 @@ panel. Without it, a long PAGE press does nothing.
 
 Ethos takes the focus away again after 10 seconds without a touch or key press. Every
 touch and key press restarts that count, and so does an open toolbar, info panel or
-battery picker. On a dashboard you only look at, the focus still goes after 10 seconds.
+battery picker while the dashboard has the focus. On a dashboard you only look at, the focus still goes after 10 seconds.
 Then the long PAGE press and the toolbar keys do nothing until you press the rotary
 again.
 

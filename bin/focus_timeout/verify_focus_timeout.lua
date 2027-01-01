@@ -131,6 +131,17 @@ end
 local resets = 0
 lcd.resetFocusTimeout = function() resets = resets + 1 end
 
+-- The stub lcd answers every unknown field with a no-op function. Make this one
+-- key resolve to nil, so that the firmware without the API is really absent.
+do
+  local meta = getmetatable(lcd)
+  local noop = meta.__index
+  meta.__index = function(t, k)
+    if k == "resetFocusTimeout" then return nil end
+    return noop(t, k)
+  end
+end
+
 -- ---------------------------------------------------------------------------
 -- Drive the dashboard
 -- ---------------------------------------------------------------------------
@@ -195,8 +206,18 @@ state.batteryPicker = nil
 check("idle wakeup after closing the overlays does not restart it",
   resetsFrom(function() descriptor.wakeup(state) end) == 0)
 
+-- An open overlay on a dashboard without focus does not restart the timeout:
+-- the PAGE and Exit keys need the focus anyway, and the timer may be shared.
+state.infoPanelVisible = true
+lcd.hasFocus = function() return false end
+check("an open overlay without focus does not restart the focus timeout",
+  resetsFrom(function() descriptor.wakeup(state) end) == 0)
+lcd.hasFocus = function() return true end
+state.infoPanelVisible = false
+
 -- A firmware without lcd.resetFocusTimeout: input and wakeup still work.
 lcd.resetFocusTimeout = nil
+check("the API is absent in the compatibility case", lcd.resetFocusTimeout == nil)
 local ok = pcall(function()
   key(KEY_ENTER_BREAK)
   touch(TOUCH_START, 100, 100)

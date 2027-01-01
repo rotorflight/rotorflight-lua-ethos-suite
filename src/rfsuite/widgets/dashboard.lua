@@ -2605,7 +2605,9 @@ local function wakeup(widget)
     end
   end
 
-  if widget.toolbarVisible or widget.infoPanelVisible or widget.batteryPicker then
+  -- Only while this dashboard has the focus: an overlay left open on a dashboard
+  -- in the background must not keep the focus timer alive for another one.
+  if (widget.toolbarVisible or widget.infoPanelVisible or widget.batteryPicker) and lcd.hasFocus() then
     keepFocusAlive()
   end
 
