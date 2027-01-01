@@ -1,0 +1,7 @@
+{
+  "id": "cell-voltage-unknown",
+  "name": "Without a known cell count the pack voltage is not shown as a cell voltage",
+  "step": "Check the cell voltage without a cell count",
+  "script": "bin/cell_voltage_unknown/verify_cell_voltage_unknown.lua",
+  "rationale": "Issue #3011: where the flight controller sends no cell count, utils.maxVoltageToCellVoltage returned the pack voltage unchanged, and a text box showed 25.20 V per cell for a 6S pack, while telemetry was lost and back in flight. The harness drives the real text box with the real transform: with 6 cells the cell voltage is shown; without a cell count the pack voltage is not, and the box shows its dots. Against the unfixed code the two checks without a cell count fail."
+}
