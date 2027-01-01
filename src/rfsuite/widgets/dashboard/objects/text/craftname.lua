@@ -83,8 +83,10 @@ end
 function render.wakeup(box)
     local cfg = ensureCfg(box)
 
-    local value = rfsuite.session.craftName
     local telemetryActive = rfsuite.session and rfsuite.session.isConnected
+    -- A name the session still holds after the connection ended (a flight was running, so
+    -- session.lua keeps the aircraft identity) is not shown either (#3025).
+    local value = telemetryActive and rfsuite.session.craftName or nil
 
     if telemetryActive then
         if value and type(value) == "string" and value:match("^%s*$") == nil then box._lastValidCraftName = value end

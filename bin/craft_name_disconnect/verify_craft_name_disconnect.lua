@@ -1,28 +1,16 @@
 -- Behaviour check for the craft name box after the connection ends (#3025).
 --
--- Built on the bar harness (bin/bar_disconnect) for the dashboard context setup. The
--- claim: after a disconnect the box shows the model's name again, not the craft name
--- of the connection that ended.
---
--- Behaviour check for the dashboard battery/fuel bar after telemetry loss (#2534).
+-- The claim: once the connection has ended, the box shows the model's name, not the
+-- craft name of the connection that ended. That holds in both states the session can
+-- be in: the name is still held (a flight was running, so session.lua keeps the
+-- aircraft identity until the flight ends) and the name has been cleared (no flight).
 --
 -- Run it:
---     lua5.4 bin/bar_disconnect/verify_bar_disconnect.lua
+--     lua bin/craft_name_disconnect/verify_craft_name_disconnect.lua
 --
--- Drives the real widgets/dashboard/objects/gauge/bar.lua (render.wakeup) with a
--- fake telemetry source. The claim: when the sensor drops out before flight, the bar
--- shows the loading state instead of the last percentage; once a flight is under way
--- the last reading is held, in flight as well as in postflight, so a momentary
--- telemetry gap does not blank a gauge the pilot is flying on. Against unpatched
--- master the preflight claims fail.
-
--- Not established here: that a momentary loss in flight is short. The harness shows
--- that the reading SURVIVES a drop in "inflight" and across a second drop; it does
--- not measure how long the source stays away, which is the flight controller's
--- telemetry rate and not this gauge's business.
-
--- Against unpatched upstream/master the preflight checks must fail; that run is
--- the proof that the checks can go red.
+-- Drives the real widgets/dashboard/objects/text/craftname.lua (render.wakeup) with the
+-- session fields the real session sets. Against the code before this change, and
+-- against master, the disconnect checks fail.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -106,13 +94,8 @@ system = {
 }
 model = {bitmap = function() return nil end}
 
--- Every form.openDialog is recorded, so a confirm button can be pressed by the
--- check the way a pilot presses OK.
-local dialogs = {}
 form = setmetatable({
-  openDialog = function(opts)
-    if type(opts) == "table" then dialogs[#dialogs + 1] = opts end
-  end,
+  openDialog = function() end,
   openProgressDialog = function()
     return {value = function() end, closeAllowed = function() end, close = function() end}
   end,
@@ -133,7 +116,7 @@ local function check(label, ok, detail)
 end
 
 -- ---------------------------------------------------------------------------
--- Drive the dashboard
+-- Drive the dashboard (sets up the widget context the craft name box uses)
 -- ---------------------------------------------------------------------------
 
 local dashboard = requireModule("widgets/dashboard.lua")
@@ -152,29 +135,15 @@ if descriptor == nil then
 end
 
 local state = descriptor.create()
-pcall(descriptor.wakeup, state)
-
+local setupOk, setupErr = pcall(descriptor.wakeup, state)
+check("the dashboard widget's setup wakeup runs", setupOk, setupErr)
 
 -- ---------------------------------------------------------------------------
--- Drive the real bar gauge
+-- The craft name box
 -- ---------------------------------------------------------------------------
 
 local rfsuite = requireModule("widgets/dashboard/context.lua")
-rfsuite.tasks = rfsuite.tasks or {}
-local sensors = {}
-rfsuite.tasks.telemetry = {
-  sensorTable = {smartfuel = {unit_string = "%"}},
-  getSensor = function(name)
-    local s = sensors[name]
-    if s then return s[1], nil, s[3] end
-    return nil, nil, nil
-  end,
-}
-rfsuite.flightmode = {current = "preflight"}
 
-local bar = requireModule("widgets/dashboard/objects/gauge/bar.lua")
-
--- #3025: after a disconnect the craft name of that connection is not shown.
 -- The module takes model into a local when it loads, so the stub comes first.
 model = {name = function() return "Rotorflight" end}
 local craft = requireModule("widgets/dashboard/objects/text/craftname.lua")
@@ -184,65 +153,34 @@ local function showCraft()
   if not ok then print("        wakeup error: " .. tostring(err)) end
   return cbox._currentDisplayValue
 end
+
 rfsuite.session.isConnected = true
 rfsuite.session.craftName = "Heli A"
 local before = showCraft()
 check("connected: the craft name is shown", before == "Heli A", "shown=" .. tostring(before))
+
+-- The connection ends while a flight is running. session.lua keeps the aircraft
+-- identity until the flight ends, so the name is still held here.
 rfsuite.session.isConnected = false
+local held = showCraft()
+check("disconnected during a flight: the craft name of that connection is not shown",
+  held ~= "Heli A", "shown=" .. tostring(held))
+check("disconnected during a flight: the model's name is shown",
+  held == "Rotorflight", "shown=" .. tostring(held))
+
+-- The connection ends with no flight running. session.lua has cleared the name.
 rfsuite.session.craftName = nil
 local after = showCraft()
-check("disconnected: the craft name of that connection is not shown",
-  after ~= "Heli A", "shown=" .. tostring(after))
-check("disconnected: the model's name is shown again", after == "Rotorflight", "shown=" .. tostring(after))
+check("disconnected without a flight: the model's name is shown",
+  after == "Rotorflight", "shown=" .. tostring(after))
+
+-- A new connection shows its own name.
+rfsuite.session.isConnected = true
+rfsuite.session.craftName = "Heli B"
+local again = showCraft()
+check("reconnected: the new craft name is shown", again == "Heli B", "shown=" .. tostring(again))
+
 model = nil
-
-check("the bar gauge module loads", type(bar) == "table" and type(bar.wakeup) == "function")
-
-local box = {source = "smartfuel", min = 0, max = 100}
-
-local function wake()
-  local ok, err = pcall(bar.wakeup, box)
-  if not ok then print("        wakeup error: " .. tostring(err)) end
-  return box._cache or {}
-end
-
-local LOADING = {[".."] = true, ["."] = true, ["..."] = true}
-
--- 1. Connected before flight: the value is shown.
-sensors.smartfuel = {85, nil, "%"}
-local c = wake()
-check("connected: the bar shows 85", c.value == 85, "value=" .. tostring(c.value))
-
--- 2. The pack is unplugged before flight: the bar must not keep 85.
-sensors.smartfuel = nil
-c = wake()
-check("disconnected before flight: the bar does not keep the last 85%",
-  c.value ~= 85, "value=" .. tostring(c.value))
-check("disconnected before flight: the bar shows the loading state",
-  LOADING[tostring(c.displayValue)] == true, "displayValue=" .. tostring(c.displayValue))
-
--- 3. Reconnected before flight: the new value is shown.
-sensors.smartfuel = {60, nil, "%"}
-rfsuite.flightmode.current = "preflight"
-c = wake()
-check("reconnected: the bar shows 60", c.value == 60, "value=" .. tostring(c.value))
-
--- 4. In flight the last reading is HELD, so a momentary telemetry gap does not
---    blank a gauge the pilot is flying on, and does not discard the reading.
-rfsuite.flightmode.current = "inflight"
-sensors.smartfuel = nil
-c = wake()
-check("inflight: a dropped sensor keeps the last 60%", c.value == 60, "value=" .. tostring(c.value))
-check("inflight: a dropped sensor does not show the loading state",
-  LOADING[tostring(c.displayValue)] ~= true, "displayValue=" .. tostring(c.displayValue))
-c = wake()
-check("inflight: the value survives a second drop", c.value == 60, "value=" .. tostring(c.value))
-
--- 5. Postflight keeps the last value on purpose (flight statistics for review).
-rfsuite.flightmode.current = "postflight"
-sensors.smartfuel = nil
-c = wake()
-check("postflight: the last value 60 is kept for review", c.value == 60, "value=" .. tostring(c.value))
 
 print(string.format("\n%d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)

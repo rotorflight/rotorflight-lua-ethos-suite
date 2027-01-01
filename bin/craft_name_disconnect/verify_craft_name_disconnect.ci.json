@@ -3,5 +3,5 @@
   "name": "The craft name box shows the model's name again after a disconnect",
   "step": "Check the craft name after a disconnect",
   "script": "bin/craft_name_disconnect/verify_craft_name_disconnect.lua",
-  "rationale": "Issue #3025: the craft name box cached the last valid name while connected and never cleared it, so after a disconnect the fullscreen box kept the name of the connection that ended. The harness drives the real craft name box: connected shows the craft name; after the disconnect the name is not shown and the model's name is. Against master the two disconnect checks fail."
+  "rationale": "Issue #3025: the craft name box cached the last valid name while connected and never cleared it, so after a disconnect the fullscreen box kept the name of the connection that ended. The harness drives the real craft name box: connected shows the craft name; after a disconnect the name is not shown and the model's name is, both when the session still holds the name (a flight was running) and when it has cleared it. A reconnect shows the new name. Against the code before this change the disconnect checks fail (3 of 7)."
 }
