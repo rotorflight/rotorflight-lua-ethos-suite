@@ -936,6 +936,25 @@ do
   page.dispose()
 end
 
+out("part K: off and on again before the next tick: the motor is still handed back (#2971)")
+do
+  local page = openPage(nil)
+  loadPage(page, 2)
+  confirmOverride(page, 40)
+  run(page, 0.3)
+  check("the override is running before the double press", liveMotor() ~= nil)
+  local before = #overrideWrites()
+  touch(overrideSwitch(), false)
+  touch(overrideSwitch(), true)
+  page.tick()
+  check("off and on before one tick: the motor is handed back on the press", lastValueFor(0) == 0,
+    "motor 1 = " .. tostring(lastValueFor(0)))
+  local writes, running = overrideWrites(), false
+  for i = before + 1, #writes do if writes[i].value ~= 0 then running = true end end
+  check("and nothing runs behind the question to switch it on", not running, "a write after the presses is not zero")
+  page.dispose()
+end
+
 -- ── self-test ──────────────────────────────────────────────────────────────
 
 local selfTest = false

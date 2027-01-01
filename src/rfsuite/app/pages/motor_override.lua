@@ -287,6 +287,10 @@ local function open(opts)
         -- Deferred to the wakeup tick: opening a dialog synchronously from inside
         -- a field callback is the failure app/page_runtime.lua:1252-1264 and
         -- :1318-1338 document twice, each caught live on hardware.
+        -- Turning it off hands the motor back now, not on the tick: stopOverride() only writes the
+        -- zeros and touches no form. Deferred, a second press before the tick would overwrite the
+        -- off, and the motor would run on behind the question to switch it on (#2971).
+        if value ~= true then stopOverride() end
         pendingConfirm = value == true
       end)
 
