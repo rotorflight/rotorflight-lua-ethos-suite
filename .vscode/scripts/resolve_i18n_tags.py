@@ -325,12 +325,27 @@ def _sanitize_for_insertion(s: str) -> str:
     s = s.replace('"', r'\"')
     return s
 
+# Latin letters, digits and % are read left to right and keep their place (#3010). A text
+# that mixes them with Hebrew reads right only when just its Hebrew runs are reversed:
+# "10 דקות" is drawn as "10 תוקד", not as "01".
+_LTR_RUN = _re.compile(r"(%[sdf]|[0-9A-Za-z%]+)")
+
+def _reverse_hebrew_run(segment: str) -> str:
+    core = segment.strip(" ")
+    if not core:
+        return segment
+    # The spaces at the ends of the run keep their place.
+    lead = segment[: len(segment) - len(segment.lstrip(" "))]
+    trail = segment[len(segment.rstrip(" ")):]
+    return lead + core[::-1] + trail
+
 def _reverse_keeping_format_tokens(line: str) -> str:
     # A printf token stays intact: reversed, "%s" becomes "s%", which string.format rejects.
     # Tokens also keep their place. Lua passes the arguments in source order, so moving a
-    # token would bind each value to the wrong label. Only the text between tokens is reversed.
-    parts = _re.split(r"(%[sdf])", line)
-    return "".join(part if _re.fullmatch(r"%[sdf]", part) else part[::-1] for part in parts)
+    # token would bind each value to the wrong label. Latin and digit runs keep their place too.
+    # Only the text between those runs is reversed: the odd parts of the split are the runs.
+    parts = _LTR_RUN.split(line)
+    return "".join(part if i % 2 else _reverse_hebrew_run(part) for i, part in enumerate(parts))
 
 def _reverse_text_for_hebrew_display(s: str) -> str:
     # Reverse each logical line to compensate for environments that render RTL text backwards.

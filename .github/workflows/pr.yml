@@ -243,6 +243,10 @@ jobs:
   # and fails when that count grows past its baseline (71 on master, 2026-10-11): the
   # count is a ratchet, not a target, so the existing strings are reported rather than
   # blocking. --self-test proves the detector finds and keeps quiet where it should.
+  # The Hebrew texts are checked too: check-hebrew-reverse.py fails when a Hebrew text in
+  # he.json is not marked to reverse, or a text without Hebrew is. The resolver reverses
+  # only the Hebrew runs of a text, so a mixed text is marked like any other (#3010). The
+  # generated src/rfsuite/i18n/he.json must match its source: the last step checks that.
   i18n-tags:
     name: i18n tags resolve and no new hardcoded labels
     runs-on: ubuntu-latest
@@ -275,3 +279,8 @@ jobs:
 
       - name: Check Hebrew texts are marked to reverse
         run: python bin/i18n/check-hebrew-reverse.py
+
+      - name: Check the generated he.json is the one its source builds (AGENTS.md section 9)
+        run: |
+          python bin/i18n/build-single-json.py --only he
+          git diff --exit-code -- src/rfsuite/i18n/he.json

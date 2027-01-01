@@ -1346,7 +1346,7 @@
           "max_length": 12,
           "needs_translation": true,
           "translation": "Rate Options",
-          "reverse_text": true
+          "reverse_text": false
         },
         "menu_advanced": {
           "english": "Advanced",
@@ -2324,7 +2324,7 @@
           "english": "Smart Fuel",
           "translation": "Smart Fuel",
           "needs_translation": false,
-          "reverse_text": true,
+          "reverse_text": false,
           "max_length": 10
         },
         "activelook_low_fuel_warning": {
@@ -5906,7 +5906,7 @@
           "english": "Motor 2 Channel",
           "translation": "ערוץ מנוע 2",
           "needs_translation": false,
-          "reverse_text": false,
+          "reverse_text": true,
           "max_length": 15
         }
       },
@@ -8852,21 +8852,21 @@
             "translation": "2 דקות",
             "needs_translation": false,
             "max_length": 9,
-            "reverse_text": false
+            "reverse_text": true
           },
           "minutes_5": {
             "english": "5 minutes",
             "translation": "5 דקות",
             "needs_translation": false,
             "max_length": 9,
-            "reverse_text": false
+            "reverse_text": true
           },
           "minutes_10": {
             "english": "10 minutes",
             "translation": "10 דקות",
             "needs_translation": false,
             "max_length": 10,
-            "reverse_text": false
+            "reverse_text": true
           },
           "auto_norm": {
             "english": "Auto Norm",
@@ -8908,7 +8908,7 @@
             "translation": "13x (הגנה פחותה)",
             "needs_translation": false,
             "max_length": 21,
-            "reverse_text": false
+            "reverse_text": true
           },
           "red": {
             "english": "Red",
@@ -8985,14 +8985,14 @@
             "translation": "בוחר %s...",
             "needs_translation": false,
             "max_length": 15,
-            "reverse_text": false
+            "reverse_text": true
           },
           "x1_more_protection": {
             "english": "1x (More protection)",
             "translation": "1x (הגנה רבה יותר)",
             "needs_translation": false,
             "max_length": 20,
-            "reverse_text": false
+            "reverse_text": true
           }
         }
       },
@@ -12277,7 +12277,7 @@
           "translation": "Auto",
           "needs_translation": false,
           "max_length": 4,
-          "reverse_text": true
+          "reverse_text": false
         },
         "pwr_sf_mode_off": {
           "english": "The radio estimates the remaining capacity itself.",
@@ -12403,7 +12403,7 @@
           "translation": "יציאת הסרוו דרך הבאס (FBUS או SBUS) פעילה. Bus: הסרוו בערוצי הבאס. PWM: הסרוו ביציאות ה-PWM. Bus דורש שערוצים אלה יהיו במקור Mixer, ברירת המחדל לערוצים 1 עד 8; האשף אינו בודק זאת.",
           "needs_translation": false,
           "max_length": 216,
-          "reverse_text": false
+          "reverse_text": true
         },
         "srv_out_row": {
           "english": "Servos on",
@@ -12431,7 +12431,7 @@
           "translation": "פחות יציאות PWM מסרוו: בחרו באס כדי להמשיך.",
           "needs_translation": false,
           "max_length": 51,
-          "reverse_text": false
+          "reverse_text": true
         },
         "srv_back_centre": {
           "english": "Back to centre",

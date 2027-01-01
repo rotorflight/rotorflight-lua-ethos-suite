@@ -39,6 +39,18 @@ except ImportError:
 
 ROOT_DIR = Path(__file__).parent / "json"
 CHECK_FIT = Path(__file__).parent / "check-fit.py"
+RESOLVER = Path(__file__).resolve().parents[2] / ".vscode" / "scripts" / "resolve_i18n_tags.py"
+_RESOLVER = None
+
+
+def _contains_hebrew_chars(text):
+    """The resolver's own Hebrew test, so the generator and the build agree (#3010)."""
+    global _RESOLVER
+    if _RESOLVER is None:
+        spec = importlib.util.spec_from_file_location("resolve_i18n_tags", RESOLVER)
+        _RESOLVER = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_RESOLVER)
+    return _RESOLVER._contains_hebrew_chars(text)
 DEFAULT_BATCH_SIZE = 30
 MODEL = "claude-haiku-4-5-20251001"
 
@@ -161,7 +173,7 @@ def set_translation(data: OrderedDict, path: str, translation: str) -> None:
     leaf["needs_translation"] = False
     # Hebrew: mark reverse_text based on whether translation contains Hebrew chars
     if "reverse_text" in leaf:
-        leaf["reverse_text"] = bool(re.search(r"[֐-׿]", translation))
+        leaf["reverse_text"] = _contains_hebrew_chars(translation)
 
 
 def _extract_json(text: str) -> dict | None:
