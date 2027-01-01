@@ -110,7 +110,8 @@ end
 --   * a request holds only the values the module reads, never the snapshot itself, so a load
 --     that has to wait keeps no settings table alive (bin/settings_retention);
 --   * every settings.update replaces the request, and drops it when the settings no longer ask;
---   * a failed load keeps the request, so a later tick tries again;
+--   * a failed load keeps the request and is tried again after RETRY_SECONDS, so that it neither
+--     costs every tick nor takes the room of the ones behind it;
 --   * the latest request is handed over, read after the load;
 --   * unloadTask() drops the requests and the modules.
 -- Once loaded, a module follows its topic itself and stays loaded until the task unloads.
@@ -147,7 +148,9 @@ end
 -- flight that waits there is its request. An unknown firmware version keeps the request (a radio
 -- started with the model already armed reads it after the disarm): the capture waits for it.
 local function publishFlight()
-  flight.publish(not flight.pending and "idle" or "reading", flight.mcuId)
+  -- One failed load is no reason to tell the page: the next try is still in time.
+  local failed = (optionalTuneHistory.failures or 0) > 1
+  flight.publish(not flight.pending and "idle" or failed and "failed" or "reading", flight.mcuId)
 end
 local function noteFlight(snapshot)
   if flight.taken then return end
@@ -283,15 +286,18 @@ local function runLuacPass()
   end
 end
 
+local function addOptional(entry)
+  if entry.module then scheduler:add(entry.job, entry.interval, entry.run) end
+end
+
 local function registerSubtasks()
   scheduler:clear()
   scheduler:add("transport_recheck", TRANSPORT_RECHECK_INTERVAL, checkTransportChange)
   scheduler:add("session", 0.05, runSession)
+  addOptional(optionalLogging)
+  addOptional(optionalTuneHistory)
   scheduler:add("audio_events", 0.25, runAudioEvents)
-  for i = 1, #OPTIONAL do
-    local entry = OPTIONAL[i]
-    if entry.module then scheduler:add(entry.job, entry.interval, entry.run) end
-  end
+  addOptional(optionalSwitches)
   if statusToasts then scheduler:add("status_toasts", 0.25, runStatusToasts) end
   scheduler:add("luac_pass", 0.25, runLuacPass)
   -- Only ever loadfile'd in taskInit, behind its own simulation check -- see
@@ -423,34 +429,39 @@ local getInstructionsUsage = system and system.getInstructionsUsage
 -- Percent of the call's instruction limit after which no further step starts.
 local LOAD_INSTRUCTION_LIMIT = 50
 
--- Loads the first optional subtask that is asked for, if the tick has room (see `OPTIONAL`).
+-- After a failed load, before the next try. Under the capture's wait behind a disarm: one failure
+-- seldom delays the read.
+local RETRY_SECONDS = 4
+
+-- Loads the first optional subtask that is asked for and due, if the tick has room (see `OPTIONAL`).
 local function loadOptional()
   for i = 1, #OPTIONAL do
     local entry = OPTIONAL[i]
-    if entry.pending and not entry.module then
+    if entry.pending and not entry.module and os.clock() >= (entry.retryAt or 0) then
       if getInstructionsUsage and getInstructionsUsage() >= LOAD_INSTRUCTION_LIMIT then return end
-      -- Load first: a failed load keeps the request, so a later tick tries again.
+      -- Noted before the load, and the module only once its job is there: at the instruction limit
+      -- Ethos ends this callback wherever it is, and a later tick then starts over.
+      entry.retryAt = os.clock() + RETRY_SECONDS
       local ok, module = pcall(requireModule, entry.path)
-      if not ok then
-        if not entry.failed then
-          entry.failed = true
+      if ok then
+        if entry.idle then
+          -- The latest request, read after the load: a Save made while it ran is not lost. Nothing
+          -- pending means the settings no longer ask for the module, and it gets its idle settings.
+          module.setTelemetrySensors(telemetrySensors)
+          module.setSettings(entry.pending or entry.idle)
+        end
+        scheduler:add(entry.job, entry.interval, entry.run)
+        entry.module = module
+        entry.pending, entry.retryAt, entry.failures = nil, nil, nil
+      else
+        entry.failures = (entry.failures or 0) + 1
+        if entry.failures == 1 then
           print("[bgtask] loading " .. entry.path .. " failed: " .. errorText(module))
         end
-        goto next -- it does not hold up the ones behind it
+        if entry == optionalTuneHistory then publishFlight() end
       end
-      entry.failed, entry.module = nil, module
-      -- The latest request, read after the load: a Save made while it ran is not lost. Nothing
-      -- pending means the settings no longer ask for the module, and it gets its idle settings.
-      local request = entry.pending
-      entry.pending = nil
-      if entry.idle then
-        module.setTelemetrySensors(telemetrySensors)
-        module.setSettings(request or entry.idle)
-      end
-      scheduler:add(entry.job, entry.interval, entry.run)
       return
     end
-    ::next::
   end
 end
 
@@ -558,7 +569,7 @@ local function unloadTask()
   luacListing = nil
   for i = 1, #OPTIONAL do
     local entry = OPTIONAL[i]
-    entry.module, entry.pending, entry.failed = nil, nil, nil
+    entry.module, entry.pending, entry.retryAt, entry.failures = nil, nil, nil, nil
   end
   luacState = {isArmed = nil, connected = false, seenArmed = BOOT_FACTS.seenArmed}
   -- A module the tool or the dashboard asked for too stays, with its

@@ -20,9 +20,14 @@
 --   wait      no tick has room for 4 s: the first request still goes out 5 s behind the disarm;
 --   rearm     no tick has room, and the model is armed again: the request is dropped and taken
 --             back ("idle"), and the next disarm loads the capture;
---   retry     the first load fails: reported once, a later tick loads it, the flight is saved;
---   ahead     telemetry logging, which loads before the capture, fails at every try: reported once,
---             and the flight is saved all the same;
+--   retry     the first load fails: reported once, a try some seconds later loads it, and the first
+--             request still goes out 5 s behind the disarm;
+--   ahead     telemetry logging, which loads before the capture, fails at every try and uses up the
+--             tick's room with it: reported once, and the flight is saved all the same;
+--   stuck     every load of the capture fails for 20 s: tried now and then and not on every tick,
+--             from the second failure on no page waits for it, and the flight is saved once it loads;
+--   cut       Ethos' instruction limit ends the callback while the capture loads, and once more in its
+--             first wakeup: its job and its subscription are there once, and the flight is saved;
 --   unload    a disarm waits for room when the task is unloaded: the request does not survive, and
 --             no page is left waiting ("idle");
 --   switch    a model switch after the load: its job is there once.
@@ -53,7 +58,7 @@ if not CASE then
   local interpreter = arg[first] or "lua5.4"
   local script = debug.getinfo(1, "S").source:sub(2)
   local cases = {"ground", "flight", "old", "late", "linkloss", "other", "wait", "rearm", "retry", "ahead",
-    "unload", "switch"}
+    "stuck", "cut", "unload", "switch"}
   local failures = 0
   for _, case in ipairs(cases) do
     local command = table.concat({shellQuote(interpreter), shellQuote(script), case}, " ")
@@ -86,10 +91,12 @@ local function captureLoaded() return loaded("tasks.tune_history") end
 -- The session is this script: the real one would publish its own snapshots in between. So is the
 -- flight controller: it answers every request 0.1 s later with the codec's own simulator reply.
 local REQUEST_SECONDS = 0.1
-local open, asked, cleared, saved = {}, 0, 0, nil
+local open, asked, cleared, saved, saves = {}, 0, 0, nil, 0
 local lastAskedAt = nil
 local READ_COMMAND, CLEAR_COMMAND = 0x5F10, 0x5F11
-local plantedFailures = 0
+local plantedFailures, stuckUntil = 0, math.huge
+-- Instructions that count as the suite's own: the harness counts by the chunk's name.
+local burn = assert(load("for _ = 1, ... do end", "@./src/rfsuite/planted.lua"))
 table.insert(H.chunkWrappers, function(path, chunk)
   if type(path) ~= "string" then return chunk end
   if path:match("tasks/session%.lua$") then
@@ -113,16 +120,45 @@ table.insert(H.chunkWrappers, function(path, chunk)
   if path:match("lib/tune_history%.lua$") then
     return function(...)
       local history = chunk(...)
-      history.save = function(mcuId) saved = mcuId return true, "date", false end
+      history.save = function(mcuId) saved, saves = mcuId, saves + 1 return true, "date", false end
       return history
     end
   end
   local planted = CASE == "retry" and "tasks/tune_history%.lua$"
     or CASE == "ahead" and "tasks/logging%.lua$"
-  if planted and path:match(planted) and (plantedFailures == 0 or CASE == "ahead") then
+    or CASE == "stuck" and "tasks/tune_history%.lua$"
+  local always = CASE == "ahead" or CASE == "stuck" and H.now < stuckUntil
+  if planted and path:match(planted) and (always or plantedFailures == 0) then
     return function()
       plantedFailures = plantedFailures + 1
+      if CASE == "ahead" then burn(12000) end
       error("planted load failure", 0)
+    end
+  end
+  if CASE == "cut" and path:match("tasks/tune_history%.lua$") then
+    return function(...)
+      local capture = chunk(...)
+      local function cut()
+        plantedFailures = plantedFailures + 1
+        H.enforceLimit("sticky")
+        burn(30000)
+      end
+      if plantedFailures == 0 then cut() end
+      local wakeup = capture.wakeup
+      capture.wakeup = function(...)
+        if plantedFailures == 1 then
+          -- Behind its subscription and the replay, before it has noted that it is subscribed.
+          local theBus = package.loaded["rfsuite.lib.bus"]
+          local subscribe = theBus.subscribe
+          theBus.subscribe = function(...)
+            theBus.subscribe = subscribe
+            subscribe(...)
+            cut()
+          end
+        end
+        return wakeup(...)
+      end
+      return capture
     end
   end
   return chunk
@@ -164,9 +200,10 @@ local bus = assert(package.loaded["rfsuite.lib.bus"], "bus not loaded")
 wakeups(200)
 
 -- idleEarly: a page was told "idle" between the disarm and the save, and could ask or clear the FC.
-local state, idleEarly = nil, false
+local state, idleEarly, failedSeen = nil, false, false
 bus.subscribe("tune_history.state", function(s)
   if s == "idle" and state == "reading" and not saved then idleEarly = true end
+  failedSeen = failedSeen or s == "failed"
   state = s
 end)
 
@@ -195,6 +232,12 @@ local function scheduled(name)
   end
   return count
 end
+local function position(name)
+  for i, job in ipairs(upvalueFrom(task.wakeup, "scheduler").tasks) do
+    if job.name == name then return i end
+  end
+  return math.huge
+end
 
 -- One snapshot of the session. fc and mcu nil: this link's handshake has not answered yet.
 local function session(armed, fc, mcu, connected)
@@ -208,8 +251,8 @@ local START_SECONDS = 5 -- tasks/tune_history.lua's wait behind a disarm
 local function seconds(n) wakeups(math.floor(n / 0.05 + 0.5)) end
 local function checkSaved(mcuId)
   seconds(30)
-  check("the flight is read, saved for its aircraft and cleared", asked >= 4 and saved == mcuId and cleared == 1,
-    string.format("%d reads, saved %s, %d clears", asked, tostring(saved), cleared))
+  check("the flight is read, saved once for its aircraft and cleared", asked >= 4 and saved == mcuId and saves == 1 and cleared == 1,
+    string.format("%d reads, saved %s, %d saves, %d clears", asked, tostring(saved), saves, cleared))
   check("and the state is idle again", state == "idle", tostring(state))
 end
 
@@ -248,6 +291,8 @@ if CASE == "flight" or CASE == "switch" then
     wakeups(5)
     check("after a model switch the job is there once", scheduled("tune_history") == 1,
       scheduled("tune_history") .. " jobs")
+    check("and runs where it always did, before the audio events", position("tune_history") < position("audio_events"),
+      position("tune_history") .. " and " .. position("audio_events"))
   end
   checkSaved("A")
   local wait = (lastAskedAt or H.now) - disarmedAt
@@ -322,11 +367,17 @@ elseif CASE == "rearm" then
 elseif CASE == "retry" then
   session(true, NEW, "A")
   session(false, NEW, "A")
+  local disarmedAt = H.now
   seconds(0.5)
   check("the planted failure was hit once", plantedFailures == 1, plantedFailures .. " failures")
   check("it is reported once", H.watched(FAILED_LINE) == 1, H.watched(FAILED_LINE) .. " lines")
+  seconds(4)
   check("the capture is loaded", captureLoaded())
+  check("a page waited all the time: one failure is not told", not failedSeen and state == "reading", tostring(state))
   checkSaved("A")
+  local wait = (lastAskedAt or H.now) - disarmedAt
+  check("the wait counts from the disarm, not from the load", wait >= START_SECONDS and wait < START_SECONDS + 1,
+    string.format("%.2f s", wait))
 elseif CASE == "ahead" then
   session(true, NEW, "A")
   session(false, NEW, "A")
@@ -336,6 +387,32 @@ elseif CASE == "ahead" then
   check("telemetry logging never loaded", plantedFailures > 1 and not loaded("tasks.logging"),
     plantedFailures .. " failures")
   check("and that is reported once", H.watched(FAILED_LINE) == 1, H.watched(FAILED_LINE) .. " lines")
+elseif CASE == "stuck" then
+  session(true, NEW, "A")
+  session(false, NEW, "A")
+  seconds(20)
+  check("tried again, and not on every tick", plantedFailures >= 2 and plantedFailures <= 20, plantedFailures .. " tries")
+  check("no page waits for a capture that does not load", state ~= "reading", tostring(state))
+  stuckUntil = H.now
+  checkSaved("A")
+elseif CASE == "cut" then
+  session(true, NEW, "A")
+  session(false, NEW, "A")
+  for n, where in ipairs({"load", "first wakeup"}) do
+    seconds(n == 1 and 0.05 or 5)
+    check("the callback was ended in the capture's " .. where, plantedFailures == n
+      and tostring(raised):find("Max instructions", 1, true) ~= nil, tostring(raised))
+    raised = nil
+  end
+  H.enforceLimit(nil)
+  seconds(1)
+  check("its job is there once", scheduled("tune_history") == 1, scheduled("tune_history") .. " jobs")
+  checkSaved("A")
+  local handlers = 0
+  for _, handler in ipairs(upvalueFrom(bus.publish, "subscribers")["session.update"]) do
+    if debug.getinfo(handler, "S").source:find("tasks/tune_history.lua", 1, true) then handlers = handlers + 1 end
+  end
+  check("and its subscription too", handlers == 1, handlers .. " subscriptions")
 elseif CASE == "unload" then
   session(true, NEW, "A")
   noRoom()

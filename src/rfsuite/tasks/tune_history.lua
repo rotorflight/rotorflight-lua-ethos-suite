@@ -50,7 +50,8 @@
 -- changes, so the Tune Advisor page can hold its advice until the flight is in:
 --   "reading"  the connected aircraft is disarmed with this flight not saved yet,
 --              or its clear still to go
---   "failed"   gave up after MAX_FAILURES link errors or MAX_SAVE_FAILURES failed writes
+--   "failed"   gave up after MAX_FAILURES link errors or MAX_SAVE_FAILURES failed writes, or this
+--              file cannot be loaded (tasks/background.lua)
 --   "unread"   the FC answered in a layout this suite refuses: the flight is held
 --              there but not read; the next disarm asks once more
 --   "idle"     anything else

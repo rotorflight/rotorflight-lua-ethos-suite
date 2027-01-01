@@ -424,11 +424,11 @@ The same deferral pattern now covers a few more boot-only consumers:
   they are needed (#2976): telemetry logging and the switch announcements when
   the settings ask for them, the Tune Advisor capture
   (`tasks/tune_history.lua`) after the first disarm that ends a flight. A
-  request waits until a wakeup has room under the instruction limit.
-  `lib/tune_flight.lua` is loaded with the task and holds what is needed before
-  the capture is there: the flight that waits to be read, the
-  "tune_history.state" that the page is told, and whether the firmware has the
-  Tune Advisor. The capture is not requested for
+  request waits until a wakeup has room under the instruction limit, and a
+  failed load is tried again after some seconds. `lib/tune_flight.lua` is loaded
+  with the task and holds what is needed before the capture is there: the flight
+  that waits to be read, the "tune_history.state" that the page is told, and
+  whether the firmware has the Tune Advisor. The capture is not requested for
   firmware that is known to have none.
 - `tasks/tune_history.lua` defers `msp_tune_advisor.lua` and
   `tune_history.lua`, and `widgets/activelook.lua` defers
