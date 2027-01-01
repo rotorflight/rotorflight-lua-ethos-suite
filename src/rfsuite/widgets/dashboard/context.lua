@@ -26,6 +26,8 @@ local context = {
     totalFlightLast = 0,
     isConnected = false,
     isArmed = false,
+    -- false until the widget has read an arm state; isArmed is false then too (#2991)
+    isArmedKnown = false,
   },
   preferences = {
     general = {},
@@ -2273,6 +2275,7 @@ function context.setWidget(widget)
   context.session.isConnected = widget and widget.connected == true
   context.session.connected = context.session.isConnected
   context.session.isArmed = widget and widget.isArmed == true
+  context.session.isArmedKnown = widget ~= nil and widget.isArmed ~= nil
   context.session.telemetryState = context.session.isConnected
   context.session.mcu_id = widget and widget.mcuId
   context.session.craftName = widget and widget.craftName
