@@ -126,11 +126,13 @@ local OFF_ON_OPTIONS = {
 }
 
 -- The divisors the firmware takes (flight/pid.h, 1 to 16). A divisor is offered while its loop
--- is at least PID_LOOP_MIN_HZ, and the gyro's own rate (divisor 1) always is: a loop slower
--- than 1 kHz is not a choice the page should make, but a stored one stays in the list (#2961).
+-- is at least PID_LOOP_MIN_HZ, and the gyro's own rate (divisor 1) always is. 800 Hz is the
+-- firmware's own floor: MIN_PID_PROCESS_SPEED (src/main/target/common_pre.h), which
+-- validateAndFixGyroConfig() (src/main/config/config.c) corrects a stored divisor to. A stored
+-- choice stays in the list (#2961).
 -- The kHz each maps to depends on the live gyro rate (see pidLoopChoices() below).
 local PID_LOOP_DENOMS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}
-local PID_LOOP_MIN_HZ = 1000
+local PID_LOOP_MIN_HZ = 800
 
 local function formatPidLoopKhz(khz)
   local rounded = math.floor(khz * 100 + 0.5) / 100

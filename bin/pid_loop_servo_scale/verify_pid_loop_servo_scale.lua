@@ -13,7 +13,7 @@
 -- It pins:
 --   1. at an 8 kHz gyro the page offers the divisor that gives 1 kHz (the default), not only
 --      the four it offered before;
---   2. no divisor is offered below 1 kHz;
+--   2. no divisor is offered below 800 Hz, the firmware's floor (MIN_PID_PROCESS_SPEED);
 --   3. a stored divisor that gives a loop below 1 kHz stays in the list, so the page can show it;
 --   4. at a 4 kHz gyro the default divisor (8, 0.5 kHz) is not offered unless it is stored;
 --   5. the servo scale fields (PWM and BUS) start at 50, the firmware's lowest scale;
@@ -99,10 +99,10 @@ local function runPid(source)
 
   local below = {}
   for denom, label in pairs(at8) do
-    if 8000 / denom < 1000 then below[#below + 1] = denom .. " (" .. label .. ")" end
+    if 8000 / denom < 800 then below[#below + 1] = denom .. " (" .. label .. ")" end
   end
-  check("no divisor is offered below 1 kHz at an 8 kHz gyro", #below == 0,
-    "offered below 1 kHz: " .. table.concat(below, ", "))
+  check("no divisor is offered below 800 Hz, the firmware's floor, at an 8 kHz gyro", #below == 0,
+    "offered below 800 Hz: " .. table.concat(below, ", "))
 
   local stored = offered(pidLoopChoices(nil, 12, 8000))
   check("a stored divisor that gives a slower loop stays in the list", stored[12] ~= nil,

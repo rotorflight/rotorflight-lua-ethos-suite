@@ -1,7 +1,7 @@
 -- Behaviour check for the PID loop speed labels on Setup > Configuration (#2648): the choices
 -- are labelled from the board's gyro sample rate, MSP_BOARD_INFO's sampleRateHz, not from a
--- rounded gyro task interval. On a 3.2 kHz gyro the divisors that give a loop of 1 kHz or more
--- are offered (#2961): 3.2, 1.6 and 1.07 kHz.
+-- rounded gyro task interval. On a 3.2 kHz gyro the divisors that give a loop of 800 Hz or more
+-- are offered (#2961, the firmware's floor): 3.2, 1.6, 1.07 and 0.8 kHz.
 --
 -- Run it:
 --     lua5.4 bin/pid_loop_labels/verify_pid_loop_labels.lua
@@ -219,8 +219,8 @@ end
 print("the PID loop speed labels")
 do
   local labels = labelsFor(312, 3200)
-  -- 0.8 kHz (divisor 4) is no longer offered: a loop below 1 kHz is not a choice (#2961).
-  local expected = {"3.2 kHz", "1.6 kHz", "1.07 kHz"}
+  -- 0.8 kHz (divisor 4) is the firmware's floor (MIN_PID_PROCESS_SPEED 800): it is offered.
+  local expected = {"3.2 kHz", "1.6 kHz", "1.07 kHz", "0.8 kHz"}
   check("a 3.2 kHz board is labelled from its rate: 3.2 / 1.6 / 1.07 kHz",
     same(labels, expected), table.concat(labels, " / "))
 
@@ -230,7 +230,7 @@ do
 
   local fallback = labelsFor(250, nil)
   check("a board with no rate falls back to the gyro task interval, as before",
-    same(fallback, {"4.0 kHz", "2.0 kHz", "1.33 kHz", "1 kHz"}), table.concat(fallback, " / "))
+    same(fallback, {"4.0 kHz", "2.0 kHz", "1.33 kHz", "1 kHz", "0.8 kHz"}), table.concat(fallback, " / "))
 end
 
 -- ---------------------------------------------------------------------------
