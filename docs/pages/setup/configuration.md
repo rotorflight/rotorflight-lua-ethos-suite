@@ -22,7 +22,7 @@ Greyed out until the flight controller answers. Read-only while the model is arm
 | LED_STRIP | Configures LED_STRIP. |
 | CMS | Configures CMS. |
 | Craft name | Configures Craft name. |
-| PID loop speed | Configures PID loop speed. The choices are the board's gyro sample rate divided by 1 to 16, shown in kHz with the decimals they need, each only while the loop is 1 kHz or more (for example 3.2, 1.6 and 1.07 kHz on a 3.2 kHz gyro; 0.8 kHz is not offered). A slower loop that is already set stays in the list until you change it. |
+| PID loop speed | Configures PID loop speed. The choices are the board's gyro sample rate divided by 1 to 16, shown in kHz with the decimals they need, each only while the loop is 800 Hz or more, the firmware's own floor (for example 3.2, 1.6, 1.07 and 0.8 kHz on a 3.2 kHz gyro). A slower loop that is already set stays in the list until you change it. |
 
 ## Notes
 
