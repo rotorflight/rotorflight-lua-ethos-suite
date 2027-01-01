@@ -35,13 +35,20 @@ the Configurator. A cancel puts the page back the way it was.
 **The flight controller holds a 1-second deadline.** `MOTOR_OVERRIDE_TIMEOUT` is one
 second (`motors.h`), and `motors.c` resets every override once it passes. So a single write
 is not a motor that stays on - it is a motor that turns for one more second. The page
-therefore re-sends the current value four times a second while the override is enabled.
+therefore re-sends the current value while the override is enabled: four times a second while the
+flight controller answers. When an answer is lost, the next send follows 0.8 s later, once the
+lost write is given up, so it still lands inside that one second.
 Without that the motor would stop by itself about a second after you let go of the wheel,
 which reads as an intermittent fault.
 
+A re-send carries the value it was built with. If an answer is lost, the radio does not send
+that old value again after you have moved the wheel: the next refresh sends the value you have
+now. A lost zero is different and is repeated, since it is the one that has to arrive.
+
 **Leaving the page releases the motor.** Back, a page switch and closing the tool all run
 the same release, and it names *every* motor the page could have touched - not only the
-selected one - because the pilot may have moved between them in between.
+selected one - because the pilot may have moved between them in between. The selected motor's
+zero goes first, since the flight controller has one deadline for all the motors.
 
 **An armed model cannot be overridden at all.** The firmware ignores the write outright
 while armed (`motors.c`, `setMotorOverride` checks the arming flag first). The switch is

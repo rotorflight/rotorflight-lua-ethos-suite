@@ -8128,6 +8128,12 @@
           "reverse_text": false,
           "translation": "%s (brak)"
         },
+        "dashboard_theme_not_opened": {
+          "english": "This theme's settings could not be opened.",
+          "max_length": 42,
+          "needs_translation": false,
+          "translation": "Nie udało się otworzyć ustawień tego motywu."
+        },
         "dashboard_theme_panel_global": {
           "english": "Default theme for all models",
           "max_length": 28,
@@ -15432,6 +15438,18 @@
         "needs_translation": false,
         "reverse_text": false,
         "translation": "Oczekiwanie na zadanie Rotorflight."
+      },
+      "theme_later_contract": {
+        "english": "This theme is written for a newer RFSuite. Some of it may not work.",
+        "max_length": 72,
+        "needs_translation": false,
+        "translation": "Ten motyw jest dla nowszej wersji RFSuite. Coś może nie działać."
+      },
+      "theme_later_contract_short": {
+        "english": "Theme for a newer RFSuite",
+        "max_length": 32,
+        "needs_translation": false,
+        "translation": "Motyw dla nowszej RFSuite"
       },
       "throttle": {
         "english": "Throttle",

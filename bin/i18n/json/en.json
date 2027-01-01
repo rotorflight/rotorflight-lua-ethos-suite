@@ -2136,6 +2136,12 @@
           "needs_translation": false,
           "max_length": 24
         },
+        "dashboard_theme_not_opened": {
+          "english": "This theme's settings could not be opened.",
+          "translation": "This theme's settings could not be opened.",
+          "needs_translation": false,
+          "max_length": 42
+        },
         "dashboard_theme_use_same": {
           "english": "Use same theme",
           "translation": "Use same theme",
@@ -13536,6 +13542,18 @@
         "translation": "Invalid device connected",
         "needs_translation": false,
         "max_length": 24
+      },
+      "theme_later_contract_short": {
+        "english": "Theme for a newer RFSuite",
+        "translation": "Theme for a newer RFSuite",
+        "needs_translation": false,
+        "max_length": 32
+      },
+      "theme_later_contract": {
+        "english": "This theme is written for a newer RFSuite. Some of it may not work.",
+        "translation": "This theme is written for a newer RFSuite. Some of it may not work.",
+        "needs_translation": false,
+        "max_length": 72
       },
       "startup_unsupported_version": {
         "english": "Unsupported firmware",

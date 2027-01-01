@@ -137,14 +137,25 @@ local function open(opts)
   -- would then hold the override on the give-up path only: one write a second,
   -- which is exactly the rate at which the firmware's one-second deadline
   -- lapses the override.
-  local function writeOverride(index, valuePercent)
+
+  --- `once`: the write is sent a single time (maxRetries = 0). The value is fixed in
+  --- the payload, so a repeat of a lost write would send an older setting again after
+  --- the pilot has moved on. A running value is refreshed from the page's wakeup with the
+  --- value the pilot has now, so it needs no repeat (#2964).
+  --- Every write is noLateHold: its answer is a bare acknowledgement, and the queue's
+  --- late-answer hold would keep the next write, the refresh or the next zero, back for a
+  --- full reply window after a lost one (#2964).
+  local function writeOverride(index, valuePercent, once)
     writeInFlight = true
     lastWriteAt = os.clock()
-    bus.publish("msp.request", motorOverride.buildWriteMessage(index, percentToValue(valuePercent), function()
+    local msg = motorOverride.buildWriteMessage(index, percentToValue(valuePercent), function()
       writeInFlight = false
     end, function()
       writeInFlight = false
-    end))
+    end)
+    if once then msg.maxRetries = 0 end
+    msg.noLateHold = true
+    bus.publish("msp.request", msg)
   end
 
   --- Put every motor back to zero, whatever the page currently shows.
@@ -155,7 +166,12 @@ local function open(opts)
   --- cannot be made -- and then nothing can reach the board either, so the
   --- override lapses on its own within the second.
   local function releaseAllMotors()
-    for i = 0, count() - 1 do
+    -- The selected motor first: the firmware has one deadline for all the motors, and the
+    -- zero for the motor on screen should not wait behind the others (#2964).
+    -- `selected` is always below count(): it is reset when the board is loaded.
+    local n = count()
+    for k = 0, n - 1 do
+      local i = (selected + k) % n
       percent[i] = 0
       writeOverride(i, 0)
     end
@@ -418,7 +434,7 @@ local function open(opts)
       if writeInFlight and (now - lastWriteAt) < WRITE_GIVE_UP then return end
       if (now - lastWriteAt) < REFRESH_INTERVAL then return end
 
-      writeOverride(selected, percent[selected] or 0)
+      writeOverride(selected, percent[selected] or 0, true)
     end)
   end
 

@@ -2446,6 +2446,12 @@
           "reverse_text": false,
           "max_length": 24
         },
+        "dashboard_theme_not_opened": {
+          "english": "This theme's settings could not be opened.",
+          "translation": "无法打开此主题的设置。",
+          "needs_translation": false,
+          "max_length": 42
+        },
         "dashboard_theme_use_same": {
           "english": "Use same theme",
           "translation": "使用相同的主题",
@@ -15467,6 +15473,18 @@
         "needs_translation": true,
         "reverse_text": false,
         "max_length": 24
+      },
+      "theme_later_contract_short": {
+        "english": "Theme for a newer RFSuite",
+        "translation": "主题适用于更新的 RFSuite",
+        "needs_translation": false,
+        "max_length": 32
+      },
+      "theme_later_contract": {
+        "english": "This theme is written for a newer RFSuite. Some of it may not work.",
+        "translation": "此主题适用于更新版本的 RFSuite，部分功能可能无法使用。",
+        "needs_translation": false,
+        "max_length": 72
       },
       "startup_unsupported_version": {
         "english": "Unsupported firmware",
