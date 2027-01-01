@@ -1999,7 +1999,12 @@ local function paintDashboard(widget, w, h)
   if widget.dashboardWarm ~= true or not warmDashboardStep(widget, theme, state, false) then
     return false
   end
+  -- Set before the frame and cleared right after it: on Ethos 26.2 the instruction
+  -- limit can stop the frame again after pcall() caught it, and then nothing below
+  -- runs. wakeup() finds the flag still set and asks for the next frame (#3000).
+  widget.dashboardPaintStarted = true
   local ok, result = pcall(paintDashboardFrame, widget, theme, state, w, h)
+  widget.dashboardPaintStarted = false
   if not ok then
     if isInstructionBudgetError(result) then
       if widget and widget.dashboardInstructionBudgetRetryLogged ~= true then
@@ -2567,6 +2572,12 @@ local function wakeup(widget)
     end
   end
 
+  -- A frame that the limit stopped on Ethos 26.2 did not get to note its retry; the
+  -- flag it set before the frame shows that it stopped (#3000).
+  if widget.dashboardPaintStarted == true then
+    widget.dashboardPaintStarted = false
+    widget.dashboardPaintRetryPending = true
+  end
   local forcePaintRetry = widget.dashboardPaintRetryPending == true
   if forcePaintRetry then
     widget.needsPaint = true
