@@ -305,7 +305,7 @@ local function open(opts)
       return not isMotorizedMode(formData.tail_rotor_mode)
     end,
     onTool = function(focusFn)
-      local wantDisable = inOverride
+      local wantDisable = inOverride == true
       form.openDialog({
         title = inOverride and "@i18n(app.modules.trim.disable_mixer_override)@"
           or "@i18n(app.modules.trim.enable_mixer_override)@",
@@ -315,11 +315,13 @@ local function open(opts)
           {label = BTN_OK, action = function()
             -- focusFn() on every outcome: the form loses its focus when a
             -- dialog closes (app/page_runtime.lua's note on closeDialog).
-            -- The direction the question asked for, kept from when it opened (#2934).
-            if wantDisable then
-              if inOverride then setOverride(false) end
-            elseif not inOverride and runtime.loaded and not isMotorizedMode(formData.tail_rotor_mode) then
-              setOverride(true)
+            -- Acts only while the override is still in the state the question asked for (#2934).
+            if wantDisable == (inOverride == true) then
+              if wantDisable then
+                setOverride(false)
+              elseif runtime.loaded and not isMotorizedMode(formData.tail_rotor_mode) then
+                setOverride(true)
+              end
             end
             if refresh then refresh() end
             if focusFn then focusFn() end
