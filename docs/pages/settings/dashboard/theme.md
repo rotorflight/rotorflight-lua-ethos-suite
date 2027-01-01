@@ -43,6 +43,12 @@ between. A suite update does not touch this folder, so your themes are kept.
   **Default**, and saving the page keeps the stored choice until you pick
   another theme. The error is written to the Lua log as
   `[dashboard] user theme ... not loaded, using Default`.
+- A theme can name the version of the
+  [theme contract](../../../dashboard-theme-contract.md) it is written for. If
+  that is newer than the installed Suite's, choosing the theme opens a message:
+  "This theme is written for a newer RFSuite. Some of it may not work." The
+  choice is kept. The dashboard shows the theme and says the same once, along
+  its bottom edge, while the model is disarmed.
 - `@i18n(...)@` tags are not translated in user themes. Write titles as the
   plain text you want shown.
 
