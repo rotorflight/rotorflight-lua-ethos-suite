@@ -14,7 +14,7 @@
 --             are announced once it is loaded;
 --   alert     an FC status alert that comes up while no tick has room is announced as well;
 --   drop      the link goes before a tick has room: not loaded, and the next connection loads it
---             without announcing what differs from the one before;
+--             without announcing what differs from the one before, nor a tune save from then;
 --   retry     the first load fails: reported once, a try some seconds later loads it, armed is said;
 --   startfail the module loads, but its start fails: reported once, a try some seconds later starts it;
 --   tunesaved a tune save made while no tick has room is announced once the module is there;
@@ -23,7 +23,9 @@
 --   cutadd    the limit ends the callback right behind the job being added: the same;
 --   stays     loaded through a link loss and a model switch, its job is there once, in its old place;
 --   unload    the task is unloaded and started again, and the next connection has another profile:
---             loaded, and not compared with the one of before.
+--             loaded, and not compared with the one of before;
+--   return    the real session, with the link up all the time: behind an unload and a new start it
+--             publishes the connection again, and that loads the announcements.
 
 local function say(line) io.stdout:write(line, "\n") end
 local function scriptDir()
@@ -43,7 +45,7 @@ if not CASE then
   local first = -1
   while arg[first - 1] ~= nil do first = first - 1 end
   local script = debug.getinfo(1, "S").source:sub(2)
-  local cases = {"ground", "connect", "settings", "late", "alert", "drop", "retry", "startfail", "tunesaved", "cut", "cutadd", "stays", "unload"}
+  local cases = {"ground", "connect", "settings", "late", "alert", "drop", "retry", "startfail", "tunesaved", "cut", "cutadd", "stays", "unload", "return"}
   local failures = 0
   for _, case in ipairs(cases) do
     local command = table.concat({shellQuote(arg[first] or "lua5.4"), shellQuote(script), case}, " ")
@@ -66,7 +68,7 @@ io.open = function(path, mode)
   if type(path) == "string" and scriptFiles[path] then return {close = function() end} end
   return harnessOpen(path, mode)
 end
-if CASE == "tunesaved" then
+if CASE == "tunesaved" or CASE == "drop" then
   scriptFiles["SCRIPTS:/rfsuite/audio/en/default/events/alerts/tunesaved.wav"] = true
 end
 local failures = 0
@@ -87,7 +89,7 @@ local burn = assert(load("for _ = 1, ... do end", "@./src/rfsuite/planted.lua"))
 table.insert(H.chunkWrappers, function(path, chunk)
   if type(path) ~= "string" then return chunk end
   -- The session is this script: the real one would publish its own snapshots in between.
-  if path:match("tasks/session%.lua$") then
+  if path:match("tasks/session%.lua$") and CASE ~= "return" then
     return function() return {wakeup = H.noop, setTelemetrySensors = H.noop, onModelSwitch = H.noop} end
   end
   if path:match("tasks/audio_events%.lua$") and CASE == "retry" then
@@ -158,7 +160,7 @@ end
 
 H.settings = {general = {telemetry_logging = false}, events = {pid_profile = true, status_gyro = true}}
 H.useCrsf()
-H.linkUp = false
+H.linkUp = CASE == "return"
 assert(loadfile("main.lua"))().init()
 local task = assert(H.registered.tasks[1], "background task did not register")
 task.init()
@@ -211,9 +213,11 @@ end
 local function offline() bus.publish("session.update", {connected = false, handshake = {}}) end
 
 seconds(10)
-offline()
-seconds(CASE == "ground" and 60 or 1)
-check("without a connection: not loaded, no job, nothing said", not loaded() and jobs() == 0 and #sounds == 0)
+if CASE ~= "return" then
+  offline()
+  seconds(CASE == "ground" and 60 or 1)
+  check("without a connection: not loaded, no job, nothing said", not loaded() and jobs() == 0 and #sounds == 0)
+end
 
 if CASE == "connect" then
   session()
@@ -270,6 +274,7 @@ elseif CASE == "drop" then
   noRoom()
   session({isArmed = false})
   seconds(1)
+  bus.publish("tune_history.saved", {})
   offline()
   room()
   seconds(5)
@@ -344,6 +349,13 @@ elseif CASE == "unload" then
   session({isArmed = true, pidProfile = 2})
   seconds(1)
   check("armed is announced, once", heard("armed") == 1, table.concat(sounds, " "))
+end
+if CASE == "return" then
+  check("the link is up: loaded", loaded() and jobs() == 1)
+  check("the task can be unloaded", package.loaded["ethos.suite.tasks"].rfsuite.unload() == true)
+  check("and the module goes with it", not loaded())
+  seconds(10)
+  check("started again on the same link, it is loaded again", loaded() and jobs() == 1)
 end
 check("no error in the task, one of its jobs or a bus handler",
   raised == nil and H.watched("[scheduler]") == 0 and H.watched("[bus]") == 0, raised)

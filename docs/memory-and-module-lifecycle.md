@@ -425,10 +425,10 @@ The same deferral pattern now covers a few more boot-only consumers:
   with the first connection, telemetry logging and the switch announcements when
   the settings ask for them, the Tune Advisor capture
   (`tasks/tune_history.lua`) after the first disarm that ends a flight. The voice
-  announcements are handed the first value that each session field they read
+  announcements are handed the first known value that each session field they read
   (`lib/audio_session_keys.lua`) had since the connect, and compare with that, and the
   settings they read. A save of the Tune Advisor that comes while they wait is handed
-  over too. A request waits until a wakeup has room under the instruction limit, and a
+  over too, unless the link goes first. A request waits until a wakeup has room under the instruction limit, and a
   failed load, or a failed hand-over, is tried again after some seconds. `lib/tune_flight.lua` is loaded
   with the task and holds what is needed before the capture is there: the flight
   that waits to be read, the "tune_history.state" that the page is told, and

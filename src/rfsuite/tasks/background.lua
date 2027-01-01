@@ -146,7 +146,7 @@ local optionalSwitches = {path = "tasks/audio_switches.lua", job = "audio_switch
 -- noteFlight(). Its job is timed: "session.update" alone may not come again in time.
 local optionalTuneHistory = {path = "tasks/tune_history.lua", job = "tune_history", interval = 0.5}
 -- The voice announcements: about 65 kB, and nothing to say before the first connection. Its request
--- is the first value that each session field had since the connect, see noteConnection(); `settings`
+-- is the first known value that each session field had since the connect, see noteConnection(); `settings`
 -- is what it reads of the settings, kept here until it is loaded; `tuneSaved` is set by
 -- noteTuneSaved() when a save came while it waited.
 local optionalVoice = {path = "tasks/audio_events.lua", job = "audio_events", interval = 0.25,
@@ -173,7 +173,8 @@ local AUDIO_SESSION_KEYS = requireModule("lib/audio_session_keys.lua")
 local function noteConnection(snapshot)
   if optionalVoice.module then return end
   if snapshot.connected ~= true then
-    optionalVoice.pending = nil
+    -- A save from before goes too: on the next connection it would speak of another flight.
+    optionalVoice.pending, optionalVoice.tuneSaved = nil, nil
     return
   end
   -- Only the fields the module reads: the request holds no other part of the snapshot.
