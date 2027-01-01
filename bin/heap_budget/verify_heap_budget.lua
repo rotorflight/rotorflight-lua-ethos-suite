@@ -22,6 +22,9 @@
 -- BUDGET is what this commit needs plus a margin. Raising a line is a decision, made in the diff.
 
 local BUDGET = { -- kB, lua5.4 64 bit
+  -- Every line but the last lowered by 40 (#2976): the Tune Advisor capture is loaded only behind a
+  -- flight, and only the last scene has one. The background task fell by 74, about 32 of them the
+  -- step below taken back.
   -- Raised from 910 (#2973): one step of Lua's string table, not a leak. The new names and
   -- constants in widgets/dashboard.lua push the count of distinct strings over a power of two,
   -- and the table doubles (about 32 kB on 64-bit Lua, half of it on the radio's 32-bit Lua).
@@ -31,15 +34,17 @@ local BUDGET = { -- kB, lua5.4 64 bit
   -- change to app/tool.lua. Not isolated: removing the two new names alone, the new require alone,
   -- or the rewritten keep check alone did not bring the scene back, and a single extra function
   -- without new names did not raise it either. Master's step with 20 unused strings (906.0 -> 938.0
-  -- kB) is a similar size but not the same cause. 970 leaves 31 kB of room, not 11.
-  ["background task, connected"] = 970,
+  -- kB) is a similar size but not the same cause. 970 left 31 kB of room, not 11 (930 since #2976, see above).
+  ["background task, connected"] = 930,
   -- Raised from 1295 (#2973): the measured 1294.5 kB left no margin; the splash state on the
   -- widget and the rebuild code add about 3 kB.
-  ["dashboard"] = 1300,
-  ["tool opened over the dashboard"] = 1135,
-  ["highest page"] = 2060,
-  ["menu after every page"] = 1860,
-  ["tool closed after every page"] = 1580,
+  ["dashboard"] = 1260,
+  ["tool opened over the dashboard"] = 1095,
+  ["highest page"] = 2020,
+  ["menu after every page"] = 1820,
+  ["tool closed after every page"] = 1540,
+  -- With the capture and what it loads: 1396.9 kB, and 1394.6 kB before #2976.
+  ["dashboard behind a flight"] = 1405,
 }
 local MAX_GROWTH_SECOND_TOUR = 8 -- kB; the first tour fills caches, a second one finds them filled (see docs/heap-budget.md)
 local MAX_GROWTH_PER_PAGE = 1     -- kB over the last four of seven visits in a row
@@ -267,8 +272,13 @@ local function visit(entries, menus)
       call(tool.event, {}, EVT_CLOSE, 0, 0, 0)
       ticks(3, true)
       if perVisit and e.script then
-        local after
-        for n = 1, 6 do
+        -- Visits 3 to 7 may add at most MAX_GROWTH_PER_PAGE. A cache that fills slowly settles,
+        -- a leak goes on (#2986): when a page grows there, four more visits decide. On Lua 5.4.8
+        -- one page settles one window later than on 5.4.6 (+1.1 kB, then +0.1, then 0).
+        local after, firstWindow
+        local last, n = 6, 0
+        while n < last do
+          n = n + 1
           local now, entry = visible(entries), nil
           for j, x in ipairs(now) do if x == e then entry = buttons[#buttons - #now + j] end end
           if not (entry and entry.press) then
@@ -281,8 +291,14 @@ local function visit(entries, menus)
           call(tool.event, {}, EVT_CLOSE, 0, 0, 0)
           ticks(3, true)
           if n == 2 then after = heap()
-          elseif n == 6 and heap() - after > MAX_GROWTH_PER_PAGE then
-            growing[e.script] = string.format("%s %+.1f kB", e.script, heap() - after)
+          elseif n == 6 then
+            local grown = heap() - after
+            if grown > MAX_GROWTH_PER_PAGE then firstWindow, after, last = grown, heap(), 10 end
+          elseif n == 10 then
+            local grown = heap() - after
+            if grown > MAX_GROWTH_PER_PAGE then
+              growing[e.script] = string.format("%s %+.1f kB, then %+.1f kB", e.script, firstWindow, grown)
+            end
           end
         end
       end
@@ -368,6 +384,39 @@ local from = heap()
 for _ = 1, 10 do call(tool.create) ticks(10, true) call(tool.close, {}) form.clear() ticks(60) end
 local growth = heap() - from
 check("ten times open and close add nothing", growth <= MAX_GROWTH_REOPEN, string.format("%+.1f kB, allowed %d", growth, MAX_GROWTH_REOPEN))
+
+-- One flight, last, so that what it loads is in no scene above: the Tune Advisor capture, its codec
+-- and the history store stay loaded behind it (#2976).
+do
+  -- There is no card here: the flight is taken as written.
+  table.insert(H.chunkWrappers, function(path, chunk)
+    if type(path) ~= "string" or not path:match("lib/tune_history%.lua$") then return chunk end
+    return function(...)
+      local history = chunk(...)
+      history.save = function() return true, "date", false end
+      return history
+    end
+  end)
+  local last
+  local function keep(s) last = s end
+  bus.subscribe("session.update", keep)
+  bus.unsubscribe("session.update", keep)
+  local function fly(armed)
+    local s = {}
+    for k, v in pairs(last) do s[k] = v end
+    s.isArmed = armed
+    bus.publish("session.update", s)
+  end
+  local saved, state = false, nil
+  bus.subscribe("tune_history.saved", function() saved = true end)
+  bus.subscribe("tune_history.state", function(s) state = s end)
+  fly(true)
+  ticks(100)
+  fly(false)
+  ticks(900)
+  check("the flight's tune data are saved", saved and state == "idle", tostring(state))
+  scene("dashboard behind a flight")
+end
 check("no Lua error on the way", errors == 0, tostring(errors))
 
 if SELF_TEST then

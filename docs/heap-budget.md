@@ -1,6 +1,6 @@
 # Heap budget check
 
-`bin/heap_budget/verify_heap_budget.lua` runs as the CI job `heap-budget`. It measures how much Lua memory the suite keeps in each scene: the background task, the dashboard, the tool over the dashboard, the highest page, the menu after every page, and the tool after closing. It also checks that nothing is left behind: a second tour through all pages adds at most 8 kB, each page opened seven times in a row adds at most 1 kB over its last four visits, and ten open and close cycles add at most 2 kB.
+`bin/heap_budget/verify_heap_budget.lua` runs as the CI job `heap-budget`. It measures how much Lua memory the suite keeps in each scene: the background task, the dashboard, the tool over the dashboard, the highest page, the menu after every page, the tool after closing, and the dashboard behind a flight. It also checks that nothing is left behind: a second tour through all pages adds at most 8 kB, each page opened seven times in a row adds at most 1 kB over its last four visits, and ten open and close cycles add at most 2 kB.
 
 ## What the figures are
 
@@ -35,8 +35,35 @@ The Developer menu is opened by the tour: the harness turns developer mode on be
 ## Not covered
 
 - Losing the connection to the flight controller.
-- Arming, and saving to the flight controller.
+- Saving to the flight controller.
+- What the Tune Advisor capture loads behind a flight (`tasks/tune_history.lua`, its codec and the history store, #2976) is in the last scene only, "dashboard behind a flight". Writing the flight to the card is a stub there.
 - The later steps of the setup wizard.
 - Dashboard themes.
 - The In-Flight and Post-Flight screens.
 - Small growth per visit: the per-page check allows 1 kB over the last four visits, which is 256 bytes per visit. Growth above 256 bytes per visit is caught, growth of 256 bytes per visit or less is not.
+
+## Layout sensitivity of the checks (#2986)
+
+Measured on the PC with Lua 5.4.6 on commit `03d72847` (before #3020) by adding unused, unique string constants to `app/tool.lua`, with the rest of the code unchanged. Six layouts, from 0 to 60 extra strings:
+
+| extra strings | background task, connected | second tour adds | ten opens and closes add |
+| --- | --- | --- | --- |
+| 0 | 906.0 kB | +5.5 kB | +0.0 kB |
+| 10 | 906.0 kB | +5.5 kB | +0.0 kB |
+| 20 | 938.0 kB | +5.5 kB | -1.5 kB |
+| 30 | 938.0 kB | +5.5 kB | +0.0 kB |
+| 40 | 938.0 kB | +5.5 kB | -1.5 kB |
+| 60 | 938.0 kB | +5.5 kB | +0.0 kB |
+
+- The absolute scene values step by 32 kB, once, between 10 and 20 extra strings. They stay flat from 20 to 60.
+- The second-tour growth did not move with that step in these six layouts. It does depend on the harness itself: after the per-page window below was added, the same code on Windows Lua 5.4.6 read +7.0 kB, against +5.5 kB before. The second tour keeps its limit of 8 kB, but a change to the harness moves it.
+- The background scene keeps its step. Its limit has to cover one step, as set in `verify_heap_budget.lua`.
+
+### Lua 5.4.8 (#2986)
+
+Built from the lua.org source on WSL (Debian, `make linux`). The interpreter sources match the GitHub tag `v5.4.8` byte for byte, except `luac.c`, which the GitHub archive does not carry and which the interpreter does not use.
+
+- With the harness as it was, "no page leaves more behind on every visit" failed on `app/pages/setup_wizard.lua` with +1.3 kB against a limit of 1 kB, on both runs. The same layouts on 5.4.6 pass. The value does not depend on the number of strings.
+- Measured on `setup_wizard` after visits 2, 6, 10 and 14 in one run: 1788.1, 1789.2, 1789.3, 1789.3 kB on 5.4.8 (the jump is the first few visits settling, then flat), against 1796.1 kB flat on 5.4.6. No growth that continues, so this is not a leak.
+- The harness now looks at four more visits when a page grows in the first window (visits 3 to 7). A page that settles later passes; a page that keeps growing still fails. With it, 5.4.8 passes 18 of 18, and the self-test still catches the planted leak. Under 5.4.8 the second tour reads +0.3 kB and the background task 935.5 kB.
+- Open: the comparison of all layouts under 5.4.8 beyond the single setup-wizard run above.

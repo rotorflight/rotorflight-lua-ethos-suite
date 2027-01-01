@@ -91,11 +91,14 @@ do
   local savedSystem, savedModule = system, package.loaded["rfsuite.lib.msp_tune_advisor"]
   system = {getVersion = function() return {simulation = true} end}
   package.loaded["rfsuite.lib.msp_tune_advisor"] = nil
+  local savedSupport = package.loaded["rfsuite.lib.tune_flight"]
+  package.loaded["rfsuite.lib.tune_flight"] = nil
   local simAdvisor = assert(loadfile("lib/msp_tune_advisor.lua"))()
   check("the simulator has the Tune Advisor whatever its FC_VERSION fixture says",
     simAdvisor.supportFor("4.5.1") == true and simAdvisor.supportFor(nil) == true)
   system = savedSystem
   package.loaded["rfsuite.lib.msp_tune_advisor"] = savedModule
+  package.loaded["rfsuite.lib.tune_flight"] = savedSupport
 end
 
 -- ---------------------------------------------------------------------------
@@ -106,7 +109,7 @@ local sent = 0
 local clock = 0
 os.clock = function() return clock end
 bus.subscribe("msp.request", function() sent = sent + 1 end)
-requireModule("tasks/tune_history.lua")
+requireModule("tasks/tune_history.lua").wakeup() -- subscribes
 
 local function session(fields)
   local snapshot = {connected = true, mcuId = "bench-1", apiVersionSupported = true, craftName = "Test",
