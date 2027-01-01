@@ -388,8 +388,13 @@ local function setPaintHandler(handler)
   currentPaintHandler = handler
 end
 
+-- Returns the handler it replaces. A page that opens a sub-page on the same options takes the
+-- slot over, and the sub-page's runtime keeps the handler it replaces, to give it back on
+-- dispose (#3030).
 local function setCleanupHandler(handler)
+  local previous = currentCleanupHandler
   currentCleanupHandler = handler
+  return previous
 end
 
 -- A toolbar jump that create() has set up but not yet opened (see openPendingJump).
