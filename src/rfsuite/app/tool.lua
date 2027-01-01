@@ -418,9 +418,9 @@ local function createSession()
   -- navigation module lazy in #2421. The ninth argument is this pull
   -- request's armedState getter; menu_container.openRoot takes it
   -- (menu_container.lua:521).
-  -- A jump from the dashboard toolbar opens its target directly; the root is
-  -- still on the stack, so Back returns to it. Opening the root first would
-  -- build it twice inside create()'s instruction budget.
+  -- A jump from the dashboard toolbar opens its target directly, with no root
+  -- frame: Back from it leaves the tool and returns to the dashboard. Opening
+  -- the root first would build it inside create()'s instruction budget.
   local jumpTarget = requireModule("lib/tool_target.lua").take()
   -- The level before the first screen is built; updateMenuSettings() above ran
   -- before menu_container was loaded on a first open.
