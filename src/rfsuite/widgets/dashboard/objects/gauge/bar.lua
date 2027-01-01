@@ -478,8 +478,18 @@ function render.wakeup(box)
     local getSensor = telemetry and telemetry.getSensor
     local voltage = getSensor and getSensor("voltage") or 0
     local cellCount = utils.getBatteryCellCount(0)
-    -- nil when the flight controller sends no consumption: shown as a dash, not as 0 mAh (#3009)
+    local mode = rfsuite.flightmode and rfsuite.flightmode.current or "preflight"
+    local holdLastValue = mode ~= "preflight" and mode ~= "armed"
+    -- nil when the flight controller sends no consumption: shown as a dash, not as 0 mAh (#3009).
+    -- In flight a momentary gap holds the last consumption, as the gauge holds its value (#2534).
     local consumedSent = getSensor and getSensor("smartconsumption")
+    if consumedSent ~= nil then
+      c._lastConsumed = consumedSent
+    elseif holdLastValue then
+      consumedSent = c._lastConsumed
+    else
+      c._lastConsumed = nil
+    end
     local consumed = consumedSent or 0
     local perCellVoltage = (cellCount > 0) and (voltage / cellCount) or 0
 
@@ -510,8 +520,6 @@ function render.wakeup(box)
     -- not discard the reading it had. The session's flight phase
     -- (lib/flight_stats.lua) turns a disconnect after take-off into "offline",
     -- so holding from "inflight" onwards also covers the link going away mid-flight.
-    local mode = rfsuite.flightmode and rfsuite.flightmode.current or "preflight"
-    local holdLastValue = mode ~= "preflight" and mode ~= "armed"
     if value ~= nil then
         c._lastValidValue = value
         c._lastValidDisplayValue = displayValue
@@ -588,13 +596,11 @@ function render.wakeup(box)
             lines._qPcV = qPcV
             lines._qCells = qCells
         end
-        local qConsumed = consumedSent == nil and -1 or floor((consumed or 0) + 0.5)
+        -- The rounded integer is both the cache key and the text, so a float is never
+        -- handed to %d (#3031 review).
+        local qConsumed = consumedSent ~= nil and floor(consumed + 0.5) or false
         if lines._qConsumed ~= qConsumed then
-            if consumedSent == nil then
-                lines.line2 = "-"
-            else
-                lines.line2 = format("%d mah", consumed)
-            end
+            lines.line2 = qConsumed and format("%d mah", qConsumed) or "-"
             lines._qConsumed = qConsumed
         end
     elseif box._batteryLines then

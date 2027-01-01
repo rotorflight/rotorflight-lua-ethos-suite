@@ -1,28 +1,19 @@
--- Behaviour check for the battery bar's consumption line when no consumption is sent (#3009).
---
--- Built on the bar harness (bin/bar_disconnect) with the same fake telemetry source. The
--- claim: without a consumption sent, the second line of the battadv bar shows a dash,
--- not "0 mah"; a sent value is shown as before.
---
--- Behaviour check for the dashboard battery/fuel bar after telemetry loss (#2534).
+-- Behaviour check for the consumption line of the battery bar and the battery ring when
+-- no consumption is sent (#3009).
 --
 -- Run it:
---     lua5.4 bin/bar_disconnect/verify_bar_disconnect.lua
+--     lua5.4 bin/battery_consumption_dash/verify_battery_consumption_dash.lua
 --
--- Drives the real widgets/dashboard/objects/gauge/bar.lua (render.wakeup) with a
--- fake telemetry source. The claim: when the sensor drops out before flight, the bar
--- shows the loading state instead of the last percentage; once a flight is under way
--- the last reading is held, in flight as well as in postflight, so a momentary
--- telemetry gap does not blank a gauge the pilot is flying on. Against unpatched
--- master the preflight claims fail.
-
--- Not established here: that a momentary loss in flight is short. The harness shows
--- that the reading SURVIVES a drop in "inflight" and across a second drop; it does
--- not measure how long the source stays away, which is the flight controller's
--- telemetry rate and not this gauge's business.
-
--- Against unpatched upstream/master the preflight checks must fail; that run is
--- the proof that the checks can go red.
+-- Drives the real widgets/dashboard/objects/gauge/bar.lua and ring.lua (render.wakeup)
+-- with a fake telemetry source. The claims:
+--   * Without a consumption sent, the second line of the battadv bar and the ring's mAh
+--     text show a dash, not "0 mah" or "0mah"; a sent value is shown as before.
+--   * A fractional consumption is rounded and shown, and does not raise an error.
+--   * In flight a momentary loss of the consumption keeps the last value on both
+--     gauges, as the bar keeps its percentage (#2534). Before flight it is a dash.
+--
+-- Not established here: how the telemetry layer resolves an unfed source. Ethos can
+-- return 0 for a stale source, which this check cannot tell from a real 0 mAh.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -238,6 +229,58 @@ sensors.smartconsumption = {1234, nil, "mAh"}
 lines2 = wakeB()
 check("a sent consumption is shown as before",
   lines2.line2 == "1234 mah", "line2=" .. tostring(lines2.line2))
+
+-- A fractional consumption is rounded, shown, and does not raise an error (%d).
+sensors.smartconsumption = {1234.7, nil, "mAh"}
+lines2 = wakeB()
+check("a fractional consumption is rounded and shown, without an error",
+  lines2.line2 == "1235 mah", "line2=" .. tostring(lines2.line2))
+
+-- In flight a momentary loss keeps the last consumption; before flight it is a dash.
+rfsuite.flightmode.current = "inflight"
+sensors.smartconsumption = {500, nil, "mAh"}
+lines2 = wakeB()
+sensors.smartconsumption = nil
+lines2 = wakeB()
+check("inflight: a dropped consumption keeps the last 500 mah",
+  lines2.line2 == "500 mah", "line2=" .. tostring(lines2.line2))
+rfsuite.flightmode.current = "preflight"
+lines2 = wakeB()
+check("preflight: a dropped consumption is a dash, not the last value",
+  lines2.line2 == "-", "line2=" .. tostring(lines2.line2))
+rfsuite.flightmode.current = "inflight"
+lines2 = wakeB()
+check("inflight after a preflight gap: a dash, nothing to hold",
+  lines2.line2 == "-", "line2=" .. tostring(lines2.line2))
+
+-- The ring's mAh text follows the same rules (ring.lua).
+local ring = requireModule("widgets/dashboard/objects/gauge/ring.lua")
+check("the ring gauge module loads", type(ring) == "table" and type(ring.wakeup) == "function")
+local boxR = {source = "smartfuel", min = 0, max = 100, ringbatt = true}
+local function wakeR()
+  local ok, err = pcall(ring.wakeup, boxR)
+  if not ok then print("        wakeup error: " .. tostring(err)) end
+  return boxR._cache or {}
+end
+sensors.fuel = {80, nil, "%"}
+rfsuite.flightmode.current = "preflight"
+sensors.consumption = nil
+local r = wakeR()
+check("ring, no consumption sent: the mAh text is a dash",
+  r.mahUnit == "-", "mahUnit=" .. tostring(r.mahUnit))
+sensors.consumption = {1234.7, nil, "mAh"}
+r = wakeR()
+check("ring, a fractional consumption is rounded and shown",
+  r.mahUnit == "1235mah", "mahUnit=" .. tostring(r.mahUnit))
+rfsuite.flightmode.current = "inflight"
+sensors.consumption = nil
+r = wakeR()
+check("ring, inflight: a dropped consumption keeps the last value",
+  r.mahUnit == "1235mah", "mahUnit=" .. tostring(r.mahUnit))
+rfsuite.flightmode.current = "preflight"
+r = wakeR()
+check("ring, preflight: a dropped consumption is a dash",
+  r.mahUnit == "-", "mahUnit=" .. tostring(r.mahUnit))
 
 print(string.format("\n%d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)
