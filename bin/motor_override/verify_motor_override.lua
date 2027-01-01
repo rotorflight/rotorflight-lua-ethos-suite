@@ -287,6 +287,7 @@ end})
 local sessionHandlers = {}
 local unsubscribes = 0
 local published = {}          -- every msp.request, in order
+local lossyQueue = nil        -- Part II: the real queue, with every reply lost
 local dialogs = {}            -- every form.openDialog, in order
 local headerBuilds = {}       -- every header.build() handle, in order
 
@@ -355,6 +356,11 @@ package.loaded["rfsuite.lib.bus"] = {
   publish = function(topic, message)
     if topic ~= "msp.request" or type(message) ~= "table" then return end
     published[#published + 1] = message
+    -- Part II sends the writes through the real queue; the reads are answered by loadPage().
+    if lossyQueue and message.isWrite then
+      lossyQueue.queue:add(message)
+      return
+    end
     -- A write is answered on the spot: a healthy link, and the only thing the
     -- keep-alive rate depends on.
     if message.isWrite and message.processReply then message.processReply() end
@@ -632,6 +638,7 @@ local function run(page, seconds, step)
     fakeClock = fakeClock + step
     t = t + step
     page.tick()
+    if lossyQueue then lossyQueue.queue:wakeup() end
   end
 end
 
@@ -916,6 +923,181 @@ do
     "motor 1 = " .. tostring(first) .. " after enabling, expected 0")
 end
 
+local DEFAULT_MAX_RETRIES = 5   -- tasks/msp/queue.lua, DEFAULT_MAX_RETRIES
+
+--- Repeats the queue would still send for the running writes: a message without
+--- maxRetries gets the default, a message with maxRetries = 0 gets none.
+local function staleRepeats()
+  local n = 0
+  for _, m in ipairs(published) do
+    if m.command == 195 then
+      local value = m.payload[2] + (m.payload[3] or 0) * 256
+      if value ~= 0 then n = n + (m.maxRetries or DEFAULT_MAX_RETRIES) end
+    end
+  end
+  return n
+end
+
+--- The index of the first zero written after position `from` in the trace, or nil.
+local function firstZeroAfter(from)
+  for i = from + 1, #published do
+    local m = published[i]
+    if m.command == 195 and m.payload[2] + (m.payload[3] or 0) * 256 == 0 then
+      return m.payload[1]
+    end
+  end
+  return nil
+end
+
+out("part I: a lost answer does not bring back an old value (#2964)")
+do
+  -- The board never answers in this harness, so every write is lost. The queue repeats
+  -- an unanswered write with the payload it was built with (DEFAULT_MAX_RETRIES = 5 in
+  -- tasks/msp/queue.lua), so a lost running value would be sent again after the pilot
+  -- has set 0 %. staleRepeats() counts those repeats over every running write sent.
+  local page = openPage(nil)
+  loadPage(page, 1)
+  confirmOverride(page, 20)
+  run(page, 0.3)
+  check("the 20 % write is sent while it is held", liveMotor() ~= nil and liveMotor().value ~= 0,
+    "no running write was sent")
+  setThrottle(0)
+  run(page, 6)
+  check("the zero is sent after the pilot sets 0 %", lastValueFor(0) == 0,
+    "motor 1 = " .. tostring(lastValueFor(0)))
+  local stale = staleRepeats()
+  check("no repeat of a lost running write is queued", stale == 0,
+    "the unanswered running writes would be repeated " .. tostring(stale) .. " more times")
+  page.dispose()
+end
+
+do
+  -- Leaving with motor 2 selected: its zero is the first one sent, because the firmware
+  -- has one deadline for all the motors (#2964).
+  local page = openPage(nil)
+  loadPage(page, 2)
+  local selector = motorSelector()
+  confirmOverride(page, 40)
+  run(page, 0.3)
+  if selector then touch(selector, 1) end
+  setThrottle(25)
+  run(page, 0.3)
+  local before = #published
+  page.dispose()
+  local first = firstZeroAfter(before)
+  check("leaving sends motor 2's zero first", first == 1,
+    "the first zero went to index " .. tostring(first))
+end
+
+-- ── Part II: the real queue, with every reply lost (#2964) ──────────────────
+
+out("part II: the real queue, with every reply lost (#2964)")
+
+-- tasks/msp/queue.lua stands between the page and the transport in the app. Here each
+-- frame is handed to the transport and its reply never comes back: the flight controller
+-- got the write, the radio did not hear the answer. The override lapses one second after
+-- the last write the firmware received (motors.c, MOTOR_OVERRIDE_TIMEOUT).
+local OVERRIDE_DEADLINE = 1.0
+
+local function newLossyQueue()
+  local sent = {}   -- every frame handed to the transport, with the time it went
+  local common = setmetatable({
+    mspSendRequest = function(cmd, payload)
+      sent[#sent + 1] = {t = fakeClock, command = cmd, payload = payload}
+      return true
+    end,
+    mspTxFrameCount = function() return 0 end,
+    mspRxFrameCount = function() return 0 end,
+    mspFramingFallbackCount = function() return 0 end,
+    mspRxBreakInfo = function() return 0, 0, 0, 0, 0 end,
+    mspRxInProgress = function() return false end,
+    mspPollReply = function() return nil end,
+  }, {__index = function() return function() end end})
+  local quietLog = {
+    print = function() end, format = function() end, msp = function() end,
+    enabled = function() return false end, mspEnabled = function() return false end,
+  }
+  local savedRequire = package.loaded["rfsuite.lib.require"]
+  package.loaded["rfsuite.lib.require"] = function(name)
+    if name == "lib/debug_log.lua" then return quietLog end
+    error("unexpected dependency of the queue: " .. tostring(name))
+  end
+  local Queue = loadfile("tasks/msp/queue.lua")()
+  package.loaded["rfsuite.lib.require"] = savedRequire
+  return {queue = Queue.new(common), sent = sent}
+end
+
+--- The times at which a non-zero override write went out.
+local function runningSendTimes(sent)
+  local times = {}
+  for _, s in ipairs(sent) do
+    if s.command == 195 and s.payload[2] + (s.payload[3] or 0) * 256 ~= 0 then
+      times[#times + 1] = s.t
+    end
+  end
+  return times
+end
+
+--- The keep-alive of a running value whose replies are lost: the widest gap between two
+--- writes that carry it, and how many went out. `open` makes the page, so a gate can hand
+--- in a spliced one.
+local function lossyRefreshGap(open)
+  resetTrace()
+  lossyQueue = newLossyQueue()
+  local page = open()
+  loadPage(page, 1)
+  confirmOverride(page, 20)
+  run(page, 4)
+  local times = runningSendTimes(lossyQueue.sent)
+  local widest = 0
+  for i = 2, #times do widest = math.max(widest, times[i] - times[i - 1]) end
+  page.dispose()
+  lossyQueue = nil
+  return widest, #times
+end
+
+do
+  -- A running value whose reply is lost: the next write that carries it must follow inside
+  -- the deadline, or the motor stops between two writes.
+  local widest, count = lossyRefreshGap(function() return openPage(nil) end)
+  check("a running value with a lost reply is sent again inside the firmware's deadline",
+    count >= 3 and widest <= OVERRIDE_DEADLINE + 1e-9,
+    string.format("%d running writes sent, widest gap %.2f s", count, widest))
+end
+
+do
+  -- Leaving with motor 2 selected while its running write is unanswered: the zero for
+  -- motor 2 goes first, and it is not held back behind the lost write.
+  resetTrace()
+  lossyQueue = newLossyQueue()
+  local page = openPage(nil)
+  loadPage(page, 2)
+  local selector = motorSelector()
+  confirmOverride(page, 40)
+  run(page, 0.3)
+  if selector then touch(selector, 1) end
+  setThrottle(25)
+  run(page, 0.3)
+  local leftAt = fakeClock
+  page.dispose()
+  for _ = 1, 80 do
+    fakeClock = fakeClock + 0.05
+    lossyQueue.queue:wakeup()
+  end
+  local zeroAt = nil
+  for _, s in ipairs(lossyQueue.sent) do
+    if s.t >= leftAt and s.command == 195 and s.payload[1] == 1
+      and s.payload[2] + (s.payload[3] or 0) * 256 == 0 then
+      zeroAt = s.t
+      break
+    end
+  end
+  check("leaving with motor 2 selected, its zero goes out inside the firmware's deadline",
+    zeroAt ~= nil and zeroAt - leftAt <= OVERRIDE_DEADLINE + 1e-9,
+    "its zero went out " .. (zeroAt and string.format("%.2f s", zeroAt - leftAt) or "never") .. " after leaving")
+  lossyQueue = nil
+end
+
 -- ── self-test ──────────────────────────────────────────────────────────────
 
 local selfTest = false
@@ -1028,11 +1210,21 @@ if selfTest then
       "the spliced page refused anyway, so the splice did not take")
   end
 
+  -- Gate 3b: without noLateHold the queue holds a lost running write back for a full reply
+  -- window, so the next refresh is later than the firmware's deadline allows (#2964).
+  do
+    local widest = lossyRefreshGap(function()
+      return openPage(splicePage("msg.noLateHold = true", ""))
+    end)
+    check("the lost-reply refresh gate goes red without noLateHold", widest > OVERRIDE_DEADLINE,
+      string.format("the spliced page kept a widest gap of %.2f s", widest))
+  end
+
   -- Gate 4: the release narrowed to the selected motor. The write names one
   -- motor (msp.c:2966-2972), so the others keep whatever they had.
   do
     local page = openPage(splicePage(
-      "for i = 0, count() - 1 do\n      percent[i] = 0\n      writeOverride(i, 0)\n    end",
+      "for k = 0, n - 1 do\n      local i = (selected + k) % n\n      percent[i] = 0\n      writeOverride(i, 0)\n    end",
       "percent[selected] = 0\n    writeOverride(selected, 0)"))
     loadPage(page, 4)
     local selector = motorSelector()
@@ -1124,6 +1316,39 @@ if selfTest then
     check("the arming release gate goes red without the handling",
       lastValueFor(0) ~= nil and lastValueFor(0) ~= 0,
       "motor 1 = " .. tostring(lastValueFor(0)) .. " after arming")
+  end
+
+  do
+    -- The running write sent with repeats, as before the fix.
+    local page = openPage(splicePage(
+      "writeOverride(selected, percent[selected] or 0, true)",
+      "writeOverride(selected, percent[selected] or 0)"))
+    loadPage(page, 1)
+    confirmOverride(page, 20)
+    run(page, 0.3)
+    setThrottle(0)
+    run(page, 6)
+    check("the repeat gate goes red without the single send", staleRepeats() > 0,
+      "the spliced page repeated no running write")
+    page.dispose()
+  end
+
+  do
+    -- The release in index order, as before the fix.
+    local page = openPage(splicePage(
+      "local i = (selected + k) % n",
+      "local i = k % n"))
+    loadPage(page, 2)
+    local selector = motorSelector()
+    confirmOverride(page, 40)
+    run(page, 0.3)
+    if selector then touch(selector, 1) end
+    setThrottle(25)
+    run(page, 0.3)
+    local before = #published
+    page.dispose()
+    check("the release-order gate goes red in index order", firstZeroAfter(before) ~= 1,
+      "the spliced page sent motor 2's zero first anyway")
   end
 end
 
