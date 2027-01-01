@@ -801,9 +801,9 @@ local function open(opts)
       -- the default wrench.
       onTool = loaded and not rebootWait and ui.action("tool", function()
         -- The list hides the step, and the step's motor hold (full throttle, spin) would run on
-        -- until its timer ends: release it now, as the wakeup does when the step is lost (#3016).
+        -- until its timer ends: release the motor now (#3016). The step is not told: it is the
+        -- same instance when the pilot returns from the list, and it keeps its state.
         releaseMotor()
-        if step and step.released then step.released() end
         picking = true
         pickerPage = nil
         rebuildWanted = true
