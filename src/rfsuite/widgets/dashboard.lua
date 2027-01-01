@@ -1737,6 +1737,7 @@ local function create()
     needsPaint = true,
     dashboardEverPainted = false,
     dashboardPaintRetryPending = false,
+    dashboardPaintStarted = false,
     dashboardPaintRetryIndex = nil,
     dashboardInstructionBudgetRetryLogged = false,
     themeReloadPending = false,
@@ -1999,12 +2000,7 @@ local function paintDashboard(widget, w, h)
   if widget.dashboardWarm ~= true or not warmDashboardStep(widget, theme, state, false) then
     return false
   end
-  -- Set before the frame and cleared right after it: on Ethos 26.2 the instruction
-  -- limit can stop the frame again after pcall() caught it, and then nothing below
-  -- runs. wakeup() finds the flag still set and asks for the next frame (#3000).
-  widget.dashboardPaintStarted = true
   local ok, result = pcall(paintDashboardFrame, widget, theme, state, w, h)
-  widget.dashboardPaintStarted = false
   if not ok then
     if isInstructionBudgetError(result) then
       if widget and widget.dashboardInstructionBudgetRetryLogged ~= true then
@@ -2223,8 +2219,7 @@ end
 -- Ethos can call any handler with no widget: when create() failed, and at times during a
 -- script reload (FrSkyRC/ETHOS-Feedback-Community#6526). paint(), event(), wakeup() and
 -- close() do nothing then.
-local function paint(widget)
-  if widget == nil then return end
+local function paintFrame(widget)
   sampleStackFromPaint()
   local w, h = lcd.getWindowSize()
   -- A pending theme reload is finished by wakeup() (requestThemeReload() sets
@@ -2290,6 +2285,26 @@ local function paint(widget)
   -- Last, so the armed bar stays on top of the info panel and the toolbar dim.
   drawArmedWarning(widget, w, h)
   drawFooterAlert(widget, w, h)
+end
+
+-- The flag covers all of paintFrame(), not only engine.paint(): on Ethos 26.2 the
+-- instruction limit can stop the frame anywhere in it, also after pcall() caught it, and
+-- then the clear below does not run. wakeup() finds the flag still set and asks for the
+-- next frame (#3000). A budget error caught here asks for the frame too; any other error
+-- is passed on, with the flag cleared, so that a fault does not repeat on every wakeup.
+local function paint(widget)
+  if widget == nil then return end
+  widget.dashboardPaintStarted = true
+  local ok, err = pcall(paintFrame, widget)
+  widget.dashboardPaintStarted = false
+  if not ok then
+    if isInstructionBudgetError(err) then
+      widget.dashboardPaintRetryPending = true
+      requestPaint(widget)
+      return
+    end
+    error(err, 0)
+  end
 end
 
 local function consumeTouchEvents()

@@ -48,9 +48,13 @@ check("a full paint runs without the limit", full > 0, string.format("%d instruc
 -- A paint stopped by the limit, as on Ethos 26.2.
 H.LIMIT = math.max(500, math.floor(full / 3))
 H.enforceLimit("sticky")
+-- The earlier full paint must not count as a completed frame: reset what the stopped
+-- paint would have set, so that the checks below see only the frames after it.
 widget.dashboardPaintRetryPending = false
+widget.dashboardEverPainted = false
 H.measure(def.paint, widget)
 H.LIMIT = 20000
+check("the limit stopped the paint before it completed", widget.dashboardEverPainted ~= true)
 
 H.measure(def.wakeup, widget)
 check("the wakeup after a stopped paint asks for another frame",
