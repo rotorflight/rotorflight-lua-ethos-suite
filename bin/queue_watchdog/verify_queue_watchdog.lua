@@ -26,7 +26,7 @@
 --   * taskWakeup checks due() before the queue and beats after the scheduler;
 --   * the revival rebuilds queue and scheduler, registers through
 --     registerSubtasks, publishes its count, and does not re-subscribe the bus;
---   * the task keeps its three subscriptions (made once, in startTask) and loads sim_sensors only in the
+--   * the task keeps its five subscriptions (made once, in startTask) and loads sim_sensors only in the
 --     simulator.
 --
 -- A check that cannot fail proves nothing, so the clock check is run against a
@@ -142,10 +142,11 @@ do
       and background:find("  registerSubtasks()", 1, true) ~= nil
       and select(2, background:gsub("\n  registerSubtasks()", "")) == 3,
     select(2, background:gsub("\n  registerSubtasks()", "")) .. " call sites")
-  -- Four: one on session.update, for the bytecode pass (#2977: is the model armed) and for the
-  -- load of the Tune Advisor capture at the first disarm (#2976).
-  check("the task keeps its four bus subscriptions",
-    select(2, background:gsub("bus%.subscribe%(", "")) == 4)
+  -- Five: one on session.update, for the bytecode pass (#2977: is the model armed) and for the
+  -- load of the Tune Advisor capture at the first disarm (#2976); one on tune_history.saved, for a
+  -- save that comes while the voice announcements wait to load (#2976).
+  check("the task keeps its five bus subscriptions",
+    select(2, background:gsub("bus%.subscribe%(", "")) == 5)
   check("taskInit still loads sim_sensors only in the simulator",
     orderPin(background, "if system.getVersion().simulation == true then",
              "simSensors = simSensors or requireModule(\"tasks/sim_sensors.lua\")"))

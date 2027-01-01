@@ -187,38 +187,8 @@ local SMARTFUEL_THRESHOLDS = {
   [50] = {100, 50, 10},
 }
 
-local AUDIO_SESSION_KEYS = {
-  "connected",
-  "craftName",
-  "isArmed",
-  "telemetryFcSilent",
-  "pidProfile",
-  "rateProfile",
-  "batteryProfile",
-  "governorMode",
-  "governorState",
-  "systemStatus",
-  "systemConfig",
-  "voltage",
-  "batteryConfig",
-  "tempEsc",
-  "becVoltage",
-  "mainPowerLost",
-  "mainPowerFalling",
-  "mainPowerBackAbove",
-  "fuelPercent",
-  "adjFunction",
-  "adjValue",
-  "timerLive",
-  "timerTarget",
-  "smartfuelModelType",
-  "powerAlerts",
-  "tempMcu",
-  "current",
-  "escCurrentLimit",
-  "rescueSensor",
-  "telemetryCellCount",
-}
+-- The fields copied from each session.update; tasks/background.lua keeps the same ones in its request.
+local AUDIO_SESSION_KEYS = requireModule("lib/audio_session_keys.lua")
 
 local function fileExists(path)
   local file = io.open(path, "r")
@@ -389,12 +359,16 @@ local function playCalloutAlert(file, fromEvents)
   end
 end
 
+local function keepSettings(nextEvents, nextTimer)
+  events = nextEvents
+  timer = nextTimer
+  if events.adj_f ~= true then adjWavs = nil end
+end
+
 -- Only what the two accessors make of the settings is kept, not the settings.
 local function onSettingsUpdate(snapshot)
   snapshot = snapshot or {}
-  events = settingsStore.audioEvents(snapshot)
-  timer = settingsStore.audioTimer(snapshot)
-  if events.adj_f ~= true then adjWavs = nil end
+  keepSettings(settingsStore.audioEvents(snapshot), settingsStore.audioTimer(snapshot))
 end
 
 local function onTuneSaved()
@@ -1591,22 +1565,27 @@ end
 
 -- tasks/background.lua loads this task behind the first connect and hands over the first value that
 -- each session field had since. That is the state which the next wakeup compares with, not the one at
--- the moment of the load. Nothing is spoken here. Called once more when Ethos' instruction limit ended
--- the first call.
-function audio_events.start(first)
+-- the moment of the load. Nothing is spoken here. `tuneSaved` is true when a "tune_history.saved"
+-- came while this task waited: it is announced like one that came after the load. Called once more
+-- when Ethos' instruction limit ended the first call.
+function audio_events.start(first, tuneSaved)
   ensureSettings()
   copySnapshot(first)
   clearAlertState()
   announceSystemAlerts(os.clock()) -- its first look at a word is silent
   rememberCurrent()
   initialized = true
+  if tuneSaved == true then tuneSavedPending = true end
   -- Subscribed anew: that replays the latest snapshot.
   bus.unsubscribe("session.update", onSessionUpdate)
   bus.subscribe("session.update", onSessionUpdate)
 end
 
-function audio_events.setSettings(snapshot)
-  onSettingsUpdate(snapshot)
+-- The two sections as tasks/background.lua has them from the settings accessors, kept there while
+-- this task waits: `{events = ..., timer = ...}`. Nothing is normalized a second time here.
+function audio_events.setSettings(settings)
+  settings = settings or {}
+  keepSettings(settings.events or settingsStore.audioEvents(nil), settings.timer or settingsStore.audioTimer(nil))
 end
 
 return audio_events

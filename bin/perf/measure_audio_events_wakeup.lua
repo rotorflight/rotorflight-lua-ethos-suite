@@ -146,6 +146,8 @@ local function createEnvironment()
     },
     ["lib/settings_store.lua"] = settingsStore,
     ["lib/main_power.lua"] = {THRESHOLD_VOLTS = 1},
+    -- The production list of session fields (the same one tasks/background.lua keeps).
+    ["lib/audio_session_keys.lua"] = dofile(ROOT .. "/src/rfsuite/lib/audio_session_keys.lua"),
   }
 
   package.loaded["rfsuite.lib.require"] = function(name)

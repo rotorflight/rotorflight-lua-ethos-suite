@@ -16,8 +16,10 @@
 --   drop      the link goes before a tick has room: not loaded, and the next connection loads it
 --             without announcing what differs from the one before;
 --   retry     the first load fails: reported once, a try some seconds later loads it, armed is said;
---   cut       Ethos' instruction limit ends the callback behind the load: a later tick starts it with
---             the same settings, its job is there once, and the change is announced once;
+--   startfail the module loads, but its start fails: reported once, a try some seconds later starts it;
+--   tunesaved a tune save made while no tick has room is announced once the module is there;
+--   cut       Ethos' instruction limit ends the load behind the hand-over: a failed try, and a later try
+--             starts it with the same settings, its job is there once, and the change is announced once;
 --   cutadd    the limit ends the callback right behind the job being added: the same;
 --   stays     loaded through a link loss and a model switch, its job is there once, in its old place;
 --   unload    the task is unloaded and started again, and the next connection has another profile:
@@ -41,7 +43,7 @@ if not CASE then
   local first = -1
   while arg[first - 1] ~= nil do first = first - 1 end
   local script = debug.getinfo(1, "S").source:sub(2)
-  local cases = {"ground", "connect", "settings", "late", "alert", "drop", "retry", "cut", "cutadd", "stays", "unload"}
+  local cases = {"ground", "connect", "settings", "late", "alert", "drop", "retry", "startfail", "tunesaved", "cut", "cutadd", "stays", "unload"}
   local failures = 0
   for _, case in ipairs(cases) do
     local command = table.concat({shellQuote(arg[first] or "lua5.4"), shellQuote(script), case}, " ")
@@ -57,6 +59,16 @@ if not CASE then
 end
 
 local H = dofile(scriptDir() .. "/../perf/instruction_harness.lua")
+-- The "SCRIPTS:" sound files that exist for this case; the sound is resolved by io.open().
+local scriptFiles = {}
+local harnessOpen = io.open
+io.open = function(path, mode)
+  if type(path) == "string" and scriptFiles[path] then return {close = function() end} end
+  return harnessOpen(path, mode)
+end
+if CASE == "tunesaved" then
+  scriptFiles["SCRIPTS:/rfsuite/audio/en/default/events/alerts/tunesaved.wav"] = true
+end
 local failures = 0
 local function check(name, ok, detail)
   say(string.format("%s  %s", ok and "ok  " or "FAIL", name))
@@ -68,6 +80,8 @@ end
 
 local function loaded() return package.loaded["rfsuite.tasks.audio_events"] ~= nil end
 local planted, fileReads = 0, 0
+-- The request that the module was started with.
+local requestSeen = nil
 -- Instructions that count as the suite's own: the harness counts by the chunk's name.
 local burn = assert(load("for _ = 1, ... do end", "@./src/rfsuite/planted.lua"))
 table.insert(H.chunkWrappers, function(path, chunk)
@@ -81,6 +95,21 @@ table.insert(H.chunkWrappers, function(path, chunk)
       planted = planted + 1
       if planted == 1 then error("planted load failure", 0) end
       return chunk(...)
+    end
+  end
+  if path:match("tasks/audio_events%.lua$") and (CASE == "connect" or CASE == "startfail") then
+    return function(...)
+      local module = chunk(...)
+      local start = module.start
+      module.start = function(first, tuneSaved, ...)
+        requestSeen = first
+        if CASE == "startfail" then
+          planted = planted + 1
+          if planted == 1 then error("planted start failure", 0) end
+        end
+        return start(first, tuneSaved, ...)
+      end
+      return module
     end
   end
   if path:match("tasks/audio_events%.lua$") and CASE == "cut" then
@@ -194,6 +223,8 @@ if CASE == "connect" then
   session({isArmed = true})
   seconds(1)
   check("armed one tick behind the connect is announced, and nothing else", heard("armed") == 1 and #sounds == 1, table.concat(sounds, " "))
+  check("the request holds the fields the module reads, not the whole snapshot",
+    requestSeen ~= nil and requestSeen.connected == true and requestSeen.handshake == nil, tostring(requestSeen and requestSeen.handshake))
 elseif CASE == "settings" then
   local store = package.loaded["rfsuite.lib.settings_store"]
   local load = store.load
@@ -254,6 +285,24 @@ elseif CASE == "retry" then
   session({isArmed = true})
   seconds(5)
   check("a later try loads it, and armed is announced", planted == 2 and heard("armed") == 1, table.concat(sounds, " "))
+elseif CASE == "startfail" then
+  session()
+  seconds(1)
+  check("the planted start failure was hit once and reported once", planted == 1 and H.watched(FAILED_LINE) == 1, planted .. " tries")
+  session({isArmed = true})
+  seconds(5)
+  check("a later try starts it, and armed is announced", planted == 2 and loaded() and heard("armed") == 1, table.concat(sounds, " "))
+elseif CASE == "tunesaved" then
+  noRoom()
+  session()
+  seconds(1)
+  check("no tick has room: not loaded yet", not loaded())
+  bus.publish("tune_history.saved", {})
+  room()
+  seconds(3)
+  check("the save made while it waited is announced, once", loaded() and heard("tunesaved") == 1, table.concat(sounds, " "))
+  seconds(3)
+  check("and not again", heard("tunesaved") == 1, table.concat(sounds, " "))
 elseif CASE == "cut" or CASE == "cutadd" then
   bus.publish("settings.update", {general = {telemetry_logging = false}, events = {armflags = false, pid_profile = true}})
   session()

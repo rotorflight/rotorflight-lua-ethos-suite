@@ -115,24 +115,42 @@ end
 --   * the latest request is handed over, read after the load;
 --   * unloadTask() drops the requests and the modules.
 -- Once loaded, a module follows its topic itself and stays loaded until the task unloads.
--- `run` is its job, every `interval` seconds.
+-- `handover(module, entry)`, when the entry has one, gives the loaded module its request; `run` is
+-- its job, every `interval` seconds.
+-- The hand-over of a loaded module, for the entries with `handover` (see OPTIONAL): the entry's
+-- request is given to the module, and its job is added after this, in attachModule().
+-- The request of the settings-only modules: the telemetry sensors, then the latest settings.
+-- `idle` is what the module is given when its request was taken back while it loaded.
+local function handOverRequest(module, entry)
+  module.setTelemetrySensors(telemetrySensors)
+  module.setSettings(entry.pending or entry.idle)
+end
+-- The voice announcements: the settings they read, then the first values since the connect, and
+-- whether a save came while they waited.
+local function handOverVoice(module, entry)
+  module.setSettings(entry.settings)
+  module.start(entry.pending, entry.tuneSaved)
+end
+
 -- Telemetry logging, the CSV log of each flight in LOGS:/rfsuite/telemetry: on by default.
 -- `idle` is what the module is given when its request was taken back while it loaded (the pilot
 -- saved the switch off): the settings that keep it off. A module given nil would take its own
 -- default, which for logging is on.
 local optionalLogging = {path = "tasks/logging.lua", job = "logging", interval = 0.25,
-  idle = {general = {telemetry_logging = false}}}
+  idle = {general = {telemetry_logging = false}}, handover = handOverRequest}
 -- Switch announcements: about 7 kB of Lua heap, and most pilots configure none.
 local optionalSwitches = {path = "tasks/audio_switches.lua", job = "audio_switches", interval = 0.25,
-  idle = {switches = {}}}
+  idle = {switches = {}}, handover = handOverRequest}
 -- The Tune Advisor capture: about 47 kB with its codec, and nothing to do before the first disarm
 -- after a flight on firmware that has the Tune Advisor. That flight is its request, see
 -- noteFlight(). Its job is timed: "session.update" alone may not come again in time.
 local optionalTuneHistory = {path = "tasks/tune_history.lua", job = "tune_history", interval = 0.5}
 -- The voice announcements: about 65 kB, and nothing to say before the first connection. Its request
 -- is the first value that each session field had since the connect, see noteConnection(); `settings`
--- is what it reads of the settings, kept here until it is loaded.
-local optionalVoice = {path = "tasks/audio_events.lua", job = "audio_events", interval = 0.25}
+-- is what it reads of the settings, kept here until it is loaded; `tuneSaved` is set by
+-- noteTuneSaved() when a save came while it waited.
+local optionalVoice = {path = "tasks/audio_events.lua", job = "audio_events", interval = 0.25,
+  handover = handOverVoice}
 -- The order in which waiting modules load, one a tick.
 local OPTIONAL = {optionalVoice, optionalLogging, optionalSwitches, optionalTuneHistory}
 
@@ -151,17 +169,27 @@ local function onSettingsUpdate(snapshot)
   end
 end
 
+local AUDIO_SESSION_KEYS = requireModule("lib/audio_session_keys.lua")
 local function noteConnection(snapshot)
   if optionalVoice.module then return end
   if snapshot.connected ~= true then
     optionalVoice.pending = nil
     return
   end
+  -- Only the fields the module reads: the request holds no other part of the snapshot.
   local first = optionalVoice.pending or {}
-  for key, value in pairs(snapshot) do
-    if first[key] == nil then first[key] = value end
+  for i = 1, #AUDIO_SESSION_KEYS do
+    local key = AUDIO_SESSION_KEYS[i]
+    if first[key] == nil then first[key] = snapshot[key] end
   end
   optionalVoice.pending = first
+end
+
+-- "tune_history.saved" is not retained on the bus, so a save that comes while the voice
+-- announcements wait would be lost: it is noted here for their start. Once they are loaded, they
+-- hear the saves themselves.
+local function noteTuneSaved()
+  if not optionalVoice.module then optionalVoice.tuneSaved = true end
 end
 
 -- Until the capture has taken over, this task keeps lib/tune_flight.lua up to date in its place, and a
@@ -455,6 +483,13 @@ local LOAD_INSTRUCTION_LIMIT = 50
 -- seldom delays the read.
 local RETRY_SECONDS = 4
 
+-- The hand-over of a loaded module, then its job. Read here, after the load: the request is the
+-- latest one, so a save made while the load ran is not lost.
+local function attachModule(entry, module)
+  if entry.handover then entry.handover(module, entry) end
+  scheduler:add(entry.job, entry.interval, entry.run)
+end
+
 -- Loads the first optional subtask that is asked for and due, if the tick has room (see `OPTIONAL`).
 local function loadOptional()
   for i = 1, #OPTIONAL do
@@ -464,24 +499,20 @@ local function loadOptional()
       -- Noted before the load, and the module only once its job is there: at the instruction limit
       -- Ethos ends this callback wherever it is, and a later tick then starts over.
       entry.retryAt = os.clock() + RETRY_SECONDS
-      local ok, module = pcall(requireModule, entry.path)
-      if ok then
-        if entry.idle then
-          -- The latest request, read after the load: a Save made while it ran is not lost. Nothing
-          -- pending means the settings no longer ask for the module, and it gets its idle settings.
-          module.setTelemetrySensors(telemetrySensors)
-          module.setSettings(entry.pending or entry.idle)
-        elseif entry == optionalVoice then
-          module.setSettings(entry.settings)
-          module.start(entry.pending)
-        end
-        scheduler:add(entry.job, entry.interval, entry.run)
-        entry.module = module
-        entry.pending, entry.retryAt, entry.failures, entry.settings = nil, nil, nil, nil
+      local loadedOk, result = pcall(requireModule, entry.path)
+      local attached, err = false, result
+      if loadedOk then
+        -- The hand-over and the job are one try: an error in either is a failed load, reported
+        -- once and tried again after RETRY_SECONDS. It does not end the tick on every try.
+        attached, err = pcall(attachModule, entry, result)
+      end
+      if attached then
+        entry.module = result
+        entry.pending, entry.retryAt, entry.failures, entry.settings, entry.tuneSaved = nil, nil, nil, nil, nil
       else
         entry.failures = (entry.failures or 0) + 1
         if entry.failures == 1 then
-          print("[bgtask] loading " .. entry.path .. " failed: " .. errorText(module))
+          print("[bgtask] loading " .. entry.path .. " failed: " .. errorText(err))
         end
         if entry == optionalTuneHistory then publishFlight() end
       end
@@ -576,6 +607,7 @@ local function startTask()
   bus.subscribe("msp.request", onMspRequest)
   bus.subscribe("app.state", onAppState)
   bus.subscribe("session.update", onSessionUpdate)
+  bus.subscribe("tune_history.saved", noteTuneSaved)
 end
 
 -- Called by another suite's task once this one's tick is stale. Lets go of
@@ -589,13 +621,14 @@ local function unloadTask()
   bus.unsubscribe("msp.request", onMspRequest)
   bus.unsubscribe("app.state", onAppState)
   bus.unsubscribe("session.update", onSessionUpdate)
+  bus.unsubscribe("tune_history.saved", noteTuneSaved)
   -- Retained: a page opened later must not wait for a capture that is gone.
   if flight then flight.reset() end
   luacPass = nil
   luacListing = nil
   for i = 1, #OPTIONAL do
     local entry = OPTIONAL[i]
-    entry.module, entry.pending, entry.retryAt, entry.failures, entry.settings = nil, nil, nil, nil, nil
+    entry.module, entry.pending, entry.retryAt, entry.failures, entry.settings, entry.tuneSaved = nil, nil, nil, nil, nil, nil
   end
   luacState = {isArmed = nil, connected = false, seenArmed = BOOT_FACTS.seenArmed}
   -- A module the tool or the dashboard asked for too stays, with its
