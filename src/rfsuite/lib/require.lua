@@ -199,11 +199,17 @@ local loadedOwner = {}
 local loadedValue = setmetatable({}, { __mode = "v" })
 local shared = {}
 
+-- Where Ethos stops a callback in a module's body, its key stays in `loadingKey`, and the next load can
+-- then be noted as loaded by itself, or two by each other (#3047). No load is nested anywhere near this
+-- deep: a walk that gets this far is taken for such a ring, and is cut there.
+local MAX_NESTED_LOADS = 32
 local function isShared(key)
-  while key do
+  for _ = 1, MAX_NESTED_LOADS do
+    if not key then return false end
     if shared[key] then return true end
     key = loadedBy[key]
   end
+  if key then loadedBy[key] = false end
   return false
 end
 
