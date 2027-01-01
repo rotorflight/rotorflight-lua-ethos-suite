@@ -800,6 +800,10 @@ local function open(opts)
       -- The tool button opens the step list, so it shows a checklist, not
       -- the default wrench.
       onTool = loaded and not rebootWait and ui.action("tool", function()
+        -- The list hides the step, and the step's motor hold (full throttle, spin) would run on
+        -- until its timer ends: release it now, as the wakeup does when the step is lost (#3016).
+        releaseMotor()
+        if step and step.released then step.released() end
         picking = true
         pickerPage = nil
         rebuildWanted = true

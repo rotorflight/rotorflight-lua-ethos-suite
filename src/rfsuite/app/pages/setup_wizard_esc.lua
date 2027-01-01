@@ -278,7 +278,12 @@ local function new(wiz)
       end},
     }
     local field = scr:checks(rows)
-    local rowField = scr:row(function() go(pwm and "calibrate" or "prepare") end)
+    local rowField = scr:row(function()
+      -- Back ends the spin as Stop does, so the motor is not left running to its timer (#3016).
+      wiz.releaseMotor()
+      spinUntil = 0
+      go(pwm and "calibrate" or "prepare")
+    end)
     return field or rowField
   end
 
