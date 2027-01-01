@@ -47,6 +47,9 @@ local wakeupHandler = nil
 -- Stubs
 --------------------------------------------------------------------
 
+-- An Info request a page's Info button leaves for the screen it returns to (app/header.lua).
+local infoPending = false
+
 local function headerStub()
   return {
     build = function(title, opts)
@@ -65,8 +68,13 @@ local function headerStub()
       handle.setReloadEnabled = function() end
       return handle
     end,
-    -- No leaf page asked for the Info page on its way back (issue #2898).
-    takeInfoRequest = function() return false end,
+    -- A leaf page asked for the Info page on its way back when infoPending is set (issue #2898).
+    takeInfoRequest = function()
+      if not infoPending then return false end
+      infoPending = false
+      return true
+    end,
+    infoRequestPending = function() return infoPending end,
   }
 end
 
@@ -101,13 +109,19 @@ local systemStub = {
 -- cached (see its own comment). Fake pages therefore have to be served from
 -- loadfile; parking them in package.loaded would be wiped on first use.
 local pageRegistry = {}
+-- The options each page was opened with, so a check can press its Back and Info.
+local pageOpts = {}
 local function registerPage(path)
   pageRegistry[path] = function()
-    return {open = function() openedPages[#openedPages + 1] = path end}
+    return {open = function(opts)
+      openedPages[#openedPages + 1] = path
+      pageOpts[path] = opts
+    end}
   end
 end
 registerPage("app/pages/long.lua")
 registerPage("app/pages/short.lua")
+registerPage("app/pages/info.lua")
 
 local globals = {
   form = formStub, lcd = lcdStub, system = systemStub,
@@ -360,6 +374,32 @@ do
     setPaintHandler, function() end, {}, taskGuard, armedState)
   eq("disarmed: the menu installs no paint handler", paintHandler, nil)
 end
+
+--------------------------------------------------------------------
+-- 9. A toolbar jump has no frame under it: Back leaves the tool, and the Info
+--    request of the jumped-to page opens Info first (#2999 review)
+--------------------------------------------------------------------
+
+local function openJump()
+  reset()
+  exitCalls = 0
+  menuContainer.openTarget(nav, {}, twoTiles(), {script = "app/pages/short.lua"},
+    function() end, function(h) wakeupHandler = h end, function() end, function() end,
+    taskGuard, armedState)
+  eq("jump: the page opens", openedPages[#openedPages], "app/pages/short.lua")
+  return pageOpts["app/pages/short.lua"].onBack
+end
+
+local jumpBack = openJump()
+infoPending = true
+jumpBack()
+infoPending = false
+eq("info from a jump: the tool is not left", exitCalls, 0)
+eq("info from a jump: the Info page opens", openedPages[#openedPages], "app/pages/info.lua")
+
+jumpBack = openJump()
+jumpBack()
+eq("back from a jump with no frame leaves the tool", exitCalls, 1)
 
 --------------------------------------------------------------------
 -- Result

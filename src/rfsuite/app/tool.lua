@@ -392,6 +392,9 @@ local function setCleanupHandler(handler)
   currentCleanupHandler = handler
 end
 
+-- A toolbar jump that create() has set up but not yet opened (see openPendingJump).
+local pendingJump = nil
+
 local function createSession()
   ensureMenus()
   appOpenedAt = os.clock()
@@ -415,22 +418,55 @@ local function createSession()
   -- navigation module lazy in #2421. The ninth argument is this pull
   -- request's armedState getter; menu_container.openRoot takes it
   -- (menu_container.lua:521).
-  -- A jump from the dashboard toolbar opens its target directly; the root is
-  -- still on the stack, so Back returns to it. Opening the root first would
-  -- build it twice inside create()'s instruction budget.
+  -- A jump from the dashboard toolbar opens its target directly, with no root
+  -- frame: Back from it leaves the tool and returns to the dashboard. Opening
+  -- the root first would build it inside create()'s instruction budget.
   local jumpTarget = requireModule("lib/tool_target.lua").take()
   -- The level before the first screen is built; updateMenuSettings() above ran
   -- before menu_container was loaded on a first open.
   ensureMenuContainer().setUserLevel(userLevelRank)
   if jumpTarget then
-    ensureMenuContainer().openTarget(ensureNav(), MENUS, ROOT_ENTRIES, jumpTarget, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, taskGuard, function() return sessionArmed end)
+    -- The page is built in the first wakeup, not here: create() has its own
+    -- instruction budget, and the cold menu setup above already takes most of
+    -- it (#2999). A wakeup is a callback of its own.
+    pendingJump = jumpTarget
   else
     ensureMenuContainer().openRoot(ensureNav(), ROOT_ENTRIES, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, MENUS, taskGuard, function() return sessionArmed end)
   end
   return {}
 end
 
+-- Opens the pending toolbar jump (see createSession). If the jump fails part way,
+-- the root opens instead, so the tool never stays on an empty screen.
+local function openPendingJump()
+  local jump = pendingJump
+  pendingJump = nil
+  local menuContainerModule = ensureMenuContainer()
+  local opened = pcall(menuContainerModule.openTarget, ensureNav(), MENUS, ROOT_ENTRIES, jump, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, taskGuard, function() return sessionArmed end)
+  if not opened then
+    -- The page the failed jump opened may have installed a cleanup (its session
+    -- subscriptions). The root would drop it without running it, so run it first.
+    -- Its own error is reported and does not stop the root from opening.
+    local cleanup = currentCleanupHandler
+    currentCleanupHandler = nil
+    if cleanup then
+      local cleanupOk, cleanupErr = pcall(cleanup)
+      if not cleanupOk then print("tool: cleanup of a failed jump: " .. tostring(cleanupErr)) end
+    end
+    -- The failed jump may have pushed its frame: the root starts a clean stack.
+    ensureNav().clear()
+    menuContainerModule.openRoot(ensureNav(), ROOT_ENTRIES, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, MENUS, taskGuard, function() return sessionArmed end)
+  end
+end
+
 local function wakeup(state)
+  if pendingJump then
+    -- The first wakeup after create() opens the page and does nothing else, so
+    -- this callback spends its budget on the page alone.
+    openPendingJump()
+    showBackgroundTaskAlert()
+    return
+  end
   if currentWakeupHandler then
     currentWakeupHandler()
   end
@@ -485,6 +521,7 @@ local function close(state)
     local cleanupOk, cleanupErr = pcall(cleanup)
     if not cleanupOk then cleanupError = cleanupErr end
   end
+  pendingJump = nil
   if nav then
     nav.clear()
   end
@@ -541,7 +578,14 @@ local function runCreate()
   -- the capture is on, so nothing a widget does here is attributed to the tool
   -- (docs/memory-and-module-lifecycle.md, 13.2). A failed publish is ignored: the
   -- release is a saving, not a condition for opening the tool.
-  pcall(bus.publish, "tool.opening", {})
+  -- A toolbar jump has freed the dashboard already, on the tap (widgets/dashboard.lua
+  -- launchSystemTool): that work does not fit this create()'s instruction budget (#2999).
+  -- The module is loaded by the widget that set the flag, so the lookup is enough.
+  local jumpTargets = package.loaded["rfsuite.lib.tool_target"]
+  local alreadyFreed = jumpTargets ~= nil and jumpTargets.takeFreed() == true
+  if not alreadyFreed then
+    pcall(bus.publish, "tool.opening", {})
+  end
   captureAppOn()
   local ok, result = pcall(createSession)
   if not ok then return false, result end
