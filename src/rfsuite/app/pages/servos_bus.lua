@@ -128,6 +128,28 @@ end
 
 local openList
 
+-- The editor's page runtime replaces the cleanup slot with its own dispose, which
+-- drops the list's cleanup. That cleanup switches the list's override off when the
+-- tool closes, so it runs here after the editor's dispose (#3008). A nil argument
+-- (the runtime clearing the slot) is passed on unchanged.
+local function listCleanupKeeper(opts, listState)
+  return function(fn)
+    if not opts.setCleanupHandler then return end
+    if fn == nil then
+      opts.setCleanupHandler(nil)
+      return
+    end
+    opts.setCleanupHandler(function()
+      fn()
+      if listState.inOverride then
+        listState.keeper:stop()
+        publishOverrideAll(servoOverride.OVERRIDE_OFF)
+        listState.inOverride = false
+      end
+    end)
+  end
+end
+
 local function openEditor(opts, listState, row)
   local inheritedOverride = listState.inOverride == true
   local inOverride = inheritedOverride
@@ -177,7 +199,7 @@ local function openEditor(opts, listState, row)
       setEventHandler = opts.setEventHandler,
       setWakeupHandler = opts.setWakeupHandler,
       setPaintHandler = opts.setPaintHandler,
-      setCleanupHandler = opts.setCleanupHandler,
+      setCleanupHandler = listCleanupKeeper(opts, listState),
     },
     profileField = "none",
     onLoaded = function()
