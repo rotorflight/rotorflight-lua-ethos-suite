@@ -541,7 +541,14 @@ local function runCreate()
   -- the capture is on, so nothing a widget does here is attributed to the tool
   -- (docs/memory-and-module-lifecycle.md, 13.2). A failed publish is ignored: the
   -- release is a saving, not a condition for opening the tool.
-  pcall(bus.publish, "tool.opening", {})
+  -- A toolbar jump has freed the dashboard already, on the tap (widgets/dashboard.lua
+  -- launchSystemTool): that work does not fit this create()'s instruction budget (#2999).
+  -- The module is loaded by the widget that set the flag, so the lookup is enough.
+  local jumpTargets = package.loaded["rfsuite.lib.tool_target"]
+  local alreadyFreed = jumpTargets ~= nil and jumpTargets.takeFreed() == true
+  if not alreadyFreed then
+    pcall(bus.publish, "tool.opening", {})
+  end
   captureAppOn()
   local ok, result = pcall(createSession)
   if not ok then return false, result end

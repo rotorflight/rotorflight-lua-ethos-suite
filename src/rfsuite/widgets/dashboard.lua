@@ -1635,19 +1635,26 @@ local function releaseDashboardModules()
   end
 end
 
-bus.subscribe("tool.opening", function()
+local function freeForTool()
   for widget in pairs(liveWidgets) do markForRebuild(widget) end
   releaseDashboardModules()
-end, true)
+end
+
+bus.subscribe("tool.opening", freeForTool, true)
 
 -- target: a jump for the tool to open (see lib/tool_target.lua), or nil for its root.
--- The dashboard is freed by the "tool.opening" event the tool publishes, not here.
+-- A jump frees the dashboard here, on the tap, and marks it for the tool: the
+-- tool's create() has an instruction budget of its own, and the release inside it
+-- pushed the Tune Advisor jump over the limit (#2999). Every other open still
+-- frees it through the "tool.opening" event the tool publishes.
 local function launchSystemTool(widget, target)
   if not canOpenSystemTool() then return end
   setToolbarVisible(widget, false)
   requestPaint(widget)
   invalidateWidget(widget)
+  freeForTool()
   toolTarget.set(target)
+  toolTarget.setFreed()
   system.openPage({system = systemToolHandle})
 end
 
