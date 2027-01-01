@@ -260,6 +260,13 @@ local function installStubs(pageKeys)
     package.loaded[key] = anything()
   end
   package.loaded["rfsuite.app.diagnostics_common"] = nil
+  -- The BUS servo page reads its scale fields from the serial config at load: give it the two.
+  local servoConfigStub = anything()
+  rawset(servoConfigStub, "FIELD_META", {
+    rneg = {min = 50, max = 1000, default = 500},
+    rpos = {min = 50, max = 1000, default = 500},
+  })
+  package.loaded["rfsuite.lib.msp_servo_config"] = servoConfigStub
 end
 
 local function stillLoaded(keys)

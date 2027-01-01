@@ -1,6 +1,7 @@
--- Behaviour check for the PID loop speed labels on Setup > Configuration (#2648): the four
--- choices are labelled from the board's gyro sample rate, MSP_BOARD_INFO's sampleRateHz,
--- not from a rounded gyro task interval.
+-- Behaviour check for the PID loop speed labels on Setup > Configuration (#2648): the choices
+-- are labelled from the board's gyro sample rate, MSP_BOARD_INFO's sampleRateHz, not from a
+-- rounded gyro task interval. On a 3.2 kHz gyro the divisors that give a loop of 1 kHz or more
+-- are offered (#2961): 3.2, 1.6 and 1.07 kHz.
 --
 -- Run it:
 --     lua5.4 bin/pid_loop_labels/verify_pid_loop_labels.lua

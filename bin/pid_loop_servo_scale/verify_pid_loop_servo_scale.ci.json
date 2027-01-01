@@ -1,0 +1,7 @@
+{
+  "id": "pid-loop-servo-scale",
+  "name": "The PID loop speed offers the loops of 1 kHz or more, and the servo scale starts at the firmware's 50",
+  "step": "Check the PID loop speed choices and the servo scale fields on the Configuration and servo pages",
+  "script": "bin/pid_loop_servo_scale/verify_pid_loop_servo_scale.lua",
+  "rationale": "Issue #2961: the PID loop speed offered four divisors although the firmware takes 1 to 16, so on an 8 kHz gyro the default of 1 kHz was offered only while stored. Each divisor is now offered while its loop is 1 kHz or more, the gyro's own rate always, and a stored slower one stays in the list. Without a sample rate, a gyro task interval over 2 ms rounded to 0 kHz; the unrounded rate is kept for it. The servo scale fields (PWM and BUS) start at 50, the firmware's lowest scale, instead of 100. The harness loads copies of the real configuration page and servo pages with one exporting line each, and checks the PID choices at 8 kHz and 4 kHz, a stored slower divisor, a 400 Hz gyro without a sample rate, the scale minimums of both pages, and that each scale default is inside its range. --self-test puts back the old rules (every divisor offered; the scale from 100) and requires the gates to go red."
+}

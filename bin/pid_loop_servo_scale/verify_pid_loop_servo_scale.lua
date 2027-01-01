@@ -17,7 +17,9 @@
 --   3. a stored divisor that gives a loop below 1 kHz stays in the list, so the page can show it;
 --   4. at a 4 kHz gyro the default divisor (8, 0.5 kHz) is not offered unless it is stored;
 --   5. the servo scale fields (PWM and BUS) start at 50, the firmware's lowest scale;
---   6. the default scale is still 500, inside the range.
+--   6. the default scale of every scale field (PWM and BUS, rneg and rpos) is inside its range;
+--   7. a board with no sample rate and a gyro task interval of 2.5 ms (400 Hz) is offered its own
+--      rate (0.4 kHz), not 0 kHz.
 --
 -- --self-test puts back the old rules (every divisor offered; the scale from 100) and requires
 -- the matching gates to go red.
@@ -109,6 +111,12 @@ local function runPid(source)
   local at4 = offered(pidLoopChoices(nil, nil, 4000))
   check("at a 4 kHz gyro the default divisor 8 (0.5 kHz) is not offered", at4[8] == nil,
     "divisor 8 was offered as " .. tostring(at4[8]))
+
+  -- No sample rate, and a gyro task interval of 2.5 ms: the rounding would give 0 kHz.
+  local slow = pidLoopChoices(2500, nil, nil)
+  check("a 400 Hz gyro without a sample rate is offered its own rate (0.4 kHz), not 0 kHz",
+    #slow == 1 and slow[1][2] == 1 and slow[1][1] == "0.4 kHz",
+    "offered: " .. tostring(#slow))
 end
 
 -- ── the servo scale ───────────────────────────────────────────────────
@@ -124,13 +132,25 @@ local function runScale(serialSource, busSource)
   check("the PWM scale fields start at 50", rneg.min == 50 and rpos.min == 50,
     "rneg " .. tostring(rneg.min) .. ", rpos " .. tostring(rpos.min))
 
+  -- The BUS page takes its scale fields from the serial config: it is given the real module.
+  package.loaded["rfsuite.lib.require"] = function(name)
+    if name == "lib/msp_servo_config.lua" then return servoConfig end
+    return anything()
+  end
   RFX_BUS_META = nil
   loadWith(busSource, "\nlocal function open(", "RFX_BUS_META = BUS_FIELD_META")
+  package.loaded["rfsuite.lib.require"] = function() return anything() end
   local bus = RFX_BUS_META
   check("the BUS scale fields start at 50", bus.rneg.min == 50 and bus.rpos.min == 50,
     "rneg " .. tostring(bus.rneg.min) .. ", rpos " .. tostring(bus.rpos.min))
-  check("the default scale (500) is inside the range",
-    rneg.default >= rneg.min and rneg.default <= rneg.max and bus.rneg.default >= bus.rneg.min)
+  local function inRange(field, label)
+    check(label, field.default >= field.min and field.default <= field.max,
+      "default " .. tostring(field.default) .. " outside " .. tostring(field.min) .. ".." .. tostring(field.max))
+  end
+  inRange(rneg, "the PWM default rneg is inside its range")
+  inRange(rpos, "the PWM default rpos is inside its range")
+  inRange(bus.rneg, "the BUS default rneg is inside its range")
+  inRange(bus.rpos, "the BUS default rpos is inside its range")
 end
 
 -- ── run ───────────────────────────────────────────────────────────────
@@ -157,7 +177,7 @@ if SELF_TEST then
   end
 
   gate("the PID gate goes red when every divisor is offered",
-    configSource, "    if gyroHz / denom >= PID_LOOP_MIN_HZ then", "    if true then",
+    configSource, "    if denom == 1 or gyroHz / denom >= PID_LOOP_MIN_HZ then", "    if true then",
     function(src) runPid(src) end)
   gate("the scale gate goes red with the scale from 100",
     serialSource, "rneg = {min = 50,", "rneg = {min = 100,",
