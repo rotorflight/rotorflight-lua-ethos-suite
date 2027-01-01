@@ -212,6 +212,23 @@ local function new(wiz)
   end
   startLoad()
 
+  -- The chains of the styles and of their Discards take turns: two of them running at once
+  -- interleave their selects and writes on the FC, and a profile then gets another one's rates.
+  local waiting, running = {}, false
+  local function runNext()
+    local c = table.remove(waiting, 1)
+    running = c ~= nil
+    if not c then return end
+    chain(c.steps, function(ok)
+      c.done(ok)
+      runNext()
+    end)
+  end
+  local function inTurn(steps, done)
+    waiting[#waiting + 1] = {steps = steps, done = done}
+    if not running then runNext() end
+  end
+
   -- Choosing a style: the profile's rates change on the FC (and the Discard
   -- puts the originals back), one profile at a time.
   local function chooseStyle(index, styleKey)
@@ -225,12 +242,12 @@ local function new(wiz)
     local written = R.applyStyle(current, style)
     wiz.change("rates_" .. index, original, function(o)
       local steps = {}
-      if activeIndex ~= index then steps[#steps + 1] = selectStep(index) end
+      steps[#steps + 1] = selectStep(index)
       steps[#steps + 1] = writeStep(index, o)
-      if activeIndex ~= index then steps[#steps + 1] = selectStep(activeIndex) end
+      steps[#steps + 1] = selectStep(activeIndex)
       -- A failed step stops the chain with the FC possibly on `index`: select the active
       -- profile again, as finishBusy does for a failed style write (#2995).
-      chain(steps, function(ok)
+      inTurn(steps, function(ok)
         if ok then tunings[index] = R.copy(o) end
         if ok == false then
           failedWrite = true
@@ -240,10 +257,10 @@ local function new(wiz)
       end)
     end)
     local steps = {}
-    if activeIndex ~= index then steps[#steps + 1] = selectStep(index) end
+    steps[#steps + 1] = selectStep(index)
     steps[#steps + 1] = writeStep(index, written)
-    if activeIndex ~= index then steps[#steps + 1] = selectStep(activeIndex) end
-    chain(steps, function(ok)
+    steps[#steps + 1] = selectStep(activeIndex)
+    inTurn(steps, function(ok)
       if ok then tunings[index] = written end
       finishBusy(ok)
     end)

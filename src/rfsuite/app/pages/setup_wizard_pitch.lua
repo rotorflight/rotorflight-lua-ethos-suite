@@ -214,9 +214,9 @@ local function new(wiz)
     queued[index] = nil
     writing = true
     local steps = {}
-    if activeIndex ~= index then steps[#steps + 1] = selectStep(index) end
+    steps[#steps + 1] = selectStep(index)
     steps[#steps + 1] = writeStep(index, tuning)
-    if activeIndex ~= index then steps[#steps + 1] = selectStep(activeIndex) end
+    steps[#steps + 1] = selectStep(activeIndex)
     chain(steps, function(ok)
       writing = false
       if ok == false then backToActive() end
@@ -425,7 +425,9 @@ local function new(wiz)
     local written = R.copy(current)
     written.rcRates_4 = raw
     tunings[index] = written
-    wiz.change("pitch_rates_" .. index, R.copy(originals[index]), function(o)
+    -- Discard takes back this change, as on the Rates step: the values at the opening of the step
+    -- would undo a save made before it (#2995).
+    wiz.change("pitch_rates_" .. index, R.copy(current), function(o)
       tunings[index] = R.copy(o)
       queued[index] = o
       flush()

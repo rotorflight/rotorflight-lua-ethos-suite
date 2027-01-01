@@ -187,9 +187,9 @@ local function planText(indexes, active)
 end
 check("7a. a switch of three, active middle: select before each read, back to active",
   planText({0, 1, 2}, 1), "S0 R0 S1 R1 S2 R2 S1")
-check("7b. the FC already on the first profile: no select before its read",
-  planText({0, 1, 2}, 0), "R0 S1 R1 S2 R2 S0")
-check("7c. a single active profile: read only, no select", planText({1}, 1), "R1")
+check("7b. the FC already on the first profile: it is selected before its read too (the switch may have moved)",
+  planText({0, 1, 2}, 0), "S0 R0 S1 R1 S2 R2 S0")
+check("7c. a single active profile: selected and read, no second select (the reads did not move it)", planText({1}, 1), "S1 R1")
 
 if failures > 0 then
   print(string.format("%d of %d check(s) failed", failures, checks))

@@ -115,12 +115,12 @@ function M.collectiveSettable(tuning)
 end
 
 -- The steps that read the rate profiles of a step, in order: {op = "select" | "read", index}.
--- The FC is on `activeIndex` when the step starts (the status says so), so a profile is
--- selected only when the FC is not on it yet; the active one is selected again last, if
--- the reads moved the FC away from it (#2995).
+-- Every profile is selected before it is read, the FC's own profile included: the switch may have
+-- moved since the status was read. The active one is selected again last, if the reads moved the
+-- FC away from it (#2995).
 function M.readPlan(indexes, activeIndex)
   local plan = {}
-  local at = activeIndex
+  local at = nil
   for _, index in ipairs(indexes) do
     if at ~= index then
       plan[#plan + 1] = {op = "select", index = index}
@@ -128,7 +128,7 @@ function M.readPlan(indexes, activeIndex)
     end
     plan[#plan + 1] = {op = "read", index = index}
   end
-  if at ~= activeIndex then plan[#plan + 1] = {op = "select", index = activeIndex} end
+  if at ~= nil and at ~= activeIndex then plan[#plan + 1] = {op = "select", index = activeIndex} end
   return plan
 end
 
