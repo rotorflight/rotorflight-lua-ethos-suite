@@ -422,24 +422,6 @@ local function copyBatteryConfig(config)
   return lastBatteryCopy
 end
 
-local function batteryProfileCapacity(config, profile)
-  if type(config) ~= "table" then return nil end
-  local capacity = tonumber(config.batteryCapacity)
-  -- session.batteryProfile is the internal 0-based index (config.profiles is
-  -- profiles[0]..profiles[5]), so validate, never re-base. Normalizing here
-  -- used to decrement 1..5 and look up the wrong pack's capacity, which fed
-  -- straight into the SmartFuel packCapacity below.
-  local active = batteryProfileIndex.index0(profile)
-  local profiles = config.profiles
-  if active ~= nil and type(profiles) == "table" then
-    local profileCapacity = tonumber(profiles[active])
-    if profileCapacity and profileCapacity > 0 then
-      capacity = profileCapacity
-    end
-  end
-  return capacity
-end
-
 -- Firmware with per-profile cell settings (rotorflight-firmware #508)
 -- reports cell count / cell voltages for all six battery profiles, while
 -- the legacy fields in the BATTERY_CONFIG reply only describe whichever
@@ -2145,7 +2127,9 @@ local function updateFuel(protocol)
     inputs.cellCount = bc.cellCount
     inputs.minV = bc.vbatMinCell
     inputs.fullV = bc.vbatFullCell
-    inputs.packCapacity = batteryProfileCapacity(bc, session.batteryProfile)
+    -- session.batteryProfile is the internal 0-based index. Shared with the dashboard theme
+    -- contract, so a theme's suite.state.batteryCapacity is the capacity SmartFuel uses.
+    inputs.packCapacity = batteryProfileIndex.capacity(bc, session.batteryProfile)
     inputs.voltageFallPerSecond = session.smartfuelVoltageFallPerSecond
     inputs.chargeDropPerSecond = session.smartfuelChargeDropPerSecond
     inputs.warningPercent = bc.consumptionWarningPercentage

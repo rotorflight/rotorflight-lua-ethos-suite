@@ -164,6 +164,7 @@ local function load()
   for i = #iniWrites, 1, -1 do iniWrites[i] = nil end
   local bus = {
     subscribe = function(topic, fn) handlers[topic] = fn end,
+    unsubscribe = function(topic) handlers[topic] = nil end,
     publish = function(topic, message)
       if topic == "msp.request" then requests[#requests + 1] = message end
       if topic == "tune_history.saved" then saved[#saved + 1] = message end
@@ -172,7 +173,9 @@ local function load()
   }
   -- The module takes lib/bus.lua from the require cache
   cache["lib/bus.lua"] = bus
+  cache["lib/tune_flight.lua"] = nil
   task = assert(loadfile(ROOT .. "tasks/tune_history.lua"))()
+  task.wakeup() -- subscribes
 end
 
 local function update(fields)

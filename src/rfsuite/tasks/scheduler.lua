@@ -12,6 +12,14 @@ function Scheduler.new()
 end
 
 function Scheduler:add(name, interval, wakeup)
+  -- A job that is there already is replaced, not added twice: a load that Ethos cut off behind its add is
+  -- tried again, and the retry adds the same name once more.
+  for _, task in ipairs(self.tasks) do
+    if task.name == name then
+      task.interval, task.wakeup = interval or 0, wakeup
+      return
+    end
+  end
   self.tasks[#self.tasks + 1] = {
     name = name,
     interval = interval or 0,

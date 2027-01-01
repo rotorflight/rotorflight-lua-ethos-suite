@@ -1,0 +1,7 @@
+{
+  "id": "arm-state-unknown",
+  "name": "The Bastion dashboard shows DISARMED only for an arm state that was read",
+  "step": "Check the arm state before it is read",
+  "script": "bin/arm_state_unknown/verify_arm_state_unknown.lua",
+  "rationale": "Issue #2991: with no arm flags, no governor and no isArmed from the flight controller, the Bastion theme fell back to session.isArmed, which the context had already set to false, and drew DISARMED in green. The harness draws the real Bastion theme through the dashboard paint path: connected without an arm state shows the neutral STATE --, neither DISARMED nor ARMED; a read disarmed or armed state shows that state; a model that was armed and lost its answer stays ARMED, as the dashboard controls treat it. Against the unfixed code the unread-state checks fail. ActiveLook's armed value is checked by bin/activelook_preview/verify_renderer.py, which is not run by CI."
+}

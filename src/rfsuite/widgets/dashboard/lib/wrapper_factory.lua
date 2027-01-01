@@ -61,11 +61,14 @@ function factory.createObjectWrapper(objectType, defaultSubtype)
         -- loadfile() on every tick.
         if not renders[subtype] then
             local failedAt = loadFailedAt[subtype]
-            if failedAt and clock() - failedAt < LOAD_RETRY_SECONDS then return false end
-            local path = folder .. subtype .. ".lua"
-            local loader = loadfile(path)
+            local loader = nil
+            if not failedAt or clock() - failedAt >= LOAD_RETRY_SECONDS then
+                loader = loadfile(folder .. subtype .. ".lua")
+                if not loader then loadFailedAt[subtype] = clock() end
+            end
             if not loader then
-                loadFailedAt[subtype] = clock()
+                -- Behind the load, not before it: Ethos can pause it and paint meanwhile.
+                box._dashboardFailed = "no box of the subtype " .. tostring(subtype)
                 return false
             end
             renders[subtype] = loader()
@@ -73,6 +76,8 @@ function factory.createObjectWrapper(objectType, defaultSubtype)
         end
 
         local render = renders[subtype]
+        -- What engine.lua's paintObjects() reads: a failure holds until the box is really woken.
+        box._dashboardFailed = nil
         render.wakeup(box)
     end
 
