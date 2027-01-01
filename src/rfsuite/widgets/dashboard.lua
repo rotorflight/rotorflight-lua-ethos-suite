@@ -2392,23 +2392,27 @@ local function paintFrame(widget)
 end
 
 -- The flag covers all of paintFrame(), not only engine.paint(): on Ethos 26.2 the
--- instruction limit can stop the frame anywhere in it, also after pcall() caught it, and
--- then the clear below does not run. wakeup() finds the flag still set and asks for the
--- next frame (#3000). A budget error caught here asks for the frame too; any other error
--- is passed on, with the flag cleared, so that a fault does not repeat on every wakeup.
+-- instruction limit can stop the frame anywhere in it, also after pcall() caught it. The flag is
+-- cleared only where the frame is over, and never on the line behind the pcall: from bytecode
+-- without debug information that line still runs after a stop at the entry of a function, and
+-- the flag would be gone with the retry not noted (#3000, the review's bytecode finding). Then
+-- wakeup() finds the flag still set and asks for the next frame. A budget error caught here asks
+-- for the frame too; any other error is passed on, with the flag cleared, so that a fault does
+-- not repeat on every wakeup.
 local function paint(widget)
   if widget == nil then return end
   widget.dashboardPaintStarted = true
   local ok, err = pcall(paintFrame, widget)
-  widget.dashboardPaintStarted = false
   if not ok then
     if isInstructionBudgetError(err) then
       widget.dashboardPaintRetryPending = true
       requestPaint(widget)
       return
     end
+    widget.dashboardPaintStarted = false
     error(err, 0)
   end
+  widget.dashboardPaintStarted = false
 end
 
 local function consumeTouchEvents()
