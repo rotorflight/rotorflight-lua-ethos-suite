@@ -46,6 +46,8 @@ end
 -- form: the part of Ethos's form API the pages need to build. A clear() counts
 -- as a built screen.
 local clears = 0
+-- Number fields added so far: a page that stops part way has fewer than it should.
+local numberFields = 0
 local function newWidget()
   return H.permissive({
     value = function() return 0 end,
@@ -65,6 +67,10 @@ form = setmetatable({
   addLine = function() return newWidget() end,
   addExpansionPanel = function() return H.permissive({addLine = function() return newWidget() end}) end,
   getFieldSlots = function(_, hints) return slots(type(hints) == "table" and #hints or 1) end,
+  addNumberField = function()
+    numberFields = numberFields + 1
+    return newWidget()
+  end,
   addButton = function() return newWidget() end,
   addTextButton = function() return newWidget() end,
   openDialog = function() return newWidget() end,
@@ -138,7 +144,7 @@ local function cycle(label)
     H.print(string.format("RESULT target=%s cycle=%s NO-TOOLBAR-RECT", TARGET, label))
     return
   end
-  local clearsBefore = clears
+  local clearsBefore, fieldsBefore = clears, numberFields
   openRequested = false
   local touchCost = H.measure(def.event, widget, EVT.touch, EVT.touchEnd, rect.x + 2, rect.y + 2)
   local createCost, createOk = 0, nil
@@ -147,9 +153,9 @@ local function cycle(label)
   end
   local built = clears > clearsBefore
   H.print(string.format(
-    "RESULT target=%s cycle=%s enforce=%s touch=%d openPage=%s create=%d createOk=%s formBuilt=%s",
+    "RESULT target=%s cycle=%s enforce=%s touch=%d openPage=%s create=%d createOk=%s formBuilt=%s numberFields=%d",
     TARGET, label, ENFORCE or "off", touchCost, tostring(openRequested), createCost,
-    tostring(createOk), tostring(built)))
+    tostring(createOk), tostring(built), numberFields - fieldsBefore))
   return createOk
 end
 
