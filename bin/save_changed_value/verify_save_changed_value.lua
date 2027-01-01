@@ -3,44 +3,14 @@
 -- Run it:
 --     lua5.4 bin/save_changed_value/verify_save_changed_value.lua
 --
--- Built on the armed save harness (bin/armed_save): the real app/page_runtime.lua. The MSP
--- writes and the EEPROM commit are held back, so the test can change a value while the save
--- is still running, then answer the writes. The value the FC received is the one before the
--- change; the saved state must be that value, and the change must still count as unsaved.
--- Against the unfixed runtime the saved state takes the changed value and the page shows
--- it as saved.
-
--- Behaviour check for #2303: the armed-save warning is non-blocking, and a
--- local-settings page is exempt from the armed save gate.
---
--- Run it:
---     lua5.4 bin/armed_save/verify_armed_save.lua
---
--- What it drives, and why:
---   * The real src/rfsuite/app/header.lua and the real
---     src/rfsuite/app/page_runtime.lua. The subject is a UI behaviour no build
---     and no package step reaches: an EEPROM_WRITE rejected by the FC while
---     armed used to open a modal form.openDialog() that seized the whole form
---     until the pilot pressed OK, and #2303 replaces it with a transient
---     footer banner drawn from the paint handler.
---   * The banner's own clock (part 5) is driven directly on a header handle,
---     because the timing is the part a page_runtime-level check cannot see.
---
--- The scene: a one-source page whose read succeeds, whose MSP_SET_* write
--- succeeds, and whose closing MSP_EEPROM_WRITE is answered with an error while
--- self.isArmed is true -- exactly the firmware's "armed_blocked" path.
---
--- Which checks are gates, and how --self-test proves it:
---   1. "the armed EEPROM rejection is shown as a header banner" and
---   2. "the armed EEPROM rejection opens no modal" --
---      both go red on the pre-fix page_runtime, where showSaveArmed() opened a
---      form.openDialog(). --self-test loads a copy of page_runtime.lua with the
---      banner call spliced back to the pre-fix modal and requires both to fail.
---   3. "the banner clears after its window" -- goes red if BANNER_SECONDS is
---      spliced to a value the fake clock never reaches.
---   The remaining checks are controls: an unarmed rejection must still be a
---   real failure dialog, a local-settings page must save while armed, and an
---   FC page without localSettings must stay gated.
+-- Built on the real app/page_runtime.lua. The MSP writes and the EEPROM commit are held back,
+-- so the test can change a value while a save is still running, then answer the writes. The
+-- payload each write is built from is recorded: that is what the FC receives. The saved state
+-- must be that payload for every source, and a change made during the save still counts as
+-- unsaved. A codec that writes its outcome into its own values (the tail motor output's moved
+-- and output) must not make a save without a pilot change look unsaved.
+-- Against the unfixed runtime the saved state is the copy taken when the save starts, which is
+-- not what the FC received for a source that is written later in the save.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -272,12 +242,22 @@ package.loaded["rfsuite.lib.msp_reboot"] = {
   end,
 }
 
+-- What the FC receives: the values each write is built from, copied when the codec builds it.
+local sentPayloads = {}
+local function copyTable(t)
+  if type(t) ~= "table" then return t end
+  local out = {}
+  for k, v in pairs(t) do out[k] = copyTable(v) end
+  return out
+end
+
 local function mspModuleStub()
   return {
     buildReadMessage = function(onData, onError)
       return { kind = "read", onData = onData, onError = onError }
     end,
-    buildWriteMessage = function(_, onWritten, onError)
+    buildWriteMessage = function(values, onWritten, onError)
+      sentPayloads[#sentPayloads + 1] = copyTable(values)
       return { kind = "write", onData = onWritten, onError = onError }
     end,
   }
@@ -299,7 +279,8 @@ local function newPage(PageRuntimeClass, config)
     pageTitle = "ArmedHarness",
     logTag = "armed-harness",
     profileField = "pidProfile",
-    mspModule = mspModuleStub(),
+    mspModule = config.mspModule or mspModuleStub(),
+    sources = config.sources,
     opts = opts,
     isMspPage = config.isMspPage,
     localSettings = config.localSettings,
@@ -329,6 +310,32 @@ local function answerDeferred(tick)
 end
 
 local PageRuntimeClass = dofile(ROOT .. "/src/rfsuite/app/page_runtime.lua")
+
+-- A codec like msp_tail_motor_output: it writes moved before the write, and the reply sets
+-- moved and output in the same table. OUTCOME_FIELDS names those fields.
+local function outcomeStub()
+  return {
+    OUTCOME_FIELDS = { "moved", "output" },
+    buildReadMessage = function(onData, onError)
+      return { kind = "read", onData = onData, onError = onError }
+    end,
+    buildWriteMessage = function(values, onWritten, onError)
+      values.moved = false
+      sentPayloads[#sentPayloads + 1] = copyTable(values)
+      return {
+        kind = "write",
+        onData = function()
+          values.moved = true
+          values.output = 7
+          onWritten()
+        end,
+        onError = onError,
+      }
+    end,
+  }
+end
+
+-- 1. One source. The value the FC receives is the one before the change made during the save.
 resetScene()
 local runtime, tick, paint = newPage(PageRuntimeClass, {isMspPage = true, localSettings = nil})
 runtime:loadInitial()
@@ -336,21 +343,21 @@ tick()
 publishSession(false)
 tick()
 
--- A value the page holds, set before the save.
 runtime.data.probe = 1
 runtime:captureCleanData()
 runtime:markDirty()
 check("the page is dirty before the save", runtime:canSave(), string.format("loaded=%s dirty=%s busy=%s dialog=%s", tostring(runtime.loaded), tostring(runtime.dirty), tostring(runtime.busy), tostring(runtime.activeDialog)))
 
--- The save starts; its writes wait.
+sentPayloads = {}
 runtime:performSave(function() end)
 check("the save is running, with writes waiting", #deferred > 0, "pending: " .. #deferred)
 
--- The pilot changes the value while the save runs.
 runtime.data.probe = 2
--- The save ends.
 answerDeferred(tick)
 
+check("the FC receives the value before the change (1)",
+  #sentPayloads == 1 and sentPayloads[1].probe == 1,
+  "sent probe = " .. tostring(sentPayloads[1] and sentPayloads[1].probe))
 check("the saved state keeps the value the FC received (1)",
   runtime.cleanData ~= nil and runtime.cleanData.probe == 1,
   "saved state probe = " .. tostring(runtime.cleanData and runtime.cleanData.probe))
@@ -358,5 +365,68 @@ check("the change made during the save still counts as unsaved",
   runtime.dirty == true,
   "dirty = " .. tostring(runtime.dirty))
 
-print(string.format("\n%d checks, %d failed", checks, failures))
+-- 2. A codec's outcome fields, written into the page's data by the write itself. No pilot
+-- change: the save must leave the page clean.
+resetScene()
+local tailRuntime, tailTick = newPage(PageRuntimeClass, {
+  isMspPage = true, localSettings = nil,
+  sources = { { key = "tail", mspModule = outcomeStub() } },
+})
+tailRuntime:loadInitial()
+tailTick()
+publishSession(false)
+tailTick()
+
+tailRuntime.data.tail.value = 1
+tailRuntime:captureCleanData()
+tailRuntime:markDirty()
+sentPayloads = {}
+tailRuntime:performSave(function() end)
+answerDeferred(tailTick)
+
+check("a save without a pilot change leaves a page with a codec's outcome clean",
+  tailRuntime.dirty == false,
+  "dirty = " .. tostring(tailRuntime.dirty))
+check("the outcome fields are not in the value the FC received",
+  #sentPayloads == 1 and sentPayloads[1].output == nil and sentPayloads[1].value == 1,
+  "sent output = " .. tostring(sentPayloads[1] and sentPayloads[1].output))
+
+-- 3. Two sources. b is changed before its write is built, so the FC receives b = 2; the pilot
+-- changes b back to 1 before the save ends. The saved state must be what the FC received.
+resetScene()
+local plain = mspModuleStub()
+local pairRuntime, pairTick = newPage(PageRuntimeClass, {
+  isMspPage = true, localSettings = nil,
+  sources = { { key = "a", mspModule = plain }, { key = "b", mspModule = plain } },
+})
+pairRuntime:loadInitial()
+pairTick()
+publishSession(false)
+pairTick()
+
+pairRuntime.data.a.v = 1
+pairRuntime.data.b.v = 1
+pairRuntime:captureCleanData()
+pairRuntime:markDirty()
+sentPayloads = {}
+pairRuntime:performSave(function() end)
+check("the two-source save is running, with a's write waiting", #deferred == 1, "pending: " .. #deferred)
+
+pairRuntime.data.b.v = 2            -- the pilot changes b while a's write is in flight
+local first = table.remove(deferred, 1)
+first.onData()                       -- a is acknowledged: b's payload is built now, from b = 2
+pairRuntime.data.b.v = 1            -- the pilot changes b back before the save ends
+answerDeferred(pairTick)
+
+check("the FC receives b = 2, built after the change",
+  sentPayloads[2] ~= nil and sentPayloads[2].v == 2,
+  "sent b = " .. tostring(sentPayloads[2] and sentPayloads[2].v))
+check("the saved state takes b as the FC received it (2)",
+  pairRuntime.cleanData ~= nil and pairRuntime.cleanData.b ~= nil and pairRuntime.cleanData.b.v == 2,
+  "saved state b = " .. tostring(pairRuntime.cleanData and pairRuntime.cleanData.b and pairRuntime.cleanData.b.v))
+check("the change back to 1 still counts as unsaved",
+  pairRuntime.dirty == true,
+  "dirty = " .. tostring(pairRuntime.dirty))
+
+out(string.format("\n%d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)
