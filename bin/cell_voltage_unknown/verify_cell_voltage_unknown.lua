@@ -231,6 +231,26 @@ local statsNone = statsShown(nil, nil)
 check("without a cell count the stats box shows its dots, not a blank or the pack voltage",
   DOTS[tostring(statsNone)] == true, "shown=" .. tostring(statsNone))
 
+-- One box over a flight: in flight with 6 cells, landed with the pack gone, and in flight
+-- again on a model without a cell count (#3011).
+local function statsStep(box, configured, fromTelemetry, connected)
+  context.setWidget({batteryConfig = {cellCount = configured}, telemetryCellCount = fromTelemetry,
+    connected = connected})
+  sensors.voltage = {25.2, nil, "V"}
+  sensorStats.voltage = {max = 25.2, min = 25.2}
+  local ok, err = pcall(statsText.wakeup, box)
+  if not ok then print("        wakeup error: " .. tostring(err)) end
+  return box._currentDisplayValue
+end
+local flight = {source = "voltage", stattype = "max", decimals = 2, transform = cellTransform}
+statsStep(flight, 6, nil, true)
+local landed = statsStep(flight, nil, nil, false)
+check("after landing the stats box keeps the cell voltage while the pack is gone",
+  isCell(landed, 4.2), "shown=" .. tostring(landed))
+local nextModel = statsStep(flight, nil, nil, true)
+check("in flight a model without a cell count does not show the last figure",
+  DOTS[tostring(nextModel)] == true, "shown=" .. tostring(nextModel))
+
 -- Bar gauge: with no cell count there is no reading to fill the bar with
 local bar6 = barDrawn(6, nil)
 check("with 6 cells the bar label shows the cell voltage 4.2", isCell(bar6.displayValue, 4.2),

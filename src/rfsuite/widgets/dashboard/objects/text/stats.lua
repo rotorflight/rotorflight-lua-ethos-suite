@@ -178,9 +178,15 @@ function render.wakeup(box)
     else
         displayValue = cfg.transformFn(value)
         if displayValue == nil then
-            -- A transform with no figure to show (#3011): the dots, as with no value. Nothing is
-            -- kept for later, so a stale figure is not shown in its place.
-            displayValue = getPulsingDots(box)
+            -- A transform with no figure to show (#3011). In flight the figure of the last flight is
+            -- dropped, so that a second model without a cell count does not show the first one's
+            -- figure. After the flight it is kept: the page stays on screen, and the pack may be gone.
+            if telemetryActive then
+                box._lastValidDisplayValue = nil
+                box._lastValidUnit = nil
+            end
+            displayValue = box._lastValidDisplayValue or getPulsingDots(box)
+            unit = box._lastValidUnit or unit
         elseif telemetryActive then
             -- Keep the rendered post-flight value stable even if telemetry or battery config
             -- has already been torn down and transform dependencies (for example cell count)
