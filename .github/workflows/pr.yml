@@ -269,3 +269,9 @@ jobs:
 
       - name: Check the untranslated-literal ratchet
         run: python bin/i18n/check_translations.py
+
+      - name: Prove the Hebrew reversal check can go red
+        run: python bin/i18n/check-hebrew-reverse.py --self-test
+
+      - name: Check Hebrew texts are marked to reverse
+        run: python bin/i18n/check-hebrew-reverse.py
