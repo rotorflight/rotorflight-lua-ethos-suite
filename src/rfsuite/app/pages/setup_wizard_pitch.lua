@@ -395,8 +395,20 @@ local function new(wiz)
     return heli.round(heli.limitDegrees(input and input.max or 0) * 10)
   end
 
+  -- The firmware raises a total limit below the collective limit plus 6 degrees when it stores the
+  -- settings (validateAndFixMixerConfig, flight/mixer.c). The page takes that value itself, so the
+  -- screen shows what is stored. 0 stays off (#2956).
+  local TOTAL_OVER_COLLECTIVE_TENTHS = 60
+  local function totalFloorTenths()
+    local coll = wiz.inputs.collective
+    return heli.round(heli.limitDegrees(coll and coll.max or 0) * 10) + TOTAL_OVER_COLLECTIVE_TENTHS
+  end
+
   local function setLimit(name, tenths)
     tenths = heli.clamp(tenths, 0, LIMIT_MAX[name])
+    if name == "lim_total" and tenths > 0 then
+      tenths = math.max(tenths, totalFloorTenths())
+    end
     local raw = heli.limitRaw(tenths / 10)
     if name == "lim_total" then
       wiz.editMix(function(m) m.swash_pitch_limit = raw end)
