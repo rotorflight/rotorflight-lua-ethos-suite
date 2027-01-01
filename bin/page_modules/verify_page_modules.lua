@@ -5,12 +5,12 @@
 --     lua5.4 bin/page_modules/verify_page_modules.lua
 --
 -- What it checks, and why:
---   1. HELD_BY against the sources. A module that stays loaded across page visits
---      (it is loaded through requireModule and no page releases it) and requires a
---      codec at file level holds that codec in an upvalue. If a page releases the
---      codec's key, the next visit parses a second copy beside the held one. Every
---      such pair must be in HELD_BY, and every HELD_BY entry must still be such a
---      pair. A lazy holder (a require inside a function, like tasks/session.lua's
+--   1. HELD_BY against the sources. A module that is loaded through requireModule and
+--      requires a codec at file level holds that codec in an upvalue while it is loaded.
+--      If a page releases the codec's key then, the next visit parses a second copy
+--      beside the held one. Every such pair whose holder no other file names for release
+--      must be in HELD_BY, and the holder of every HELD_BY entry must still require the
+--      key at file level. A lazy holder (a require inside a function, like tasks/session.lua's
 --      ensureGovernorConfig) is not visible here; lib/require.lua marks those shared
 --      at run time, and check 2 covers that path.
 --   2. release(): drops a plain key, keeps a key lib/require.lua marks shared, and

@@ -52,6 +52,7 @@ function settingsPage.open(opts, page)
     if opts.setCleanupHandler then opts.setCleanupHandler(nil) end
     settings = nil
     original = nil
+    requireModule("app/page_modules.lua").releaseShared({"rfsuite.app.settings_page"})
     if opts.onBack then opts.onBack() end
   end
 

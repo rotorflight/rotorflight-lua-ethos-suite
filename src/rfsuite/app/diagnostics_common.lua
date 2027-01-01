@@ -118,6 +118,7 @@ function diagnostics_common.openReadOnlyPage(opts, pageTitle, build, releaseKeys
     unsubscribeTopics()
     if opts.setWakeupHandler then opts.setWakeupHandler(nil) end
     if opts.setCleanupHandler then opts.setCleanupHandler(nil) end
+    pageModules.releaseShared({"rfsuite.app.diagnostics_common"})
     pageModules.release(releaseKeys)
     if opts.onBack then opts.onBack() end
   end

@@ -137,6 +137,8 @@ local function open(opts, config)
 
   local function goBack()
     dispose(true)
+    -- Asked for here and not held: Ethos may keep this callback. The page has loaded it with this file.
+    requireModule("app/pages/esc_forward_vendor.lua").release()
     if opts.onBack then opts.onBack() end
   end
 

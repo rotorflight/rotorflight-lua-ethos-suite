@@ -18,8 +18,8 @@
 -- established precedent in this tree for a family of Settings subpages. It
 -- deliberately does NOT carry a `package.loaded` self-guard of its own:
 -- requireModule() (lib/require.lua:75-88) already memoizes this under
--- "rfsuite.app.pages.settings_audio_events_common", so every category page
--- shares one instance and the guard would only duplicate that.
+-- "rfsuite.app.pages.settings_audio_events_common" for as long as it is
+-- loaded (see leave() below), and the guard would only duplicate that.
 --
 -- Not loaded at boot: app/menu_container.lua's loadPage() is the only path
 -- that reaches a page file, and it runs on the pilot's tap. So this file and
@@ -105,6 +105,7 @@ function common.openPage(pageTitle, opts, build)
   local function leave()
     if disposed then return end
     dispose()
+    requireModule("app/page_modules.lua").releaseShared({"rfsuite.app.pages.settings_audio_events_common"})
     if opts.onBack then opts.onBack() end
   end
 

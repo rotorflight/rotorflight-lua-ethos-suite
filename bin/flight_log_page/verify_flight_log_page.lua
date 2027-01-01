@@ -176,6 +176,8 @@ local function requireModule(name)
   return package.loaded[key]
 end
 package.loaded["rfsuite.lib.require"] = requireModule
+-- lib/ethos_version.lua asks for it when the page is left.
+system = system or {getVersion = function() return {major = 26, minor = 2, revision = 2} end}
 
 -- ---------------------------------------------------------------------------
 -- Ethos stubs: a form that records its lines and controls in order, a header, globals.

@@ -42,8 +42,9 @@ local BUDGET = { -- kB, lua5.4 64 bit
   -- their limits before this change): about 10 kB of margin each, as for the scene behind a flight.
   ["dashboard"] = 1274,
   ["tool opened over the dashboard"] = 1106,
-  ["highest page"] = 2020,
-  ["menu after every page"] = 1820,
+  -- Lowered from 2020 and 1820 (#2975): the page files that several pages share go with their page.
+  ["highest page"] = 1860,
+  ["menu after every page"] = 1590,
   ["tool closed after every page"] = 1540,
   -- With the capture and what it loads: 1396.9 kB, and 1394.6 kB before #2976.
   -- Raised from 1405 (#2997): the theme contract adds about 8 kB behind a flight (1405.1 kB measured

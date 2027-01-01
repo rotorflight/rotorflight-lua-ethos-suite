@@ -53,6 +53,7 @@ function common.openPage(title, opts, build)
   local function leave(destination)
     if disposed then return end
     dispose()
+    requireModule("app/page_modules.lua").releaseShared({"rfsuite.app.pages.settings_activelook_mode", "rfsuite.app.pages.settings_activelook_common"})
     if destination then destination()
     elseif opts.onBack then opts.onBack() end
   end

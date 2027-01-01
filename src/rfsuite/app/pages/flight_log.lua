@@ -246,6 +246,7 @@ local function open(opts)
     if disposed then return end
     disposed = true
     closeReaders()
+    pageModules.releaseShared({"rfsuite.app.diagnostics_common"})
     pageModules.release(RELEASE_KEYS)
     unsubscribeSession()
     settings, original = nil, nil
