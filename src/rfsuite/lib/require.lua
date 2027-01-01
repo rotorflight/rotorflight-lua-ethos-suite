@@ -259,8 +259,17 @@ local function withoutCapture(fn, ...)
   return result
 end
 
+-- Removes every entry of this list. Repeating it finds nothing more to remove, so a removal that a
+-- stop cut off is finished by the next one (#3017). setCapture(nil) removes one entry per call.
+local function releaseCapture(list)
+  for i = #captures, 1, -1 do
+    if captures[i].list == list and not captures[i].all then table.remove(captures, i) end
+  end
+end
+
 local capture = {
   set = setCapture,
+  releaseCapture = releaseCapture,
   active = activeCapture,
   context = currentContext,
   loading = function() return loadingKey end,

@@ -64,6 +64,12 @@ panel. Without it, a long PAGE press does nothing.
 
 ![Dashboard with the focus frame](screenshots/focus-frame-2-focused.png)
 
+Ethos takes the focus away after about 10 seconds without a touch or key press. While
+the dashboard has the focus, each touch and key press restarts that count. So does an
+open toolbar, which closes by itself after 10 seconds. The info panel and the battery
+picker do not restart it. Once the focus is gone, the long PAGE press and the toolbar
+keys do nothing until the rotary selects the dashboard again.
+
 ## Armed warning
 
 While the model is armed, the dashboard shows a red bar across the top edge with an
@@ -179,6 +185,8 @@ dashboard then draws no banner for these, so the alert is not shown twice; the
 The "background task not running" and "unsupported firmware" banners take
 priority over these. With older firmware, or without either sensor, there is
 no status banner, and the rest of the dashboard works as before.
+
+A dashboard theme that is written for a newer Suite is told of in a banner across the bottom of the dashboard, once and for ten seconds, while the model is disarmed and no other banner shows. See [Themes](../pages/settings/dashboard/theme.md#user-themes).
 
 ## Lua preparation
 

@@ -24,6 +24,7 @@ local overrideKeeper = requireModule("lib/override_keeper.lua")
 local status = requireModule("lib/msp_status.lua")
 local serialConfig = requireModule("lib/msp_serial_config.lua")
 local servoBusGuard = requireModule("app/servo_bus_guard.lua")
+local servoListOverride = requireModule("app/servo_list_override.lua").new(servoOverride)
 
 local PAGE_TITLE = "@i18n(app.modules.servos.pwm)@"
 local MSG_LOADING_TITLE = "@i18n(app.msg_loading)@"
@@ -150,9 +151,7 @@ local function openEditor(opts, listState, row)
 
   local function disableOverride()
     if listState.inOverride then
-      listState.keeper:stop()
-      publishOverrideAll(servoOverride.OVERRIDE_OFF)
-      listState.inOverride = false
+      servoListOverride.release(listState)
     else
       keeper:stop()
       publishOverride(index, servoOverride.OVERRIDE_OFF)
@@ -177,7 +176,7 @@ local function openEditor(opts, listState, row)
       setEventHandler = opts.setEventHandler,
       setWakeupHandler = opts.setWakeupHandler,
       setPaintHandler = opts.setPaintHandler,
-      setCleanupHandler = opts.setCleanupHandler,
+      setCleanupHandler = servoListOverride.keepCleanup(opts, listState),
     },
     profileField = "none",
     onLoaded = function()
@@ -288,9 +287,7 @@ openList = function(opts, listState)
 
   local function leaveList()
     if listState.inOverride then
-      listState.keeper:stop()
-      publishOverrideAll(servoOverride.OVERRIDE_OFF)
-      listState.inOverride = false
+      servoListOverride.release(listState)
       bus.publish("msp.request", eeprom.buildWriteMessage())
     end
     releaseListModules()
@@ -310,9 +307,7 @@ openList = function(opts, listState)
         buttons = {
           {label = BTN_OK, action = function()
             if listState.inOverride then
-              listState.keeper:stop()
-              publishOverrideAll(servoOverride.OVERRIDE_OFF)
-              listState.inOverride = false
+              servoListOverride.release(listState)
               bus.publish("msp.request", eeprom.buildWriteMessage())
             else
               listState.keeper:start()
@@ -349,13 +344,7 @@ openList = function(opts, listState)
   end
   if opts.setPaintHandler then opts.setPaintHandler(nil) end
   if opts.setCleanupHandler then
-    opts.setCleanupHandler(function()
-      if listState.inOverride then
-        listState.keeper:stop()
-        publishOverrideAll(servoOverride.OVERRIDE_OFF)
-        listState.inOverride = false
-      end
-    end)
+    opts.setCleanupHandler(function() servoListOverride.release(listState) end)
   end
 
   local windowWidth, windowHeight = lcd.getWindowSize()
