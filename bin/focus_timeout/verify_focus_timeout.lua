@@ -6,15 +6,15 @@
 -- What it drives, and why:
 --   * The real widgets/dashboard.lua, through the descriptor the radio calls
 --     (create, wakeup, event). lcd.resetFocusTimeout is replaced by a counter.
---   * The claim the change makes: every touch and key press restarts Ethos'
---     focus timeout, and so does an open toolbar, info panel or battery picker
---     in wakeup(). On an idle dashboard with nothing open, wakeup() does not
---     restart it, so Ethos still takes the focus away there.
---   * Older firmware without lcd.resetFocusTimeout must not fail.
+--   * The claim the change makes: input restarts Ethos' focus timeout, and so does
+--     an open toolbar in wakeup(), but only while this dashboard has the focus.
+--     The info panel and the battery picker have no timeout of their own and do
+--     not restart it. On an idle dashboard nothing restarts it.
+--   * Firmware without lcd.resetFocusTimeout or lcd.hasFocus must not fail.
 --
--- Not established here: that Ethos counts the 10 seconds from the last reset,
--- and that the focus comes back on a reset. The stub lcd has no focus state.
--- That is checked on the radio, see the PR body.
+-- Not established here: that Ethos counts the 10 seconds from the last reset, and
+-- that a reset brings the focus back once it is gone. The stub lcd has no focus
+-- state, only the flag the check sets. That is checked on the radio.
 --
 -- Against unpatched upstream/master the reset checks must fail; that run is
 -- the proof that the checks can go red.
@@ -131,16 +131,17 @@ end
 local resets = 0
 lcd.resetFocusTimeout = function() resets = resets + 1 end
 
--- The stub lcd answers every unknown field with a no-op function. Make this one
--- key resolve to nil, so that the firmware without the API is really absent.
+-- The stub lcd answers every unknown field with a no-op function. Make the two
+-- keys the widget guards resolve to nil once removed, so the absent case is real.
 do
   local meta = getmetatable(lcd)
   local noop = meta.__index
   meta.__index = function(t, k)
-    if k == "resetFocusTimeout" then return nil end
+    if k == "resetFocusTimeout" or k == "hasFocus" then return nil end
     return noop(t, k)
   end
 end
+local realHasFocus = lcd.hasFocus
 
 -- ---------------------------------------------------------------------------
 -- Drive the dashboard
@@ -171,60 +172,81 @@ local function resetsFrom(step)
   return resets - before
 end
 
+local function setFocus(has)
+  lcd.hasFocus = function() return has end
+end
+
 -- Idle: nothing open, no input. A wakeup must not restart the timeout.
 descriptor.wakeup(state)
 check("idle wakeup does not restart the focus timeout",
   resetsFrom(function() descriptor.wakeup(state) end) == 0)
 
--- Input restarts it, whatever the input.
-check("a key press restarts the focus timeout",
+-- Input with focus restarts it, whatever the input.
+setFocus(true)
+check("a key press with focus restarts the focus timeout",
   resetsFrom(function() key(KEY_ENTER_BREAK) end) >= 1)
-check("a touch start restarts the focus timeout",
+check("a touch start with focus restarts the focus timeout",
   resetsFrom(function() touch(TOUCH_START, 100, 100) end) >= 1)
-check("a touch end restarts the focus timeout",
+check("a touch end with focus restarts the focus timeout",
   resetsFrom(function() touch(TOUCH_END, 100, 100) end) >= 1)
 
--- The toolbar, open by PAGE long press: wakeup keeps the focus while it is open.
+-- Input without focus does not restart it: the focus is not this dashboard's.
+setFocus(false)
+check("a key press without focus does not restart the focus timeout",
+  resetsFrom(function() key(KEY_ENTER_BREAK) end) == 0)
+check("a touch without focus does not restart the focus timeout",
+  resetsFrom(function() touch(TOUCH_START, 100, 100) end) == 0)
+setFocus(true)
+
+-- The toolbar, open by PAGE long press: wakeup keeps the focus while it is open,
+-- and only with focus, because the toolbar closes by itself after its timeout.
 key(KEY_PAGE_LONG)
 check("the toolbar is open after PAGE long press", state.toolbarVisible == true)
-check("an open toolbar restarts the focus timeout in wakeup",
+check("an open toolbar with focus restarts the focus timeout in wakeup",
   resetsFrom(function() descriptor.wakeup(state) end) >= 1)
+setFocus(false)
+check("an open toolbar without focus does not restart the focus timeout",
+  resetsFrom(function() descriptor.wakeup(state) end) == 0)
+setFocus(true)
 state.toolbarVisible = false
 
--- The info panel and the battery picker do not time out, so they keep it too.
+-- The info panel and the battery picker have no timeout of their own. Keeping the
+-- focus for them would pin it, so they do not restart it in wakeup().
 state.infoPanelVisible = true
-check("an open info panel restarts the focus timeout in wakeup",
-  resetsFrom(function() descriptor.wakeup(state) end) >= 1)
+check("an open info panel does not restart the focus timeout in wakeup",
+  resetsFrom(function() descriptor.wakeup(state) end) == 0)
 state.infoPanelVisible = false
 
 state.batteryPicker = {}
-check("an open battery picker restarts the focus timeout in wakeup",
-  resetsFrom(function() descriptor.wakeup(state) end) >= 1)
+check("an open battery picker does not restart the focus timeout in wakeup",
+  resetsFrom(function() descriptor.wakeup(state) end) == 0)
 state.batteryPicker = nil
 
--- After closing, an idle wakeup no longer restarts it.
+-- After closing everything, an idle wakeup still does not restart it.
 check("idle wakeup after closing the overlays does not restart it",
   resetsFrom(function() descriptor.wakeup(state) end) == 0)
 
--- An open overlay on a dashboard without focus does not restart the timeout:
--- the PAGE and Exit keys need the focus anyway, and the timer may be shared.
-state.infoPanelVisible = true
-lcd.hasFocus = function() return false end
-check("an open overlay without focus does not restart the focus timeout",
-  resetsFrom(function() descriptor.wakeup(state) end) == 0)
-lcd.hasFocus = function() return true end
-state.infoPanelVisible = false
-
 -- A firmware without lcd.resetFocusTimeout: input and wakeup still work.
 lcd.resetFocusTimeout = nil
-check("the API is absent in the compatibility case", lcd.resetFocusTimeout == nil)
-local ok = pcall(function()
+check("the reset API is absent in the compatibility case", lcd.resetFocusTimeout == nil)
+local okNoReset = pcall(function()
   key(KEY_ENTER_BREAK)
   touch(TOUCH_START, 100, 100)
   touch(TOUCH_END, 100, 100)
   descriptor.wakeup(state)
 end)
-check("without lcd.resetFocusTimeout, input and wakeup run without error", ok)
+check("without lcd.resetFocusTimeout, input and wakeup run without error", okNoReset)
+
+-- A firmware without lcd.hasFocus: a wakeup with the toolbar open runs without error.
+lcd.hasFocus = nil
+check("the focus API is absent in this case", lcd.hasFocus == nil)
+local okNoFocus = pcall(function()
+  state.toolbarVisible = true
+  descriptor.wakeup(state)
+  state.toolbarVisible = false
+end)
+check("without lcd.hasFocus, a wakeup with the toolbar open runs without error", okNoFocus)
+lcd.hasFocus = realHasFocus
 
 print(string.format("\n%d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)

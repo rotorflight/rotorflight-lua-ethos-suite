@@ -2296,16 +2296,20 @@ end
 
 -- Ethos takes the focus away from a widget after 10 seconds without a touch or key
 -- press; lcd.resetFocusTimeout() restarts that count. PAGE, the toolbar keys and Exit
--- reach the dashboard only while it has focus, so the count is restarted by every
--- input and while an overlay the pilot works with is open (toolbar, info panel,
--- battery picker). On an idle dashboard the count runs out as before.
+-- reach the dashboard only while it has focus. Input restarts the count, but only on
+-- the dashboard that has the focus, so a background dashboard does not hold a shared timer.
+-- lcd.hasFocus is not on every firmware: without it the widget cannot tell, and does nothing.
+local function hasFocus()
+  return lcd.hasFocus ~= nil and lcd.hasFocus() == true
+end
+
 local function keepFocusAlive()
   if lcd.resetFocusTimeout then lcd.resetFocusTimeout() end
 end
 
 local function event(widget, category, value, x, y)
   if widget == nil then return false end
-  if category == EVT_KEY or category == EVT_TOUCH then keepFocusAlive() end
+  if (category == EVT_KEY or category == EVT_TOUCH) and hasFocus() then keepFocusAlive() end
   if category == EVT_KEY then invalidateWidget(widget) end
   if widget.gestureConsumeUntilTouchEnd and category == EVT_TOUCH then
     local now = clock()
@@ -2458,6 +2462,11 @@ end
 
 local function wakeup(widget)
   if widget == nil then return end
+  -- The toolbar closes by itself after TOOLBAR_TIMEOUT without input, so keeping the focus
+  -- while it is open is bounded. The info panel and the battery picker have no timeout of
+  -- their own (the picker opens by itself on connect), so they do not keep the focus.
+  -- Placed before the rest of wakeup(), so an error further down cannot skip it.
+  if widget.toolbarVisible and hasFocus() then keepFocusAlive() end
   -- Keep retained session/task/settings subscriptions above the visibility
   -- guard so state tracking is never gated behind a check that only exists
   -- to skip expensive per-tick dashboard prep work.
@@ -2603,12 +2612,6 @@ local function wakeup(widget)
     else
       invalidateWidget(widget)
     end
-  end
-
-  -- Only while this dashboard has the focus: an overlay left open on a dashboard
-  -- in the background must not keep the focus timer alive for another one.
-  if (widget.toolbarVisible or widget.infoPanelVisible or widget.batteryPicker) and lcd.hasFocus() then
-    keepFocusAlive()
   end
 
   if widget.toolbarVisible then

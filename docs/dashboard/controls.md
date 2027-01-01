@@ -62,13 +62,13 @@ comes from the rotary: a short press on it selects the widget. The frame is the
 sign that the long PAGE press and the Exit key reach the toolbar and the info
 panel. Without it, a long PAGE press does nothing.
 
-Ethos takes the focus away again after 10 seconds without a touch or key press. Every
-touch and key press restarts that count, and so does an open toolbar, info panel or
-battery picker while the dashboard has the focus. On a dashboard you only look at, the focus still goes after 10 seconds.
-Then the long PAGE press and the toolbar keys do nothing until you press the rotary
-again.
-
 ![Dashboard with the focus frame](screenshots/focus-frame-2-focused.png)
+
+Ethos takes the focus away after about 10 seconds without a touch or key press. While
+the dashboard has the focus, each touch and key press restarts that count. So does an
+open toolbar, which closes by itself after 10 seconds. The info panel and the battery
+picker do not restart it. Once the focus is gone, the long PAGE press and the toolbar
+keys do nothing until the rotary selects the dashboard again.
 
 ## Armed warning
 
