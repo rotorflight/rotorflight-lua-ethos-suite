@@ -29,7 +29,7 @@ local settingsStore = requireModule("lib/settings_store.lua")
 local armingDisabled = requireModule("lib/msp_arming_disabled.lua")
 -- Set by loadSteps below, on the first wakeup (flight: by startTask()).
 local mspCommon, mspTransportSelect, Scheduler, telemetrySensors, mspQueue, session,
-      audioEvents, statusToasts, scheduler, flight,
+      statusToasts, scheduler, flight,
       taskWatchdog, watchdog
 -- The same 3 s the tool waits for a heartbeat (app/tool.lua's
 -- TASK_STATUS_TIMEOUT): the pipeline is rebuilt at the moment the task would
@@ -101,12 +101,12 @@ local function logMemoryUsage(now)
 end
 
 -- Optional subtasks (#2976): modules that many pilots never need, loaded only once the settings
--- (for the Tune Advisor capture: a flight) ask for them. The update only notes what a module needs
+-- (for the Tune Advisor capture a flight, for the voice announcements a connection) ask for them. The update only notes what a module needs
 -- (`pending`); runWakeup() loads it with loadOptional(), one a tick, after the beat and only when
 -- the tick has room, for two reasons. The update often comes from a page's Save, which is already
 -- close to its instruction limit. And what the task loads while its capture is on is what
 -- unloadTask() lets go of again, with the module's subscriptions. The rules, kept in one place for
--- every such subtask:
+-- every such subtask (the first two: for the ones that the settings ask for):
 --   * a request holds only the values the module reads, never the snapshot itself, so a load
 --     that has to wait keeps no settings table alive (bin/settings_retention);
 --   * every settings.update replaces the request, and drops it when the settings no longer ask;
@@ -129,8 +129,12 @@ local optionalSwitches = {path = "tasks/audio_switches.lua", job = "audio_switch
 -- after a flight on firmware that has the Tune Advisor. That flight is its request, see
 -- noteFlight(). Its job is timed: "session.update" alone may not come again in time.
 local optionalTuneHistory = {path = "tasks/tune_history.lua", job = "tune_history", interval = 0.5}
+-- The voice announcements: about 65 kB, and nothing to say before the first connection. Its request
+-- is the first value that each session field had since the connect, see noteConnection(); `settings`
+-- is what it reads of the settings, kept here until it is loaded.
+local optionalVoice = {path = "tasks/audio_events.lua", job = "audio_events", interval = 0.25}
 -- The order in which waiting modules load, one a tick.
-local OPTIONAL = {optionalLogging, optionalSwitches, optionalTuneHistory}
+local OPTIONAL = {optionalVoice, optionalLogging, optionalSwitches, optionalTuneHistory}
 
 local function onSettingsUpdate(snapshot)
   memoryLogsEnabled = settingsStore.memoryLogsEnabled(snapshot)
@@ -142,6 +146,22 @@ local function onSettingsUpdate(snapshot)
     optionalSwitches.pending = settingsStore.audioSwitchesConfigured(snapshot)
       and {switches = settingsStore.audioSwitches(snapshot)} or nil
   end
+  if not optionalVoice.module then
+    optionalVoice.settings = {events = settingsStore.audioEvents(snapshot), timer = settingsStore.audioTimer(snapshot)}
+  end
+end
+
+local function noteConnection(snapshot)
+  if optionalVoice.module then return end
+  if snapshot.connected ~= true then
+    optionalVoice.pending = nil
+    return
+  end
+  local first = optionalVoice.pending or {}
+  for key, value in pairs(snapshot) do
+    if first[key] == nil then first[key] = value end
+  end
+  optionalVoice.pending = first
 end
 
 -- Until the capture has taken over, this task keeps lib/tune_flight.lua up to date in its place, and a
@@ -213,9 +233,10 @@ local function runSession() session.wakeup(mspQueue, protocol, transport, simSen
 -- An optional job can run before its module is assigned, when the load was cut off behind the job's add.
 local function runLogging() if optionalLogging.module then optionalLogging.module.wakeup(protocol) end end
 local function runTuneHistory() if optionalTuneHistory.module then optionalTuneHistory.module.wakeup() end end
-local function runAudioEvents() audioEvents.wakeup() end
+local function runAudioEvents() if optionalVoice.module then optionalVoice.module.wakeup() end end
 local function runAudioSwitches() if optionalSwitches.module then optionalSwitches.module.wakeup(protocol) end end
 optionalLogging.run, optionalSwitches.run, optionalTuneHistory.run = runLogging, runAudioSwitches, runTuneHistory
+optionalVoice.run = runAudioEvents
 local function runStatusToasts()
   if statusToasts then statusToasts.wakeup() end
 end
@@ -237,6 +258,7 @@ local function luacIdle()
 end
 local function onSessionUpdate(snapshot)
   if type(snapshot) ~= "table" then return end
+  noteConnection(snapshot)
   noteFlight(snapshot)
   luacState.isArmed = snapshot.isArmed
   luacState.connected = snapshot.connected == true
@@ -297,7 +319,7 @@ local function registerSubtasks()
   scheduler:add("session", 0.05, runSession)
   addOptional(optionalLogging)
   addOptional(optionalTuneHistory)
-  scheduler:add("audio_events", 0.25, runAudioEvents)
+  addOptional(optionalVoice)
   addOptional(optionalSwitches)
   if statusToasts then scheduler:add("status_toasts", 0.25, runStatusToasts) end
   scheduler:add("luac_pass", 0.25, runLuacPass)
@@ -412,7 +434,6 @@ local loadSteps = {
   function() telemetrySensors = requireModule("lib/telemetry_sensors.lua") end,
   function() mspQueue = requireModule("tasks/msp/queue.lua").new(mspCommon) end,
   function() session = requireModule("tasks/session.lua") end,
-  function() audioEvents = requireModule("tasks/audio_events.lua") end,
   -- FC alerts as system toasts, Ethos 26.2+ only: without system.toast the task has nothing
   -- to do, so its file is not loaded there (#2976). The test is lib/status_alert.lua's
   -- toastAvailable(), written out so that the check loads nothing either: that module is
@@ -450,10 +471,13 @@ local function loadOptional()
           -- pending means the settings no longer ask for the module, and it gets its idle settings.
           module.setTelemetrySensors(telemetrySensors)
           module.setSettings(entry.pending or entry.idle)
+        elseif entry == optionalVoice then
+          module.setSettings(entry.settings)
+          module.start(entry.pending)
         end
         scheduler:add(entry.job, entry.interval, entry.run)
         entry.module = module
-        entry.pending, entry.retryAt, entry.failures = nil, nil, nil
+        entry.pending, entry.retryAt, entry.failures, entry.settings = nil, nil, nil, nil
       else
         entry.failures = (entry.failures or 0) + 1
         if entry.failures == 1 then
@@ -473,7 +497,6 @@ local function finishInit()
   mspCommon.setTransport(transport)
   session.setTelemetrySensors(telemetrySensors)
   local initialSettings = settingsStore.load()
-  audioEvents.setSettings(initialSettings)
   onSettingsUpdate(initialSettings)
   -- Only ever loadfile'd here, behind this one check -- see
   -- tasks/sim_sensors.lua's own header for why it costs nothing otherwise.
@@ -482,6 +505,8 @@ local function finishInit()
   end
   registerSubtasks()
   ready = true
+  -- Behind an unload the bus still had the last snapshot of before: not this connection.
+  optionalVoice.pending = nil
   -- In the order they were published.
   for i = 1, #pendingMspRequests do
     onMspRequest(pendingMspRequests[i])
@@ -570,7 +595,7 @@ local function unloadTask()
   luacListing = nil
   for i = 1, #OPTIONAL do
     local entry = OPTIONAL[i]
-    entry.module, entry.pending, entry.retryAt, entry.failures = nil, nil, nil, nil
+    entry.module, entry.pending, entry.retryAt, entry.failures, entry.settings = nil, nil, nil, nil, nil
   end
   luacState = {isArmed = nil, connected = false, seenArmed = BOOT_FACTS.seenArmed}
   -- A module the tool or the dashboard asked for too stays, with its
@@ -595,7 +620,7 @@ local function unloadTask()
   if bus.detachCapture then bus.detachCapture(capturedSubscriptions, capturedKeys) end
   for i = #pendingMspRequests, 1, -1 do pendingMspRequests[i] = nil end
   mspCommon, mspTransportSelect, Scheduler, telemetrySensors, mspQueue, session = nil, nil, nil, nil, nil, nil
-  audioEvents, statusToasts, scheduler, flight = nil, nil, nil, nil
+  statusToasts, scheduler, flight = nil, nil, nil
   taskWatchdog, watchdog, simSensors, stackProbe = nil, nil, nil, nil
   transport, protocol, moduleNumber = nil, nil, nil
   lastTaskStatusAt, lastMemoryLogAt = nil, nil

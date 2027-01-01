@@ -421,9 +421,12 @@ The same deferral pattern now covers a few more boot-only consumers:
   `msp_eeprom`, the dataflash codecs, SmartFuel, etc.) through `ensureX()`
   helpers on first use.
 - `tasks/background.lua` loads the subtasks in its `OPTIONAL` table only when
-  they are needed (#2976): telemetry logging and the switch announcements when
+  they are needed (#2976): the voice announcements (`tasks/audio_events.lua`)
+  with the first connection, telemetry logging and the switch announcements when
   the settings ask for them, the Tune Advisor capture
-  (`tasks/tune_history.lua`) after the first disarm that ends a flight. A
+  (`tasks/tune_history.lua`) after the first disarm that ends a flight. The voice
+  announcements are handed the first value that each session field had since the
+  connect, and compare with that. A
   request waits until a wakeup has room under the instruction limit, and a
   failed load is tried again after some seconds. `lib/tune_flight.lua` is loaded
   with the task and holds what is needed before the capture is there: the flight

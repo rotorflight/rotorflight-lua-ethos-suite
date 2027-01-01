@@ -1521,7 +1521,8 @@ function audio_events.wakeup()
   if not initialized then
     initialized = true
     rememberCurrent()
-    -- The first connected tick. Nothing else runs on it -- this is the branch
+    -- The first connected tick of a reconnect (behind the first connect, start() has done this).
+    -- Nothing else runs on it -- this is the branch
     -- that keeps the first evaluation after a connect from carrying a sound. A
     -- flight controller that is still silent is not a recovery, so none is
     -- announced here (#2664).
@@ -1586,6 +1587,22 @@ function audio_events.reset()
   spokenUntil = 0
   lowVoltageHoldStart = nil
   for key in pairs(rollingSamples) do rollingSamples[key] = nil end
+end
+
+-- tasks/background.lua loads this task behind the first connect and hands over the first value that
+-- each session field had since. That is the state which the next wakeup compares with, not the one at
+-- the moment of the load. Nothing is spoken here. Called once more when Ethos' instruction limit ended
+-- the first call.
+function audio_events.start(first)
+  ensureSettings()
+  copySnapshot(first)
+  clearAlertState()
+  announceSystemAlerts(os.clock()) -- its first look at a word is silent
+  rememberCurrent()
+  initialized = true
+  -- Subscribed anew: that replays the latest snapshot.
+  bus.unsubscribe("session.update", onSessionUpdate)
+  bus.subscribe("session.update", onSessionUpdate)
 end
 
 function audio_events.setSettings(snapshot)
