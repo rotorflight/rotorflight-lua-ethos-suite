@@ -125,10 +125,10 @@ local OFF_ON_OPTIONS = {
   {"@i18n(app.modules.configuration.tbl_on)@", 1},
 }
 
--- The divisors the firmware takes (flight/pid.h, 1 to 16). Each is offered only while
--- its loop is at least PID_LOOP_MIN_HZ: a divisor that gives a slower loop is not a choice
--- the page should make, but a stored one stays in the list (#2961). The kHz each maps to
--- depends on the live gyro rate (see pidLoopChoices() below).
+-- The divisors the firmware takes (flight/pid.h, 1 to 16). A divisor is offered while its loop
+-- is at least PID_LOOP_MIN_HZ, and the gyro's own rate (divisor 1) always is: a loop slower
+-- than 1 kHz is not a choice the page should make, but a stored one stays in the list (#2961).
+-- The kHz each maps to depends on the live gyro rate (see pidLoopChoices() below).
 local PID_LOOP_DENOMS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}
 local PID_LOOP_MIN_HZ = 1000
 
@@ -141,16 +141,12 @@ local function formatPidLoopKhz(khz)
   return text .. " kHz"
 end
 
--- Matches the original's own getPidLoopChoices(): rounds the live gyro
--- rate to the nearest kHz, then labels each of the 4 denominators with
--- the PID loop rate it implies (gyroHz / denom). If `currentValue` isn't
--- one of the 4 (a denom the FC reports that this page's own option list
--- doesn't otherwise include -- unlikely but not impossible), it's added
--- as a 5th option rather than silently coercing the display to a
--- different stored value. `gyroDeltaUs` is always real here (see this
--- file's own header comment: this only ever runs after MSP_STATUS has
--- already loaded), so there's no "before data arrives" guess to fall
--- back to, unlike rates.lua's own construction-time bounds.
+-- The PID loop speed choices. The gyro rate is the board's sample rate (MSP_BOARD_INFO) when it
+-- reports one, else the last gyro task interval rounded to the nearest kHz. Each divisor in
+-- PID_LOOP_DENOMS is offered while its loop is at least PID_LOOP_MIN_HZ (divisor 1 always). A
+-- stored divisor that is not offered is added as a last option, so the page never shows a value
+-- other than the stored one (#2961). `gyroDeltaUs` is always real here (see this file's header
+-- comment: this only runs after MSP_STATUS has loaded).
 local function pidLoopChoices(gyroDeltaUs, currentValue, sampleRateHz)
   local gyroHz
   if sampleRateHz and sampleRateHz > 0 then
@@ -162,11 +158,13 @@ local function pidLoopChoices(gyroDeltaUs, currentValue, sampleRateHz)
     -- to the nearest kHz, as before.
     local rawGyroHz = 1000000 / gyroDeltaUs
     gyroHz = math.floor(rawGyroHz / 1000 + 0.5) * 1000
+    -- A gyro under 500 Hz rounds to 0: its own rate is kept, so the label is not "0 kHz".
+    if gyroHz == 0 then gyroHz = rawGyroHz end
   end
   local options = {}
   local present = {}
   for _, denom in ipairs(PID_LOOP_DENOMS) do
-    if gyroHz / denom >= PID_LOOP_MIN_HZ then
+    if denom == 1 or gyroHz / denom >= PID_LOOP_MIN_HZ then
       options[#options + 1] = {formatPidLoopKhz((gyroHz / denom) / 1000), denom}
       present[denom] = true
     end
