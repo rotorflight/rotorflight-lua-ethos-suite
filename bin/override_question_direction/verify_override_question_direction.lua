@@ -1,18 +1,19 @@
--- Behaviour check for Issue #3008: closing the tool from a servo editor must switch the
--- list's servo override off. The list holds it on with the write-all (cmd 196) at
--- OVERRIDE_CENTER; the close must send cmd 196 with OVERRIDE_OFF (2001).
+-- Behaviour check for Issue #2934: Yes to "disable" must not switch the servo override on
+-- again when the override has ended by itself in the meantime.
 --
 -- Run it:
---     lua5.4 bin/servo_override_close/verify_servo_override_close.lua
+--     lua5.4 bin/override_question_direction/verify_override_question_direction.lua
 --
 -- What it drives, and why:
---   * The real app/pages/servos_pwm.lua and app/pages/servos_bus.lua, the real
---     app/page_runtime.lua and the real MSP servo-override module. Status, mixer and
---     serial-config reads are stubs that the scenario answers.
---   * For each page: the override is turned on in the list, the editor opens over it,
---     and the cleanup handler the tool installed is called, as the tool does on close.
---   * The check reads the value of each write-all from its payload, so an OVERRIDE_CENTER
---     write (or a restart of the keeper) cannot pass for the override-off write.
+--   * The real app/pages/servos_pwm.lua and app/pages/servos_bus.lua, and the real
+--     app/page_runtime.lua. Status, mixer and serial-config reads are stubs that the scenario
+--     answers. The scenario runs once per page.
+--   * The override is switched on from the list's question. The question to disable it is
+--     asked while the override is on. The FC gives no answer for longer than the override's
+--     timeout (API 12.10), so the keeper ends the override and the list's wakeup clears it.
+--     Then Yes is pressed.
+--   * The check is that Yes sends no write-all (command 196) at all, neither the override-off
+--     write nor the centre value. Against the unfixed page Yes enables the override again.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -139,45 +140,19 @@ do
   end
 end
 
--- Servo config: the real module. The reads are recorded for the scenario; the write
--- builders stay real, so the command and the payload are the firmware's.
-do
-  local servoConfig = requireModule("lib/msp_servo_config.lua")
-  local realForIndex = servoConfig.forIndex
-  servoConfig.forIndex = function(index)
-    local servo = realForIndex(index)
-    servo.buildReadMessage = function(onData, onError)
-      return {kind = "servoRead", onData = onData, onError = onError}
-    end
-    return servo
-  end
-end
-
--- Keep the runtime of the open editor, so the scenario can mark its page dirty.
-local runtimeRef = nil
-do
-  local fieldLayout = requireModule("app/field_layout.lua")
-  local realBuildSingle = fieldLayout.buildSingle
-  fieldLayout.buildSingle = function(runtime, ...)
-    runtimeRef = runtime
-    return realBuildSingle(runtime, ...)
-  end
-end
-
 local sent = {}
 local bus = requireModule("lib/bus.lua")
 bus.subscribe("msp.request", function(m) sent[#sent + 1] = m end)
 
-local page = requireModule("app/pages/servos_pwm.lua")
+-- The page under test, set by each scenario below.
+local page = nil
+
+-- The pages that have the same override question: the PWM and the bus servo lists.
+local PAGES = {"app/pages/servos_pwm.lua", "app/pages/servos_bus.lua"}
 
 -- ---------------------------------------------------------------------------
 -- Scenario driver
 -- ---------------------------------------------------------------------------
-
-local SERVO_FIXTURE = {
-  mid = 1500, min = 1000, max = 2000, rneg = 100, rpos = 100,
-  rate = 0, speed = 0, reverse = 0, geometry = 0,
-}
 
 local function answerReads(kinds, fixtureFor)
   local answered = 0
@@ -196,77 +171,9 @@ local function runWakeups(n)
   for _ = 1, n do if currentWake then currentWake() end end
 end
 
-local function countWrites(command)
-  local n = 0
-  for _, m in ipairs(sent) do
-    if m.command == command and m.isWrite then n = n + 1 end
-  end
-  return n
-end
-
-local function lastWrite(command)
-  for i = #sent, 1, -1 do
-    local m = sent[i]
-    if m.command == command and m.isWrite then return m end
-  end
-  return nil
-end
-
--- Opens the page on a bench with the given servo_count and ports, then the list.
-local function openList(servoCount, ports)
-  sent, tiles, dialogs, lastHeaderOpts, runtimeRef, currentWake = {}, {}, {}, nil, nil, nil
-  -- A confirmed board is connected (#2869): the page saves only to an identified board.
-  assert(loadfile("lib/bus.lua"))().publish("session.update", {connected = true, mcuId = "TEST-MCU", handshake = {mcuId = true, apiVersion = true}})
-  page.open({
-    onBack = function() end,
-    setWakeupHandler = function(fn) currentWake = fn end,
-  })
-  answerReads({statusRead = true, mixerRead = true, serialRead = true}, function(kind)
-    if kind == "statusRead" then return {servo_count = servoCount} end
-    if kind == "mixerRead" then return {swash_type = 0, tail_rotor_mode = 0} end
-    return {ports = ports}
-  end)
-  runWakeups(1)
-  return #tiles
-end
-
--- Presses tile k, lets its read complete, marks the page dirty and saves it, as the
--- Save button does. Returns the write that the page sent, if any.
-local function saveTile(k)
-  tiles[k].press()
-  for _ = 1, 10 do
-    if answerReads({servoRead = true}, function() return SERVO_FIXTURE end) == 0 then break end
-  end
-  runWakeups(5)
-  if not runtimeRef or not lastHeaderOpts or not lastHeaderOpts.onSave then
-    return nil, "the editor did not open"
-  end
-  runtimeRef:setDirty(true)
-  local before = #sent
-  local ok, err = pcall(function() lastHeaderOpts.onSave() end)
-  if not ok then return nil, "Save raised: " .. tostring(err) end
-  for i = before + 1, #sent do
-    local m = sent[i]
-    if m.isWrite and (m.command == 124 or m.command == 212) then return m, nil end
-  end
-  return nil, "Save sent no servo write"
-end
-
--- ---------------------------------------------------------------------------
--- The override question keeps its direction (#2934): Yes to "disable" must not enable the
--- override when the override has ended by itself in the meantime.
---
--- Run it:
---     lua5.4 bin/override_question_direction/verify_override_question_direction.lua
---
--- Built on the servo override close harness: the real servos_pwm.lua and the real page runtime.
--- The override is switched on from the list's dialog. The clock is replaced, and the FC gives no
--- answer for longer than the override's timeout (API 12.10), so the keeper ends it and the list's
--- wakeup clears it. Then Yes to the "disable" question is pressed. Against the unfixed page Yes
--- enables the override again (command 196 with the centre value).
-
-
--- A clock the test moves: the keeper reads os.clock for its timeout.
+-- A clock the test moves: the keeper reads os.clock for its timeout. The real clock is put
+-- back at the end, so nothing that runs after this file sees the fake one.
+local realClock = os.clock
 local fakeClock = 100
 os.clock = function() return fakeClock end
 
@@ -279,7 +186,8 @@ local function writeAllCount()
 end
 
 local function openList()
-  sent, tiles, dialogs, lastHeaderOpts, runtimeRef, currentWake = {}, {}, {}, nil, nil, nil
+  sent, tiles, dialogs, lastHeaderOpts, currentWake = {}, {}, {}, nil, nil
+  -- A confirmed board is connected (#2869): the page saves only to an identified board.
   assert(loadfile("lib/bus.lua"))().publish("session.update", {
     connected = true, mcuId = "TEST-MCU", handshake = {mcuId = true, apiVersion = true},
     apiVersionMinor = 10,
@@ -305,29 +213,43 @@ local function askOverride()
   return dialogs[#dialogs]
 end
 
-openList()
-local ask = askOverride()
-ask.buttons[1].action()     -- Yes: switch the override on
-runWakeups(2)
-local onNow = writeAllCount()
-check("the override is on after Yes to enable", onNow > 0, "write-all sent: " .. onNow)
+-- The titles the page gives its question (the i18n keys, as the source has them).
+local ENABLE_TITLE = "@i18n(app.modules.servos.enable_servo_override)@"
+local DISABLE_TITLE = "@i18n(app.modules.servos.disable_servo_override)@"
 
--- Now the question to disable, asked while the override is on.
-local question = askOverride()
-check("the question opens as 'disable'", question.title ~= nil)
+for _, pagePath in ipairs(PAGES) do
+  print(pagePath)
+  -- A fresh page module for each scenario: the list's state does not carry over.
+  package.loaded["rfsuite.app.pages." .. pagePath:match("([^/]+)%.lua$")] = nil
+  page = requireModule(pagePath)
+  fakeClock = 100
 
--- The FC gives no answer for longer than the timeout: the override ends by itself.
-fakeClock = fakeClock + 10
-runWakeups(2)
-local afterTimeout = writeAllCount()
+  openList()
+  local ask = askOverride()
+  check("the first question opens as 'enable'", ask.title == ENABLE_TITLE, ask.title)
+  ask.buttons[1].action()     -- Yes: switch the override on
+  runWakeups(2)
+  local onNow = writeAllCount()
+  check("the override is on after Yes to enable", onNow > 0, "write-all sent: " .. onNow)
 
--- Yes to the question, which was asked to disable the override.
-question.buttons[1].action()
-runWakeups(2)
-local yesWrites = writeAllCount() - afterTimeout
-check("Yes to disable does not switch the override on again",
-  yesWrites == 0,
-  "write-all sent on Yes: " .. yesWrites)
+  -- Now the question to disable, asked while the override is on.
+  local question = askOverride()
+  check("the question opens as 'disable'", question.title == DISABLE_TITLE, question.title)
 
+  -- The FC gives no answer for longer than the timeout: the override ends by itself.
+  fakeClock = fakeClock + 10
+  runWakeups(2)
+  local afterTimeout = writeAllCount()
+
+  -- Yes to the question, which was asked to disable the override.
+  question.buttons[1].action()
+  runWakeups(2)
+  local yesWrites = writeAllCount() - afterTimeout
+  check("Yes to disable sends no write-all",
+    yesWrites == 0,
+    "write-all sent on Yes: " .. yesWrites)
+end
+
+os.clock = realClock
 print(string.format("\n%d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)

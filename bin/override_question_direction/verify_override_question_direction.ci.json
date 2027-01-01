@@ -3,5 +3,5 @@
   "name": "Yes to disabling an override does not enable it again when the override ended by itself",
   "step": "Check the override question direction",
   "script": "bin/override_question_direction/verify_override_question_direction.lua",
-  "rationale": "Issue #2934: the override question picks its title when it opens, but Yes looked at the override again. With MSP API 12.10 the override ends by itself when the FC gives no answer for 3 seconds, and Yes to 'disable' then enabled it. The harness runs the real servos_pwm.lua with the real page runtime: it switches the override on, asks to disable it, lets the override time out with a moved clock, and presses Yes. It requires that no centre value is written. Against the unfixed page the write is sent."
+  "rationale": "Issue #2934: the override question picks its title when it opens, but Yes looked at the override again. With MSP API 12.10 the override ends by itself when the FC gives no answer for 3 seconds, and Yes to 'disable' then enabled it. The harness runs the real servos_pwm.lua and servos_bus.lua with the real page runtime: it switches the override on, checks that the question to disable it has the disable title, lets the override time out with a moved clock, and presses Yes. It requires that Yes sends no write-all (command 196). Against the unfixed page the write-all with the centre value is sent."
 }
