@@ -70,8 +70,8 @@ local bus = requireModule("lib/bus.lua")
 requireModule("widgets/dashboard.lua").init({})
 local def = assert(H.registered.widgets[1], "dashboard did not register a widget")
 local widget = def.create()
--- Force the flight state under test; the real tracker needs arming history.
-widget.flightmode = {update = function() return STATE end, reset = H.noop}
+-- The flight state under test goes in the session snapshot, where the widget reads it
+-- (snapshot.flightState, widgets/dashboard.lua). The widget's own tracker is not used.
 
 local r = {coldWakeMax = 0, coldPaintMax = 0, wakeMax = 0, paintMax = 0, wakeAt = 0, paintAt = 0,
   publishMax = 0, wakeOver = 0, paintOver = 0, steadyWake = 0, steadyPaint = 0, steadyN = 0}
@@ -91,7 +91,9 @@ for i = 1, 400 do
   if i % 10 == 1 then
     -- The widget's share of the background task's tick: its session.update
     -- handler runs synchronously inside tasks/session.lua's publish.
-    local d = H.measure(bus.publish, "session.update", H.sessionSnapshot(STATE == "inflight"))
+    local snapshot = H.sessionSnapshot(STATE == "inflight")
+    snapshot.flightState = STATE
+    local d = H.measure(bus.publish, "session.update", snapshot)
     if d > r.publishMax then r.publishMax = d end
   end
   H.setProfiling(i == PROFILE_TICK)
@@ -109,10 +111,12 @@ end
 
 H.stop()
 
+-- The layout the widget drew: the state it read from the snapshot. It must be the state asked
+-- for, or the peak measured is another layout's (#2992).
 H.print(string.format(
-  "RESULT theme=%s state=%s size=%dx%d coldWakeMax=%d coldPaintMax=%d wakeMax=%d@%d paintMax=%d@%d "
+  "RESULT theme=%s state=%s layout=%s size=%dx%d coldWakeMax=%d coldPaintMax=%d wakeMax=%d@%d paintMax=%d@%d "
     .. "steadyWakeAvg=%d steadyPaintAvg=%d wakeOver=%d paintOver=%d publishMax=%d budgetMsgs=%d",
-  THEME, STATE, H.window.w, H.window.h, r.coldWakeMax, r.coldPaintMax, r.wakeMax, r.wakeAt,
+  THEME, STATE, tostring(widget.flightmodeState), H.window.w, H.window.h, r.coldWakeMax, r.coldPaintMax, r.wakeMax, r.wakeAt,
   r.paintMax, r.paintAt, r.steadyWake // r.steadyN, r.steadyPaint // r.steadyN,
   r.wakeOver, r.paintOver, r.publishMax, H.watched("budget exhausted")))
 
