@@ -35,7 +35,9 @@ worth being deliberate about. A cancel puts the page back the way it was.
 **The flight controller holds a 1-second deadline.** `MOTOR_OVERRIDE_TIMEOUT` is one
 second (`motors.h`), and `motors.c` resets every override once it passes. So a single write
 is not a motor that stays on - it is a motor that turns for one more second. The page
-therefore re-sends the current value four times a second while the override is enabled.
+therefore re-sends the current value while the override is enabled: four times a second while the
+flight controller answers. When an answer is lost, the next send follows 0.8 s later, once the
+lost write is given up, so it still lands inside that one second.
 Without that the motor would stop by itself about a second after you let go of the wheel,
 which reads as an intermittent fault.
 
