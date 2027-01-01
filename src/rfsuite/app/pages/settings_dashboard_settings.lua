@@ -80,6 +80,8 @@ end
 
 local PAGE_TITLE = "@i18n(app.modules.settings.name)@ / @i18n(app.modules.settings.dashboard)@ / @i18n(app.modules.settings.dashboard_settings)@"
 local NO_THEMES = "@i18n(app.modules.settings.no_themes_available_to_configure)@"
+local NOT_OPENED = "@i18n(app.modules.settings.dashboard_theme_not_opened)@"
+local BTN_OK = "@i18n(app.btn_ok)@"
 
 local THEME_DEFS = {
   {label = "@i18n(app.modules.settings.dashboard_theme_bastion)@", folder = "bastion", minResolution = {x = 784, y = 294}},
@@ -176,8 +178,22 @@ local function themeTiles()
   return tiles
 end
 
-local function saveThemePrefs(settings, themeModule, key)
-  if themeModule and themeModule.write then themeModule.write() end
+-- `declared`: the theme has a contract. Its write() is then the theme's own code, like its configure(): an
+-- error in it saves nothing, takes back what it had set, and the pilot is told.
+local function saveThemePrefs(settings, themeModule, key, declared)
+  if themeModule and themeModule.write then
+    if declared then
+      local ok, err = pcall(themeModule.write)
+      if not ok then
+        print("[settings] theme " .. key .. " not saved: " .. tostring(err))
+        ensureDashboardContext().widgets.dashboard.setPreferences(settingsStore.dashboardTheme(settings, key))
+        settingsSave.reportFailure()
+        return
+      end
+    else
+      themeModule.write()
+    end
+  end
   settingsStore.setDashboardTheme(settings, key, ensureDashboardContext().widgets.dashboard.preferences())
   local published = settingsStore.commit(settings)
   if not published then
@@ -192,6 +208,8 @@ local function open(opts)
   local disposed = false
   local settings = settingsStore.load()
   local headerHandle
+  -- True while the form is a theme's page, not the grid.
+  local themeShown = false
 
   local function clearHandlers()
     if opts.setWakeupHandler then opts.setWakeupHandler(nil) end
@@ -212,9 +230,41 @@ local function open(opts)
     -- Ensure first: the theme's configure.lua requires the same module, and
     -- loading it through the helper is what records that this page owns it.
     local dashboardContext = ensureDashboardContext()
-    local themeModule = assert(loadfile(theme.configure))()
+    local themeModule
+    local dir = theme.configure:match("^(.*)/")
+    local declared = assert(loadfile("app/declared_contract.lua"))()(dir)
+    if declared then
+      -- A theme with a contract takes `suite` from its first line (docs/dashboard-theme-contract.md).
+      local themeContract = assert(loadfile("widgets/dashboard/theme_contract.lua"))()
+      local suite = themeContract.create(dashboardContext, dashboardThemes.path(theme.key), dir, true)
+      dashboardContext.widgets.dashboard.setPreferences(settingsStore.dashboardTheme(settings, theme.key))
+      themeContract.refresh({settingsSnapshot = settings})
+      local ok, result = pcall(function() return assert(loadfile(theme.configure))(suite) end)
+      if not ok or type(result) ~= "table" then
+        print("[settings] theme " .. theme.key .. " not opened: " .. tostring(ok and "no table" or result))
+        -- A Reload of the page would leave the last form and its Save behind: back to the themes.
+        -- The header goes with it: onReload would give the focus to a button that is gone.
+        if themeShown then
+          headerHandle = nil
+          open(opts)
+        end
+        form.openDialog({
+          title = theme.label,
+          message = NOT_OPENED,
+          buttons = {{label = BTN_OK, action = function() return true end}},
+          wakeup = function() end,
+          paint = function() end,
+          options = TEXT_LEFT,
+        })
+        return
+      end
+      themeModule = result
+    else
+      themeModule = assert(loadfile(theme.configure))()
+    end
 
     form.clear()
+    themeShown = true
     dashboardContext.widgets.dashboard.setPreferences(settingsStore.dashboardTheme(settings, theme.key))
 
     headerHandle = header.build(theme.label, {
@@ -222,7 +272,7 @@ local function open(opts)
         open(opts)
       end,
       onSave = function()
-        saveThemePrefs(settings, themeModule, theme.key)
+        saveThemePrefs(settings, themeModule, theme.key, declared)
         if headerHandle then headerHandle.focusSave() end
       end,
       onReload = function()
@@ -248,9 +298,21 @@ local function open(opts)
       end)
     end
 
-    if themeModule.configure then themeModule.configure() end
+    local complete = true
+    if themeModule.configure then
+      if declared then
+        -- A page that ends in the middle is not saved: its write() would find half of the values. Before the
+        -- call, because Ethos can stop it for good.
+        if headerHandle then headerHandle.setSaveEnabled(false) end
+        local err
+        complete, err = pcall(themeModule.configure)
+        if not complete then print("[settings] theme " .. theme.key .. " ends early: " .. tostring(err)) end
+      else
+        themeModule.configure()
+      end
+    end
     if headerHandle then
-      headerHandle.setSaveEnabled(true)
+      headerHandle.setSaveEnabled(complete)
       headerHandle.setReloadEnabled(true)
       headerHandle.focusMenu()
     end
@@ -258,6 +320,7 @@ local function open(opts)
 
   local function openThemeGrid()
     form.clear()
+    themeShown = false
     clearHandlers()
     releaseDashboardContext()
 

@@ -1,0 +1,7 @@
+{
+  "id": "cleanup-slot-sub-page",
+  "name": "A sub-page gives the host's cleanup handler back when the tool closes or the page goes back",
+  "step": "Check the cleanup slot of a sub-page",
+  "script": "bin/cleanup_slot_sub_page/verify_cleanup_slot_sub_page.lua",
+  "rationale": "Issue #3030: a page that opens a sub-page on the same options hands the host's single cleanup slot to the sub-page's runtime, so the list's own teardown (the override OFF) was lost. The harness drives the real app/page_runtime.lua with a host modelled on app/tool.lua: Back from the sub-page gives the list's handler back to the slot; closing the tool from the sub-page runs the list's handler once after the sub-page's teardown and leaves the slot empty; a sub-page whose teardown raises still lets the list's handler run and the error reaches the host; a list with no sub-page and a page with no parent behave as before. The tool's setter must return the handler it replaces, and the setup wizard must empty its slot on dispose. Against the unfixed code the hand-back and chained-teardown checks fail, and --self-test requires each splice of the fix to go red."
+}

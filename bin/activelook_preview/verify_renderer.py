@@ -319,6 +319,18 @@ class WidgetTests(unittest.TestCase):
         del data["sensors"]["rpm"]
         self.assertEqual(texts(self.renderer.render(data, 2))[-1], "RPM -")
 
+    def test_unread_arm_state_is_a_dash_not_disarmed(self):
+        # #2991: a request without the armed sensor is an unread arm state; the glasses show "-".
+        data = request("preflight")
+        self.assertIn("ARMED", texts(self.renderer.render(data, 1)))
+        data["sensors"]["armed"] = False
+        self.assertIn("DISARMED", texts(self.renderer.render(data, 2)))
+        del data["sensors"]["armed"]
+        frame = texts(self.renderer.render(data, 3))
+        self.assertIn("-", frame)
+        self.assertNotIn("DISARMED", frame)
+        self.assertNotIn("ARMED", frame)
+
     def test_disabled_display_is_blank(self):
         data = request("esc_temp", enabled=False)
         self.assertEqual(self.renderer.render(data, 1)["commands"], [])
