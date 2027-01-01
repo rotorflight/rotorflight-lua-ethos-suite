@@ -481,14 +481,13 @@ function render.wakeup(box)
     local mode = rfsuite.flightmode and rfsuite.flightmode.current or "preflight"
     local holdLastValue = mode ~= "preflight" and mode ~= "armed"
     -- nil when the flight controller sends no consumption: shown as a dash, not as 0 mAh (#3009).
-    -- In flight a momentary gap holds the last consumption, as the gauge holds its value (#2534).
+    -- In flight a momentary gap shows what this flight has sent so far, as the gauge holds its
+    -- value (#2534). Nothing is kept in the box: its figure would carry the last model's
+    -- consumption into the next flight, where this box is not drawn before the flight (#3031).
     local consumedSent = getSensor and getSensor("smartconsumption")
-    if consumedSent ~= nil then
-      c._lastConsumed = consumedSent
-    elseif holdLastValue then
-      consumedSent = c._lastConsumed
-    else
-      c._lastConsumed = nil
+    if consumedSent == nil and holdLastValue and telemetry and telemetry.getSensorStats then
+      local flown = telemetry.getSensorStats("smartconsumption")
+      consumedSent = flown and flown.max
     end
     local consumed = consumedSent or 0
     local perCellVoltage = (cellCount > 0) and (voltage / cellCount) or 0

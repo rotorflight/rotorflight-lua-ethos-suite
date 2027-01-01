@@ -153,15 +153,36 @@ pcall(descriptor.wakeup, state)
 local rfsuite = requireModule("widgets/dashboard/context.lua")
 rfsuite.tasks = rfsuite.tasks or {}
 local sensors = {}
+-- The session's figures of this flight: the largest value each sensor has sent since the
+-- flight started (getSensorStats), cleared for the next flight.
+local sentMax = {}
 rfsuite.tasks.telemetry = {
   sensorTable = {smartfuel = {unit_string = "%"}},
   getSensor = function(name)
     local s = sensors[name]
-    if s then return s[1], nil, s[3] end
+    if s then
+      if sentMax[name] == nil or s[1] > sentMax[name] then sentMax[name] = s[1] end
+      return s[1], nil, s[3]
+    end
     return nil, nil, nil
+  end,
+  getSensorStats = function(name)
+    if sentMax[name] == nil then return nil end
+    return {max = sentMax[name]}
   end,
 }
 rfsuite.flightmode = {current = "preflight"}
+-- A new flight of another model: the session forgets the last flight's figures, and the box
+-- is not drawn before the flight, so it is not wakened here.
+local function newFlightOfAnotherModel()
+  sentMax = {}
+  rfsuite.flightmode.current = "preflight"
+end
+-- This model's flight starts: its figures start from nothing.
+local function flightStarts()
+  sentMax = {}
+  rfsuite.flightmode.current = "inflight"
+end
 
 local bar = requireModule("widgets/dashboard/objects/gauge/bar.lua")
 check("the bar gauge module loads", type(bar) == "table" and type(bar.wakeup) == "function")
@@ -237,21 +258,30 @@ check("a fractional consumption is rounded and shown, without an error",
   lines2.line2 == "1235 mah", "line2=" .. tostring(lines2.line2))
 
 -- In flight a momentary loss keeps the last consumption; before flight it is a dash.
-rfsuite.flightmode.current = "inflight"
+flightStarts()
 sensors.smartconsumption = {500, nil, "mAh"}
 lines2 = wakeB()
 sensors.smartconsumption = nil
 lines2 = wakeB()
 check("inflight: a dropped consumption keeps the last 500 mah",
   lines2.line2 == "500 mah", "line2=" .. tostring(lines2.line2))
+-- Another model flies next. Its box is not drawn before the flight, so it is not woken in
+-- preflight: a gap in its flight is a dash, not the 500 mah of the last model (#3031).
+newFlightOfAnotherModel()
+flightStarts()
+sensors.smartconsumption = nil
+lines2 = wakeB()
+check("a second model's flight: a dropped consumption is a dash, not the last model's 500 mah",
+  lines2.line2 == "-", "line2=" .. tostring(lines2.line2))
 rfsuite.flightmode.current = "preflight"
 lines2 = wakeB()
 check("preflight: a dropped consumption is a dash, not the last value",
   lines2.line2 == "-", "line2=" .. tostring(lines2.line2))
-rfsuite.flightmode.current = "inflight"
+flightStarts()
 lines2 = wakeB()
 check("inflight after a preflight gap: a dash, nothing to hold",
   lines2.line2 == "-", "line2=" .. tostring(lines2.line2))
+
 
 -- The ring's mAh text follows the same rules (ring.lua).
 local ring = requireModule("widgets/dashboard/objects/gauge/ring.lua")
@@ -272,11 +302,21 @@ sensors.consumption = {1234.7, nil, "mAh"}
 r = wakeR()
 check("ring, a fractional consumption is rounded and shown",
   r.mahUnit == "1235mah", "mahUnit=" .. tostring(r.mahUnit))
-rfsuite.flightmode.current = "inflight"
+flightStarts()
+sensors.consumption = {1234.7, nil, "mAh"}
+r = wakeR()
 sensors.consumption = nil
 r = wakeR()
 check("ring, inflight: a dropped consumption keeps the last value",
   r.mahUnit == "1235mah", "mahUnit=" .. tostring(r.mahUnit))
+
+-- Another model flies with its box not drawn before the flight: a gap is a dash (#3031).
+newFlightOfAnotherModel()
+flightStarts()
+sensors.consumption = nil
+r = wakeR()
+check("ring, a second model's flight: a dropped consumption is a dash, not the last figure",
+  r.mahUnit == "-", "mahUnit=" .. tostring(r.mahUnit))
 rfsuite.flightmode.current = "preflight"
 r = wakeR()
 check("ring, preflight: a dropped consumption is a dash",
