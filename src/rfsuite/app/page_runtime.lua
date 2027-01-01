@@ -981,6 +981,10 @@ function PageRuntime:performSave(focusFn)
     return
   end
 
+  -- The data as it is sent. A value the pilot changes while the save runs is not part of
+  -- it: the saved state is this copy, so that change still counts as unsaved (#2935).
+  local sentData = cloneValue(self.data)
+
   -- rebootIfChanged: worked out now, while cleanData still holds what was read
   -- (commitSave() replaces it before rebootRequested() runs)
   local changedReboot = false
@@ -1074,8 +1078,10 @@ function PageRuntime:performSave(focusFn)
   -- finished while the board was still booting: the pilot could not tell "saved"
   -- from "rebooting", and a page left open kept showing the pre-restart values.
   local function commitSave()
-    self_:captureCleanData()
-    self_:setDirty(false)
+    if not self_.disposed then self_.cleanData = sentData end
+    -- Dirty against the saved state: a change made during the save stays unsaved (#2935).
+    self_:refreshDirty()
+    self_:updateSaveEnabled()
     if self_.onSaved then self_.onSaved(self_) end
     if restartIfRequested() then return end
     closeSave()

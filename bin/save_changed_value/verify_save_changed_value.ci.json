@@ -1,0 +1,7 @@
+{
+  "id": "save-changed-value",
+  "name": "A value changed while a save runs is not part of the saved state",
+  "step": "Check the saved state after a change during a save",
+  "script": "bin/save_changed_value/verify_save_changed_value.lua",
+  "rationale": "Issue #2935: a page's save took its data as the saved state when it committed, so a value the pilot changed while the save ran was shown as saved and Save turned grey, although the FC had the old value. The harness drives the real page runtime with the MSP writes held back: it changes a value during the save, answers the writes, and requires the saved state to be the value sent and the change to count as unsaved. Against the unfixed runtime the saved state takes the changed value and the page is not dirty."
+}
