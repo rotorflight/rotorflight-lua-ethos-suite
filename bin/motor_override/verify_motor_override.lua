@@ -31,8 +31,8 @@
 -- Which checks are gates, and how --self-test proves it:
 --   Every gate above is spliced back to its pre-fix form in a copy of the page
 --   and required to go red: REFRESH_INTERVAL neutralised (no keep-alive), the
---   armed guard removed, the release narrowed to the selected motor, and the
---   disconnect handling removed. The splice asserts it applied, and package.loaded
+--   armed guard removed, the release narrowed to the selected motor, the
+--   disconnect handling removed, and the question put back on switch-off. The splice asserts it applied, and package.loaded
 --   is cleared first so the real file cannot be picked up. The remaining checks
 --   are pinned as controls: a board that reports four motors offers all four, a
 --   board reporting zero still shows the first, a page that is not overriding
@@ -1037,7 +1037,7 @@ if selfTest then
 
   do
     local page = openPage(splicePage(
-      "if enabled and isArmed == true then\n      refreshEnabled()\n      return\n    end",
+      "if isArmed == true then\n      refreshEnabled()\n      return\n    end",
       "if false then\n      return\n    end"))
     loadPage(page, 2)
     publishSession(true, true)
@@ -1147,10 +1147,11 @@ if selfTest then
   end
 
   do
-    -- The question on switch-off, as before the fix.
+    -- The question on switch-off, as before the fix: a dialog opens where the
+    -- hand-back is. The dialog is the enable one, as openConfirm() has no other.
     local page = openPage(splicePage(
       "          stopOverride()\n          refreshEnabled()\n        end\n        return",
-      "          openConfirm(false)\n        end\n        return"))
+      "          openConfirm()\n        end\n        return"))
     loadPage(page, 2)
     confirmOverride(page, 40)
     run(page, 0.3)

@@ -28,7 +28,7 @@ Disabled while the model is armed. Greyed out until the flight controller answer
 
 ## How it stays safe
 
-**A confirmation stands in front of the switch on.** Turning the switch on asks before
+**A confirmation stands in front of turning the switch on.** Turning the switch on asks before
 anything is written. Turning it off asks nothing: the motor is handed back at once, as in
 the Configurator. A cancel puts the page back the way it was.
 

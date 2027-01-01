@@ -200,8 +200,9 @@ local function open(opts)
     refreshEnabled()
   end
 
-  local function openConfirm(enabled)
-    if enabled and isArmed == true then
+  -- The question before the override is switched on. Switching off asks nothing (#2971).
+  local function openConfirm()
+    if isArmed == true then
       refreshEnabled()
       return
     end
@@ -209,24 +210,18 @@ local function open(opts)
     -- over a disposed page keeps its own wakeup running, which is the leak
     -- app/pages/ports.lua:269-276 records.
     confirmHandle = form.openDialog({
-      title = enabled and "@i18n(app.modules.esc_motors.motor_override_enable)@"
-        or "@i18n(app.modules.esc_motors.motor_override_disable)@",
-      message = enabled and "@i18n(app.modules.esc_motors.motor_override_enable_msg)@"
-        or "@i18n(app.modules.esc_motors.motor_override_disable_msg)@",
+      title = "@i18n(app.modules.esc_motors.motor_override_enable)@",
+      message = "@i18n(app.modules.esc_motors.motor_override_enable_msg)@",
       buttons = {
         {label = BTN_OK, action = function()
           confirmHandle = nil
           setActiveDialog(false)
-          if enabled then
-            for i = 0, count() - 1 do
-              percent[i] = 0
-            end
-            writeInFlight = false
-            lastWriteAt = 0
-            inOverride = true
-          else
-            stopOverride()
+          for i = 0, count() - 1 do
+            percent[i] = 0
           end
+          writeInFlight = false
+          lastWriteAt = 0
+          inOverride = true
           refreshEnabled()
           return true
         end},
@@ -403,7 +398,7 @@ local function open(opts)
         local enabled = pendingConfirm
         pendingConfirm = nil
         if enabled then
-          openConfirm(true)
+          openConfirm()
         else
           -- Switching off asks nothing: handing the motor back needs no question, and the
           -- Configurator does not ask either (#2971). It runs on this tick, as the question does.
