@@ -194,7 +194,9 @@ local function new(wiz)
       end
       local reads = {}
       for _, index in ipairs(indexes) do
-        if index ~= activeIndex then reads[#reads + 1] = selectStep(index) end
+        -- Always select before reading: the FC is on the profile read before this one, so an
+        -- unselected active profile would read its neighbour's rates (#2995).
+        reads[#reads + 1] = selectStep(index)
         reads[#reads + 1] = readStep(index)
       end
       reads[#reads + 1] = selectStep(activeIndex)
