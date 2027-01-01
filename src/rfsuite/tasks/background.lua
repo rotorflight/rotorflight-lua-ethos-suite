@@ -643,8 +643,19 @@ local function runWakeup(now)
   settingsStore.loadStep()
 end
 
+-- Set when a tick ended with the instruction limit. The code that puts the bus and
+-- the capture back may have been cut off by that limit, so the next tick restores
+-- them first (#3017).
+local stoppedAtLimit = false
+local LIMIT_MESSAGE = "Max instructions count reached"
+
 local function taskWakeup()
   local now = os.clock()
+  if stoppedAtLimit then
+    stoppedAtLimit = false
+    bus.recoverAfterStop()
+    captureOff()
+  end
   suiteEntry.tick = now
   unloadStaleSuiteTasks(now)
   -- The capture must end with the call, also when it raises: left on, it would
@@ -652,7 +663,10 @@ local function taskWakeup()
   captureOn()
   local ok, err = pcall(runWakeup, now)
   captureOff()
-  if not ok then error(err, 0) end
+  if not ok then
+    if tostring(err):find(LIMIT_MESSAGE, 1, true) then stoppedAtLimit = true end
+    error(err, 0)
+  end
 end
 
 local function taskEvent()

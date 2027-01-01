@@ -520,6 +520,17 @@ local function observedMaxPublishDepth()
   return maxPublishDepth
 end
 
+-- Called at the start of a callback after an earlier one was cut off at the
+-- instruction limit (#3017). The cut-off code can stop before it puts the nesting
+-- depth and the main owner back, so the next publish would be refused at the
+-- recursion limit, and the next load would be attributed to the wrong owner.
+-- Frames still suspended elsewhere restore their own saved values when they
+-- finish, so resetting here does not undo a paused frame.
+local function recoverAfterStop()
+  publishDepth = 0
+  contexts[noCoroutineKey] = nil
+end
+
 local bus = {
   _version = BUS_VERSION,
   subscribe = subscribe,
@@ -531,6 +542,7 @@ local bus = {
   enterContext = enterContext,
   leaveContext = leaveContext,
   detachCapture = detachCapture,
+  recoverAfterStop = recoverAfterStop,
 }
 
 package.loaded["rfsuite.bus"] = bus
