@@ -84,7 +84,7 @@ local MUTATIONS = {
   {"a failure of another phase", DASHBOARD, "  widget.themePainting, widget.themeTouchKey = nil, nil\n", "  widget.themePainting, widget.themeTouchKey, widget.themeFailed = nil, nil, nil\n"},
   {"a number on the settings page", DECLARED, 'if type(contract) ~= "number" then return nil end', "if not contract then return nil end"},
   {"no argument for other themes", DASHBOARD, "if themeSuites[theme] then return themeSuites[theme] end", "return themeSuites[theme]"},
-  {"handing over suite", DASHBOARD, "pcall(chunk, ...)", "pcall(chunk)"},
+  {"handing over suite", DASHBOARD, "pcall(chunk, ...)", "pcall(chunk)", noSuite = true},
   {"keeping a loaded file", CONTRACT, "if modules[file] == nil then modules[file] = module end", ""},
   {"the first result stands", CONTRACT, "if modules[file] == nil then modules[file] = module end", "modules[file] = module"},
   {"a flight that goes on without a link", CONTRACT, 'if armed and widget.isArmed == nil then mode', "if false then mode"},
@@ -170,32 +170,57 @@ local MUTATIONS = {
   {"a panel's stop that leaves the paint open", DASHBOARD, "        if themeContract then themeContract.paintDone(widget) end\n        drawFocusFrame(w, h)\n        requestPaint(widget)\n        return", "        drawFocusFrame(w, h)\n        requestPaint(widget)\n        return"},
 }
 
--- The file of a mutation without its piece: the chunk, or nil and what is wrong with the mutation.
-local function mutated(mutation, path)
+-- The text of a file, with line endings as the suite has them.
+local function readSource(path)
   local f = assert(io.open(path, "r"))
   local source = f:read("a"):gsub("\r\n", "\n")
   f:close()
+  return source
+end
+
+-- The text of a file without its piece: the text, or nil and what is wrong with the mutation.
+local function mutatedSource(mutation, path)
+  local source = readSource(path)
   local from, to = source:find(mutation[3], 1, true)
   if not from then return nil, "the text to take out is not in " .. mutation[2] end
-  return load(source:sub(1, from - 1) .. mutation[4] .. source:sub(to + 1), "@" .. mutation[2])
+  return source:sub(1, from - 1) .. mutation[4] .. source:sub(to + 1)
+end
+
+-- The chunk of a file without its piece: the chunk, or nil and what is wrong with the mutation.
+local function mutated(mutation, path)
+  local source, wrong = mutatedSource(mutation, path)
+  if not source then return nil, wrong end
+  return load(source, "@" .. mutation[2])
 end
 
 if arg[1] ~= "--run" then
   local lua = os.getenv("LUA") or arg[-1] or "lua5.4"
-  local function run(mutation, quiet)
-    local pipe = assert(io.popen(string.format('%s "%s" --run %d 2>&1', lua, arg[0], mutation)))
+  -- A run has reached its end when it exits with 0 and its last word is DONE. A mutation whose
+  -- expected failure is that the theme gets no suite (noSuite) may end at NO-SUITE-END instead.
+  local function reachedEnd(text, code, mutation)
+    if code ~= 0 then return false, "exit " .. tostring(code) end
+    local last = text:match("(%S+)%s*$")
+    if last == "DONE" then return true end
+    if last == "NO-SUITE-END" and mutation and mutation.noSuite then return true end
+    return false, "did not reach the end"
+  end
+  local function run(index, quiet)
+    local pipe = assert(io.popen(string.format('%s "%s" --run %d 2>&1', lua, arg[0], index)))
     local text = pipe:read("a")
-    pipe:close()
+    local _, _, code = pipe:close()
     local checks, failed = 0, 0
     for flag, label in text:gmatch("CHECK (%d) ([^\n]*)") do
       checks = checks + 1
       if flag == "0" then failed = failed + 1 end
       if not quiet then print((flag == "1" and "  ok    " or "  FAIL  ") .. label) end
     end
-    -- Under a mutation only a check that turned red counts: a run that breaks off proves nothing.
-    if not quiet and not text:find("DONE", 1, true) then
-      failed = failed + 1
-      print("  FAIL  ran to the end\n" .. text:sub(-800))
+    local ended, why = reachedEnd(text, code, MUTATIONS[index])
+    if not ended then
+      -- Under a mutation only a run that reached its end counts: a check that went red before a
+      -- crash proves nothing, so that is no detection either.
+      if quiet then return 0, checks, why end
+      print("  FAIL  " .. why .. "\n" .. text:sub(-800))
+      return failed + 1, checks
     end
     return failed, checks
   end
@@ -209,8 +234,10 @@ if arg[1] ~= "--run" then
     for i, mutation in ipairs(MUTATIONS) do
       -- Looked at before the run: there the dashboard's own pcall() would turn it into checks that fail.
       local chunk, wrong = mutated(mutation, DIR .. "/../../src/rfsuite/" .. mutation[2])
-      local red = chunk and run(i, true) or 0
+      local red, why = 0, nil
+      if chunk then red, _, why = run(i, true) end
       if wrong then print("  " .. wrong) end
+      if why then print("        run " .. why) end
       print(string.format("  %s  without %s: %d red", red > 0 and "ok  " or "FAIL", mutation[1], red))
       if red == 0 then missed = missed + 1 end
     end
@@ -761,7 +788,7 @@ do
   check(D.err == nil, "a theme with a contract is drawn without an error", D.err)
   check(T.initArgs == 0, "init.lua is handed nothing")
   check(suite and suite.contract == 1 and suite.path == "user/mine" and suite.dir == USER .. "mine/", "suite names the contract, the theme and its folder")
-  if not suite then H.print("DONE") os.exit(0) end
+  if not suite then H.print("NO-SUITE-END") os.exit(0) end
   check(tonumber(T.atLoad.setting) == 7 and T.atLoad.phase == "preflight", "a file can read the settings and the state as it loads", T.atLoad.setting)
   check(suite.savePreference == nil, "a theme on the dashboard saves nothing")
   check(suite.logo("dark"):find("logo-light.png", 1, true) and suite.logo("light"):find("logo-dark.png", 1, true), "the logo for a dark ground is the light one")
@@ -774,9 +801,12 @@ do
   local ok, err = pcall(suite.load, "none.lua")
   check(not ok and tostring(err):find("none.lua", 1, true), "a file that is missing raises", err)
   FILES["mine/none.lua"] = "return 5"
-  check(suite.load("none.lua") == 5, "and is read once it is there")
+  -- pcall: a mutation that stops keeping the file must turn these checks red, not end the run.
+  local okRead, read = pcall(suite.load, "none.lua")
+  check(okRead and read == 5, "and is read once it is there", read)
   FILES["mine/none.lua"] = nil
-  check(suite.load("none.lua") == 5, "a file that was read is kept")
+  local okKept, kept = pcall(suite.load, "none.lua")
+  check(okKept and kept == 5, "a file that was read is kept", kept)
   FILES["mine/page.lua"] = "local suite, more = ... return {suite, more}"
   local page, again = suite.run("page.lua", 4), suite.run("page.lua", 4)
   check(page[1] == suite and page[2] == 4 and page ~= again, "run() keeps nothing and hands on what it is given")
@@ -1974,13 +2004,15 @@ end
 -- A stop in the info panel comes behind a theme paint that went through, and that paint is done. It is not left
 -- open: the next paint would take the theme's paint for one that was stopped, and count it against the theme.
 do
+  -- The line of drawInfoPanel in the file this run loads: a mutation of dashboard.lua can move it.
   local panelLine, n = nil, 0
-  local f = assert(io.open(DASHBOARD, "r"))
-  for line in f:lines() do
+  local source = readSource(DASHBOARD)
+  if mutation and mutation[2] == DASHBOARD then source = assert(mutatedSource(mutation, DASHBOARD)) end
+  for line in (source .. "\n"):gmatch("([^\n]*)\n") do
     n = n + 1
     if not panelLine and line:find("local function drawInfoPanel(", 1, true) then panelLine = n end
   end
-  f:close()
+  check(panelLine ~= nil, "the info panel is found in the file under test")
   local D = dashboard(chosen("mine", {}))
   D.session({batteryConfig = {batteryCapacity = 5000, cellCount = 6, profiles = {[0] = 5000, 3300}}, batteryProfile = 0})
   D.tick(12)
