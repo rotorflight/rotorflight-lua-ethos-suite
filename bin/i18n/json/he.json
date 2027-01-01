@@ -2446,6 +2446,13 @@
           "translation": "%s (לא מותקן)",
           "reverse_text": true
         },
+        "dashboard_theme_not_opened": {
+          "english": "This theme's settings could not be opened.",
+          "translation": "לא ניתן לפתוח את ההגדרות של ערכת נושא זו.",
+          "needs_translation": false,
+          "max_length": 42,
+          "reverse_text": true
+        },
         "dashboard_theme_use_same": {
           "english": "Use same theme",
           "translation": "השתמש באותו נושא",
@@ -15481,6 +15488,20 @@
         "needs_translation": true,
         "reverse_text": false,
         "max_length": 24
+      },
+      "theme_later_contract_short": {
+        "english": "Theme for a newer RFSuite",
+        "translation": "ערכת נושא ל-RFSuite חדשה יותר",
+        "needs_translation": false,
+        "max_length": 32,
+        "reverse_text": true
+      },
+      "theme_later_contract": {
+        "english": "This theme is written for a newer RFSuite. Some of it may not work.",
+        "translation": "ערכת הנושא נכתבה ל-RFSuite חדשה יותר. ייתכן שחלק ממנה לא יעבוד.",
+        "needs_translation": false,
+        "max_length": 72,
+        "reverse_text": true
       },
       "startup_unsupported_version": {
         "english": "Unsupported firmware",

@@ -44,7 +44,9 @@ local BUDGET = { -- kB, lua5.4 64 bit
   ["menu after every page"] = 1820,
   ["tool closed after every page"] = 1540,
   -- With the capture and what it loads: 1396.9 kB, and 1394.6 kB before #2976.
-  ["dashboard behind a flight"] = 1405,
+  -- Raised from 1405 (#2997): the theme contract adds about 8 kB behind a flight (1405.1 kB measured
+  -- with it, 1397.1 kB without it), and the limit had no room for that. Margin 10 kB.
+  ["dashboard behind a flight"] = 1415,
 }
 local MAX_GROWTH_SECOND_TOUR = 8 -- kB; the first tour fills caches, a second one finds them filled (see docs/heap-budget.md)
 local MAX_GROWTH_PER_PAGE = 1     -- kB over the last four of seven visits in a row

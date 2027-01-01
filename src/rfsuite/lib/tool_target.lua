@@ -10,14 +10,29 @@ local M = {}
 local pending = nil
 
 -- target: { script = "app/pages/..." } or { menuId = "..." }, or nil for the root.
+local freed = false
+
 function M.set(target)
   pending = target
+  freed = false
 end
 
 function M.take()
   local target = pending
   pending = nil
   return target
+end
+
+-- The widget has freed the dashboard for this open already (dashboard.lua,
+-- launchSystemTool), so the tool's create() does not repeat that release.
+function M.setFreed()
+  freed = true
+end
+
+function M.takeFreed()
+  local was = freed
+  freed = false
+  return was
 end
 
 return M

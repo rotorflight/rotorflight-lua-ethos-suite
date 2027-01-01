@@ -219,6 +219,12 @@ end
 -- pilot answers, so a later Back opens the menu as usual.
 local infoRequested = false
 
+-- Whether an Info request is waiting, without taking it. A Back with no screen under it
+-- checks this before it leaves the tool (app/menu_container.lua).
+function header.infoRequestPending()
+  return infoRequested
+end
+
 function header.takeInfoRequest()
   if not infoRequested then return false end
   infoRequested = false
