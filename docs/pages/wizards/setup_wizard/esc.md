@@ -57,7 +57,8 @@ says. If it turns the wrong way, swap two motor wires or reverse it on the ESC.
 
 - The Configurator's hold-to-spin is not possible on the radio: a button gives a press only. So the
   spin runs for 3 seconds, and Stop ends it early.
-- Leaving the step stops the motor.
+- Leaving the step stops the motor. Back on the spin or calibration screen, and the step list, stop it
+  at once, as Stop does, and do not wait for the 3 seconds or for the full-throttle hold to run out.
 
 ## Related
 

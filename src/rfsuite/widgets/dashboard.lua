@@ -61,8 +61,6 @@ local DEFAULT_DASHBOARD_SETTINGS = {
   theme_inflight = "system/default",
   theme_postflight = "system/default",
 }
-local themeDef = nil
-local stateDef = nil
 local themeDefs = {}
 local stateDefs = {}
 -- The theme key whose state file a stateDefs entry was loaded from: the theme itself, or
@@ -70,8 +68,17 @@ local stateDefs = {}
 local stateOwners = {}
 local dashboardContext = nil
 local dashboardEngine = nil
-local loadedTheme = nil
-local loadedState = nil
+-- widgets/dashboard/theme_contract.lua, once a theme has declared a contract, and for each loaded
+-- theme that did the `suite` its files are run with, or false once the theme is given up.
+local themeContract = nil
+local themeSuites = {}
+-- Themes written for a later contract that the pilot was told of (theme_contract.lua's note()).
+local laterThemes = {}
+-- What a theme with a contract is told of the helicopter that was connected last. Behind a landing the session lets go
+-- of it as soon as the link is gone. Kept here, because the contract's module goes while a tool is open.
+local lastHelicopter = {}
+-- Counts the times the caches were emptied, for a load that Ethos paused meanwhile.
+local themeClears = 0
 local systemToolHandle = nil
 -- Second stack sample point, and the reason it exists.
 --
@@ -207,13 +214,11 @@ end
 local function clearThemeCache()
   trimDashboardCaches({theme = true, images = true})
   if dashboardEngine and dashboardEngine.reset then dashboardEngine.reset() end
-  themeDef = nil
-  stateDef = nil
   for key in pairs(themeDefs) do themeDefs[key] = nil end
   for key in pairs(stateDefs) do stateDefs[key] = nil end
   for key in pairs(stateOwners) do stateOwners[key] = nil end
-  loadedTheme = nil
-  loadedState = nil
+  for key in pairs(themeSuites) do themeSuites[key] = nil end
+  themeClears = themeClears + 1
 end
 
 local function ensureDashboardContext()
@@ -252,10 +257,10 @@ end
 -- replaced by Default instead of stopping the widget. Its key keeps pointing
 -- at the Default definition until the theme cache is cleared (a theme or
 -- settings change), so the broken file is not read again every frame.
-local function loadUserChunk(dir, file)
+local function loadUserChunk(dir, file, ...)
   local chunk, err = loadfile(dir .. "/" .. file)
   if not chunk then return nil, err end
-  local ok, result = pcall(chunk)
+  local ok, result = pcall(chunk, ...)
   if not ok then return nil, result end
   if type(result) ~= "table" then return nil, "did not return a table" end
   return result
@@ -288,46 +293,57 @@ local function selectedThemeForState(widget, state)
   return themeKey(phaseTheme(ensureDashboardSettings(widget), state))
 end
 
+-- No value for a theme without a contract, so its files are run without an argument.
+local function suiteOf(theme)
+  if themeSuites[theme] then return themeSuites[theme] end
+end
+
 local function loadThemeDef(theme)
   theme = themeKey(theme)
-  if themeDefs[theme] then
-    themeDef = themeDefs[theme]
-    loadedTheme = theme
-    return themeDef
-  end
+  if themeDefs[theme] then return themeDefs[theme] end
   local dir, isUser = dashboardThemes.dir(theme)
+  local clears = themeClears
+  local def, suite, err
   if isUser then
-    local def, err = loadUserChunk(dir, "init.lua")
-    if not def then
-      print("[dashboard] user theme " .. theme .. " not loaded, using Default: " .. tostring(err))
-      themeDef = loadThemeDef(dashboardThemes.DEFAULT_KEY)
-      themeDefs[theme] = themeDef
-      loadedTheme = theme
-      return themeDef
-    end
-    themeDef = def
-    themeDef.user = true
+    def, err = loadUserChunk(dir, "init.lua")
   else
-    themeDef = assert(loadfile(dir .. "/init.lua"))()
+    def = assert(loadfile(dir .. "/init.lua"))()
   end
-  themeDef.dir = dir
-  themeDefs[theme] = themeDef
-  loadedTheme = theme
-  return themeDef
+  if def and type(def.contract) == "number" then
+    themeContract = themeContract or requireModule("widgets/dashboard/theme_contract.lua")
+    suite = themeContract.create(ensureDashboardContext(), dashboardThemes.path(theme), dir)
+  end
+  -- Before the two returns below: the next load can go well.
+  if not def then print("[dashboard] user theme " .. theme .. " not loaded, using Default: " .. tostring(err)) end
+  -- Ethos can pause this wakeup() at a load and run others: the first result stands, and one from before
+  -- the caches were emptied is not kept.
+  if themeDefs[theme] then return themeDefs[theme] end
+  if clears ~= themeClears then return loadThemeDef(theme) end
+  if not def then
+    def = loadThemeDef(dashboardThemes.DEFAULT_KEY)
+    themeDefs[theme] = def
+    return def
+  end
+  def.user = isUser or nil
+  def.dir = dir
+  themeSuites[theme] = suite
+  if suite then themeContract.note(laterThemes, theme, def.contract) end
+  themeDefs[theme] = def
+  return def
 end
 
 local function loadStateDef(theme, state)
   local def = loadThemeDef(theme)
+  local clears = themeClears
   local key = themeKey(theme) .. ":" .. tostring(state)
-  if stateDefs[key] then
-    stateDef = stateDefs[key]
-    loadedState = state
-    return stateDef
-  end
+  if stateDefs[key] then return stateDefs[key] end
   local file = def[state] or (state .. ".lua")
   local owner = themeKey(theme)
-  if def.user then
-    local loaded, err = loadUserChunk(def.dir, file)
+  local suite = themeSuites[owner]
+  local stateDef
+  if def.user or suite == false then
+    local loaded, err = nil, "its paint was stopped"
+    if suite ~= false then loaded, err = loadUserChunk(def.dir, file, suiteOf(owner)) end
     if not loaded then
       print("[dashboard] user theme " .. themeKey(theme) .. " " .. tostring(state) .. " not loaded, using Default: " .. tostring(err))
       loaded = loadStateDef(dashboardThemes.DEFAULT_KEY, state)
@@ -335,11 +351,17 @@ local function loadStateDef(theme, state)
     end
     stateDef = loaded
   else
-    stateDef = assert(loadfile(def.dir .. "/" .. file))()
+    stateDef = assert(loadfile(def.dir .. "/" .. file))(suiteOf(owner))
   end
+  -- The caches can have been emptied or filled while Ethos had this wakeup() paused. The layout of a
+  -- theme that was dropped or given up does not go in then, and one that is there already stands.
+  if suite and themeSuites[themeKey(theme)] ~= suite then return stateDef end
+  -- Nor the layout of any theme that was loaded before the caches were emptied, a tool that opened among
+  -- others: with a contract or without one.
+  if clears ~= themeClears then return stateDef end
+  if stateDefs[key] then return stateDefs[key] end
   stateDefs[key] = stateDef
   stateOwners[key] = owner
-  loadedState = state
   return stateDef
 end
 
@@ -385,6 +407,9 @@ local function resetDashboardPaintRetry(widget)
   widget.dashboardPaintRetryPending = false
   widget.dashboardPaintRetryIndex = nil
   widget.dashboardInstructionBudgetRetryLogged = false
+  -- What the last layout left (theme_contract.lua): its stopped paints and its touches. Not themeFailed:
+  -- that names its layout, and can be of another phase than the one that begins anew.
+  widget.themePainting, widget.themeTouchKey = nil, nil
 end
 
 local function isInstructionBudgetError(err)
@@ -399,16 +424,28 @@ local function resetDashboardPrewarm(widget)
   end
 end
 
+-- Every dashboard widget that is open, so that each one rebuilds. Weak keys: a
+-- widget Ethos dropped without close() is not kept alive by this table.
+local liveWidgets = setmetatable({}, {__mode = "k"})
+
+-- Another layout stands in for one that every dashboard may be in the middle of: they begin anew.
+local function repaintAll()
+  for widget in pairs(liveWidgets) do
+    resetDashboardPaintRetry(widget)
+    requestPaint(widget)
+  end
+end
+
 local function requestThemeReload(widget, restoreAfterReload)
   local wasComplete = widget and widget.dashboardEverPainted == true
   clearThemeCache()
+  -- The caches are shared, so the other dashboards lose their layout as well.
+  repaintAll()
   resetDashboardPrewarm(widget)
-  resetDashboardPaintRetry(widget)
   if widget then
     widget.themeReloadPending = true
     widget.themeReloadWasComplete = wasComplete or restoreAfterReload == true
   end
-  requestPaint(widget)
 end
 
 local function finishThemeReload(widget)
@@ -1117,6 +1154,7 @@ local function applyResetFlight(widget)
   widget.flightmodeState = "preflight"
   widget.timerLive = 0
   widget.timerSession = 0
+  lastHelicopter.timerLive = 0
 
   if model and type(model.resetFlight) == "function" then
     pcall(model.resetFlight)
@@ -1591,9 +1629,6 @@ end
 -- The next wakeup after the tool closes rebuilds the dashboard step by step
 -- (warmDashboardStep()) behind the splash (paint()).
 
--- Every dashboard widget that is open, so that each one rebuilds. Weak keys: a
--- widget Ethos dropped without close() is not kept alive by this table.
-local liveWidgets = setmetatable({}, {__mode = "k"})
 local function rememberWidget(widget)
   liveWidgets[widget] = true
   return widget
@@ -1623,6 +1658,7 @@ local function releaseDashboardModules()
   clearThemeCache()
   dashboardContext = nil
   dashboardEngine = nil
+  themeContract = nil
   local find = string.find
   -- As app/tool.lua does for the modules it unloads: the ownership record goes with them.
   local requireCapture = package.loaded["rfsuite.lib.require_capture"]
@@ -1635,19 +1671,26 @@ local function releaseDashboardModules()
   end
 end
 
-bus.subscribe("tool.opening", function()
+local function freeForTool()
   for widget in pairs(liveWidgets) do markForRebuild(widget) end
   releaseDashboardModules()
-end, true)
+end
+
+bus.subscribe("tool.opening", freeForTool, true)
 
 -- target: a jump for the tool to open (see lib/tool_target.lua), or nil for its root.
--- The dashboard is freed by the "tool.opening" event the tool publishes, not here.
+-- A jump frees the dashboard here, on the tap, and marks it for the tool: the
+-- tool's create() has an instruction budget of its own, and the release inside it
+-- pushed the Tune Advisor jump over the limit (#2999). Every other open still
+-- frees it through the "tool.opening" event the tool publishes.
 local function launchSystemTool(widget, target)
   if not canOpenSystemTool() then return end
   setToolbarVisible(widget, false)
   requestPaint(widget)
   invalidateWidget(widget)
+  freeForTool()
   toolTarget.set(target)
+  toolTarget.setFreed()
   system.openPage({system = systemToolHandle})
 end
 
@@ -1793,6 +1836,7 @@ local function update(widget, snapshot)
   elseif widget.isArmed == false then
     widget.armedUnconfirmed = false
   end
+  widget.sessionArmed = snapshot.armedUnconfirmed == true
   -- The info panel covers most of the dashboard, so arming closes it.
   if widget.isArmed == true and previousArmed ~= true then setInfoPanelVisible(widget, false) end
   -- Arming also closes an open battery picker, because a pack write is refused
@@ -1870,6 +1914,14 @@ local function update(widget, snapshot)
     end
   end
 
+  local last = lastHelicopter
+  if widget.connected or widget.modelStats then
+    last.craftName, last.mcuId, last.modelStats = widget.craftName, widget.mcuId, widget.modelStats
+    last.linkQualityIsPercent = snapshot.linkQualityIsPercent
+  end
+  -- The session's timer goes on while it holds a flight over a lost link, and is 0 behind a landing without one.
+  if widget.connected or widget.timerLive > 0 then last.timerLive = widget.timerLive end
+
   -- Reconnect and craft changes reset the flight phase and extremes in the
   -- session (lib/flight_stats.lua), which sees the same transitions.
   if previousConnected == false and widget.connected == true then
@@ -1907,6 +1959,8 @@ local function setDashboardPreferences(widget, theme)
     widget.dashboardPrefsValues = settingsStore.dashboardTheme(snapshot, theme)
   end
   ensureDashboardContext().widgets.dashboard.setPreferences(widget.dashboardPrefsValues)
+  -- suite.state is read by a theme with a contract alone: false is one that was given up.
+  if themeContract and themeSuites[theme] then themeContract.refresh(widget, lastHelicopter) end
 end
 
 -- The dashboard's cold loads: context.lua, engine.lua, the theme's init.lua
@@ -1934,8 +1988,36 @@ local function warmDashboardStep(widget, theme, state, load)
     if stage == 1 then ensureDashboardContext()
     elseif stage == 2 then ensureDashboardEngine()
     elseif stage == 3 then loadThemeDef(theme)
-    else loadStateDef(theme, state) end
+    else
+      -- The files of a theme with a contract may read suite.state and the settings as they load.
+      if themeSuites[theme] then
+        dashboardContext.setWidget(widget)
+        setDashboardPreferences(widget, theme)
+      end
+      loadStateDef(theme, state)
+    end
   end
+  return false
+end
+
+-- Default for the phase of a layout that failed, a theme's with a contract. The contract is gone where a tool
+-- opened while Ethos had this wakeup() paused, and the layouts with it.
+local function replaceLayout(widget, key, layout, err)
+  print("[dashboard] theme " .. key .. " failed: " .. tostring(err))
+  local contract = themeContract
+  if contract and contract.replace(stateDefs, stateOwners, key, layout, dashboardThemes.DEFAULT_KEY, loadStateDef) then repaintAll() end
+  requestPaint(widget)
+end
+
+-- Runs engine.wakeup() or engine.preload(). An error in the own functions of a layout with a contract would end
+-- the wakeup(), and nothing would be painted, the armed warning included.
+local function runLayout(step, widget, theme, state, w, h)
+  local layout = loadStateDef(theme, state)
+  local key = theme .. ":" .. tostring(state)
+  if not themeSuites[theme] or stateOwners[key] ~= theme then return step(widget, layout, w, h) end
+  local ok, result = pcall(step, widget, layout, w, h)
+  if ok then return result end
+  if not isInstructionBudgetError(result) then replaceLayout(widget, key, layout, result) end
   return false
 end
 
@@ -1950,9 +2032,7 @@ local function prepareDashboard(widget)
   local theme = selectedThemeForState(widget, state)
   setDashboardPreferences(widget, theme)
   local engine = ensureDashboardEngine()
-  if engine.wakeup then
-    return engine.wakeup(widget, loadStateDef(theme, state), w, h)
-  end
+  if engine.wakeup then return runLayout(engine.wakeup, widget, theme, state, w, h) end
   return true
 end
 
@@ -1980,12 +2060,25 @@ local function paintDashboardFrame(widget, theme, state, w, h)
   setDashboardPreferences(widget, theme)
   local def = loadThemeDef(theme)
   local sdef = loadStateDef(theme, state)
-  local result = dashboardEngine.paint(widget, def, sdef, state, w, h)
+  local key = theme .. ":" .. tostring(state)
+  local owned = themeSuites[theme] and stateOwners[key] == theme
+  -- This dashboard shows no picture of a suite now, so it keeps none from being let go.
+  if not owned and themeContract then themeContract.paintsOther(widget, def) end
+  if owned and not themeContract.paintStarts(widget, key) then
+    -- Default takes the theme's place in every phase. wakeup() loads it.
+    themeSuites[theme] = false
+    themeContract.giveUp(stateDefs, stateOwners, theme)
+    repaintAll()
+    return false
+  end
+  local ok, result = pcall(dashboardEngine.paint, widget, def, sdef, state, w, h)
+  if owned then themeContract.painted(widget, def, key, sdef, ok, result, isInstructionBudgetError) end
+  if not ok then error(result, 0) end
   -- The armed label is drawn after the theme. engine.paint() has just prepared this
   -- layout, so headerDrawn() answers for the frame painted here. The side comes from the
   -- theme that owns the state drawn: a user theme whose state fell back to Default
   -- takes Default's side, not its own init.lua.
-  local owner = stateOwners[themeKey(theme) .. ":" .. tostring(state)]
+  local owner = stateOwners[key]
   local ownerDef = (owner == nil or owner == themeKey(theme)) and def or loadThemeDef(owner)
   widget.armedBadgeAlign = armedBadgeAlign(ownerDef, sdef)
   return result
@@ -2042,7 +2135,7 @@ local function prewarmDashboardState(widget)
 
   setDashboardPreferences(widget, theme)
   local engine = ensureDashboardEngine()
-  if engine.preload then engine.preload(widget, loadStateDef(theme, state)) end
+  if engine.preload then runLayout(engine.preload, widget, theme, state) end
   widget.dashboardPrewarmed[key] = true
 end
 
@@ -2183,6 +2276,12 @@ local function releaseSplash(widget)
   end
 end
 
+-- A theme that is written for a later contract: told once, behind every other message.
+local function themeNoticeDue(widget)
+  return themeContract and laterThemes.due and isBackgroundTaskRunning(widget)
+    and themeContract.noticeDue(laterThemes, widget, ensureStatusAlert().current(widget)) or false
+end
+
 local function drawFooterAlert(widget, w, h)
   if not widget then return end
   if not isBackgroundTaskRunning(widget) then
@@ -2197,6 +2296,10 @@ local function drawFooterAlert(widget, w, h)
   -- (tasks/status_toasts.lua), so the banner would only repeat them.
   if drawStatusAlert(widget, w, h) then return end
   drawLuacNotice(widget, w, h)
+  if themeNoticeDue(widget) then
+    drawFooterBanner(w, h, themeContract.notice(laterThemes, w), FOOTER_WARNING_BG, FOOTER_WARNING_TEXT)
+    widget.themeNoticeShown = true
+  end
 end
 
 -- Focus frame: shows which widget receives the rotary and PAGE keys. paint()
@@ -2221,6 +2324,7 @@ end
 local function paint(widget)
   if widget == nil then return end
   sampleStackFromPaint()
+  widget.themeNoticeShown = false
   local w, h = lcd.getWindowSize()
   -- A pending theme reload is finished by wakeup() (requestThemeReload() sets
   -- needsPaint), not here. Preparing here as well ran a second first-wake pass
@@ -2252,6 +2356,9 @@ local function paint(widget)
     widget.dashboardShowLoading = false
     releaseSplash(widget)
   end
+  -- What the pilot opens over a theme is not the theme's, so a stop in it does not count against the theme
+  -- (theme_contract.lua's paintStarts()). Set before it is drawn: from Ethos 26.2 on nothing runs behind a stop.
+  if widget.toolbarVisible or widget.infoPanelVisible or widget.batteryPicker then widget.themePaints = 0 end
   if widget.toolbarVisible then dimDashboard(w, h) end
   drawToolbar(widget, w, h)
   if widget.batteryPicker then
@@ -2260,6 +2367,7 @@ local function paint(widget)
     -- until the picker closes. The armed bar stays under the picker, as before.
     drawArmedWarning(widget, w, h)
     drawBatteryPicker(widget, w, h)
+    if themeContract then themeContract.paintDone(widget) end
     return
   end
   -- The panel draws on top of a full theme paint. On a dense theme's first
@@ -2271,6 +2379,8 @@ local function paint(widget)
     if not ok then
       if isInstructionBudgetError(err) then
         widget.dashboardPaintRetryPending = true
+        -- The theme's paint went through before the panel: it is done here too, as on the other paths below.
+        if themeContract then themeContract.paintDone(widget) end
         drawFocusFrame(w, h)
         requestPaint(widget)
         return
@@ -2285,6 +2395,7 @@ local function paint(widget)
   -- Last, so the armed bar stays on top of the info panel and the toolbar dim.
   drawArmedWarning(widget, w, h)
   drawFooterAlert(widget, w, h)
+  if themeContract then themeContract.paintDone(widget) end
 end
 
 local function consumeTouchEvents()
@@ -2294,8 +2405,22 @@ local function consumeTouchEvents()
   if TOUCH_END then system.killEvents(TOUCH_END) end
 end
 
+-- Ethos takes the focus away from a widget after 10 seconds without a touch or key
+-- press; lcd.resetFocusTimeout() restarts that count. PAGE, the toolbar keys and Exit
+-- reach the dashboard only while it has focus. Input restarts the count, but only on
+-- the dashboard that has the focus, so a background dashboard does not hold a shared timer.
+-- lcd.hasFocus is not on every firmware: without it the widget cannot tell, and does nothing.
+local function hasFocus()
+  return lcd.hasFocus ~= nil and lcd.hasFocus() == true
+end
+
+local function keepFocusAlive()
+  if lcd.resetFocusTimeout then lcd.resetFocusTimeout() end
+end
+
 local function event(widget, category, value, x, y)
   if widget == nil then return false end
+  if (category == EVT_KEY or category == EVT_TOUCH) and hasFocus() then keepFocusAlive() end
   if category == EVT_KEY then invalidateWidget(widget) end
   if widget.gestureConsumeUntilTouchEnd and category == EVT_TOUCH then
     local now = clock()
@@ -2382,6 +2507,10 @@ local function event(widget, category, value, x, y)
     end
   end
 
+  -- A tap or a sideways swipe over a theme that asks for them. Up and down stay with the code below.
+  local layout = category == EVT_TOUCH and widget.themeTouchKey and stateDefs[widget.themeTouchKey]
+  if layout and themeContract.touch(widget, layout, value, x, y) then return true end
+
   if category == EVT_TOUCH and value == TOUCH_START and x and y then
     widget.gestureActive = true
     widget.gestureStartX = x
@@ -2448,6 +2577,11 @@ end
 
 local function wakeup(widget)
   if widget == nil then return end
+  -- The toolbar closes by itself after TOOLBAR_TIMEOUT without input, so keeping the focus
+  -- while it is open is bounded. The info panel and the battery picker have no timeout of
+  -- their own (the picker opens by itself on connect), so they do not keep the focus.
+  -- Placed before the rest of wakeup(), so an error further down cannot skip it.
+  if widget.toolbarVisible and hasFocus() then keepFocusAlive() end
   -- Keep retained session/task/settings subscriptions above the visibility
   -- guard so state tracking is never gated behind a check that only exists
   -- to skip expensive per-tick dashboard prep work.
@@ -2522,7 +2656,11 @@ local function wakeup(widget)
   -- full-screen app/menu (appRunning) or simply some other Ethos screen
   -- (lcd.isVisible() false). Matches master's dashboard.wakeup() early
   -- return; see appRunning's own comment above.
-  if appRunning or not lcd.isVisible() then return end
+  if appRunning or not lcd.isVisible() then
+    -- A dashboard that is not on the screen shows no picture, so it keeps none from being let go.
+    if themeContract then themeContract.paintsOther(widget) end
+    return
+  end
   handleDashboardResize(widget)
 
   if widget.pendingResetFlight then
@@ -2567,6 +2705,8 @@ local function wakeup(widget)
     end
   end
 
+  if themeContract then themeContract.wakeup(widget, dashboardContext, stateDefs, setDashboardPreferences, themeNoticeDue, replaceLayout) end
+
   local forcePaintRetry = widget.dashboardPaintRetryPending == true
   if forcePaintRetry then
     widget.needsPaint = true
@@ -2582,6 +2722,13 @@ local function wakeup(widget)
     -- engine's first wake pass yet, and paint() would otherwise do it.
     widget.dashboardWarm = ok and prepared == true
     if ok and prepared then ok, prepared = pcall(prepareDashboard, widget) end
+    if appRunning then
+      -- Ethos opened the tool while this wakeup() was paused in a load: what came in behind the release goes too.
+      markForRebuild(widget)
+      releaseDashboardModules()
+      -- Any other error is raised below.
+      if ok or isInstructionBudgetError(prepared) then return end
+    end
     if not ok then
       if not isInstructionBudgetError(prepared) then error(prepared, 0) end
       prepared = false
@@ -2696,8 +2843,11 @@ local function close(widget)
   clearToolbarMasks(widget)
   setInfoPanelVisible(widget, false)
   liveWidgets[widget] = nil
+  -- From here on nobody hears of the next helicopter.
+  if next(liveWidgets) == nil then lastHelicopter = {} end
   releaseSplash(widget)
   clearThemeCache()
+  repaintAll()
 end
 
 -- Ethos may call destroy without the widget (reported for the Wingflight port). Which

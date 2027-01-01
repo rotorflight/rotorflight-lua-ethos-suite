@@ -259,8 +259,8 @@ local function getFlightState(telemetry)
     end
 
     if armed == nil and armflags == nil and governor == nil then
-        local session = rfsuite and rfsuite.session
-        if session and session.telemetryState then armed = session.isArmed == true end
+        -- The session's arm state, nil while unread: an unread one is not DISARMED (#2991).
+        armed = rfsuite.utils.sessionArmedState()
     end
 
     if armed == false then return "DISARMED", C.green end

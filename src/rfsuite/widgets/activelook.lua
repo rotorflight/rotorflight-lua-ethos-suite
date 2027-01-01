@@ -178,7 +178,11 @@ local SENSOR_DEFS = {
       return governorStateLabel(widget.governorState or widget.governorMode)
     end,
   },
-  armed = {value = function(widget) return widget.isArmed == true and "ARMED" or "DISARMED" end},
+  -- An arm state that was not read is no value, shown as "-" like any missing one, not as DISARMED (#2991).
+  armed = {value = function(widget)
+    if widget.isArmed == nil then return nil end
+    return widget.isArmed == true and "ARMED" or "DISARMED"
+  end},
   fuel = {value = function(widget) return sensor(widget, "fuel") end, decimals = 0, suffix = "%"},
   consumption = {value = function(widget) return sensor(widget, "consumption") end, decimals = 0, suffix = "mAh"},
   current = {value = function(widget) return sensor(widget, "current") end, decimals = 1, suffix = "A"},

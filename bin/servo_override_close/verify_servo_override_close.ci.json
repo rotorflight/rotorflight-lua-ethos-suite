@@ -1,0 +1,7 @@
+{
+  "id": "servo-override-close",
+  "name": "Closing the tool from a servo editor switches the list's override off",
+  "step": "Check the servo override after closing from the editor",
+  "script": "bin/servo_override_close/verify_servo_override_close.lua",
+  "rationale": "Issue #3008: the list switches the override on and installs a cleanup handler that switches it off again. Opening the editor handed the cleanup slot to the page runtime, so closing the tool from the editor sent no message. On MSP 12.09 the servos then stay at centre while disarmed. The harness drives the real servos_pwm.lua and servos_bus.lua with the real page runtime: it turns the override on in the list, opens the editor, and calls the cleanup the tool installed. It requires the override-off write (command 196) after that call, for both pages. Run against master both pages fail; with the fix both pass."
+}
