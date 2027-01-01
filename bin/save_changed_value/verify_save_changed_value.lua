@@ -428,5 +428,58 @@ check("the change back to 1 still counts as unsaved",
   pairRuntime.dirty == true,
   "dirty = " .. tostring(pairRuntime.dirty))
 
+-- 4. A codec that leaves a read position in the values it is given, as the ESC codecs do in
+-- their raw block (AM32, Goosky, Bluejay; #2935). The copy of what was sent is taken after the
+-- build, so the page's data and the saved state agree, and no pilot change is left unsaved.
+resetScene()
+local rawStub = {
+  buildReadMessage = function(onData, onError)
+    return { kind = "read", onData = onData, onError = onError }
+  end,
+  buildWriteMessage = function(values, onWritten, onError)
+    values._raw.offset = 1
+    sentPayloads[#sentPayloads + 1] = copyTable(values)
+    return { kind = "write", onData = onWritten, onError = onError }
+  end,
+}
+local rawRuntime, rawTick = newPage(PageRuntimeClass, {
+  isMspPage = true, localSettings = nil,
+  sources = { { key = "esc", mspModule = rawStub } },
+})
+rawRuntime:loadInitial()
+rawTick()
+publishSession(false)
+rawTick()
+
+rawRuntime.data.esc.value = 1
+-- The raw block as the read left it: its read position is not the one the write leaves.
+rawRuntime.data.esc._raw = { offset = 30 }
+rawRuntime:captureCleanData()
+rawRuntime:markDirty()
+rawRuntime:performSave(function() end)
+answerDeferred(rawTick)
+check("a codec's read position left in the values does not leave the page unsaved",
+  rawRuntime.dirty == false,
+  "dirty = " .. tostring(rawRuntime.dirty))
+
+-- 5. A change made during the save that the page's data does not show yet, as the mixer pages
+-- keep their values apart until beforeSave (#2935). It stays unsaved.
+resetScene()
+local mixRuntime, mixTick = newPage(PageRuntimeClass, {isMspPage = true, localSettings = nil})
+mixRuntime:loadInitial()
+mixTick()
+publishSession(false)
+mixTick()
+
+mixRuntime.data.probe = 1
+mixRuntime:captureCleanData()
+mixRuntime:markDirty()
+mixRuntime:performSave(function() end)
+mixRuntime:markDirty()
+answerDeferred(mixTick)
+check("a change noted during the save, with no change in the data, stays unsaved",
+  mixRuntime.dirty == true,
+  "dirty = " .. tostring(mixRuntime.dirty))
+
 out(string.format("\n%d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)

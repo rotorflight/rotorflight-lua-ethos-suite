@@ -783,6 +783,9 @@ end
 -- since Ethos only invokes a field's setter on user interaction, not
 -- when the field is built or its getter is polled for display.
 function PageRuntime:markDirty()
+  -- Noted also while a save runs: the mixer pages keep their values apart from the page's data until
+  -- beforeSave, so a value set during the save is not in the data that refreshDirty() compares (#2935).
+  self.editedWhileSaving = true
   if self.disposed or self.dirty then return end
   self.dirty = true
   self:updateSaveEnabled()
@@ -1077,6 +1080,7 @@ function PageRuntime:performSave(focusFn)
   -- changes later in the save is not part of it, and still counts as unsaved. Keyed by source
   -- index; a retried write takes its snapshot again.
   local sentBySource = {}
+  self_.editedWhileSaving = nil
 
   local function outcomeSet(source)
     local set = {}
@@ -1119,6 +1123,7 @@ function PageRuntime:performSave(focusFn)
     if not self_.disposed then self_.cleanData = savedState() end
     -- Dirty against the saved state: a change made during the save stays unsaved (#2935).
     self_:refreshDirty()
+    if self_.editedWhileSaving then self_:setDirty(true) end
     self_:updateSaveEnabled()
     if self_.onSaved then self_.onSaved(self_) end
     if restartIfRequested() then return end
@@ -1268,9 +1273,6 @@ function PageRuntime:performSave(focusFn)
     end
 
     local values = self_.singleSource and self_.data or self_.data[source.key]
-    -- What this write sends, before the codec builds it: the codec writes its outcome into the
-    -- same table (see savedState above).
-    sentBySource[index] = cloneValue(values)
 
     -- A codec may decline to build a message. lib/msp_governor_profile.lua
     -- does exactly that when its table is missing a field, because the
@@ -1300,6 +1302,12 @@ function PageRuntime:performSave(focusFn)
       self_.pendingSaveRunning = wroteAny or nil
       finishSave()
     end)
+
+    -- What this write sends: taken once the codec has built it, as the codec writes its outcome into
+    -- the same table (see savedState above). Taken before, the copy lacked that outcome and the read
+    -- position the codec leaves in the ESC's raw block, so a save that was sent stayed unsaved (AM32,
+    -- Goosky and Bluejay; #2935).
+    sentBySource[index] = cloneValue(values)
 
     if not message then
       self_:log("performSave: write REFUSED (" .. tostring(source.key)
