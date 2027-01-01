@@ -502,9 +502,11 @@ end
 
 local function captureOff()
   if not captureOpen then return end
+  -- Each release finds nothing more to remove when it is repeated, and the flag goes last: a stop in
+  -- between is finished by the next call, not taken for done (#3017).
+  if requireCapture then requireCapture.releaseCapture(capturedKeys) end
+  if bus.releaseCapture then bus.releaseCapture(capturedSubscriptions) end
   captureOpen = false
-  if requireCapture then requireCapture.set(nil) end
-  if bus.capture then bus.capture(nil) end
 end
 
 -- The tool's "app.state": while it is open its pages may be using modules
@@ -676,15 +678,16 @@ local function taskWakeup()
   local now = os.clock()
   if stoppedAtLimit and restoreAfterStop() then stoppedAtLimit = false end
   local key = bus.callbackKey()
+  -- Flagged before the tick and cleared after it: a stop anywhere in the tick, in these
+  -- lines too, leaves the next tick its restore. A restore still pending keeps its key.
+  if not stoppedAtLimit then stoppedKey = key end
+  stoppedAtLimit = true
   local ok, err = pcall(tickBody, now)
   -- The capture must end with the tick, also when the tick raised: left on, it
   -- would record what the tool and the dashboard load next as the task's. A stop
-  -- here is flagged too, so the next tick restores the capture.
+  -- here leaves the flag set, so the next tick restores the capture.
   local offOk, offErr = pcall(captureOff)
-  if not ok or not offOk then
-    stoppedAtLimit = true
-    stoppedKey = key
-  end
+  if ok and offOk then stoppedAtLimit = false end
   if not ok then error(err, 0) end
   if not offOk then error(offErr, 0) end
 end

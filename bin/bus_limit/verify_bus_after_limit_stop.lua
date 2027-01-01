@@ -63,16 +63,27 @@ local captureOff = assert(load(
 -- One background tick, as tasks/background.lua's taskWakeup handles it: the restore
 -- of the previous tick's stop is protected and repeated until it runs clean, the
 -- tick body and the capture restore are each protected, and any error flags a stop.
-local stoppedAtLimit, stoppedKey = false, nil
-local function tick(fn)
-  if stoppedAtLimit and pcall(bus.recoverAfterStop, stoppedKey) and pcall(captureOff) then
-    stoppedAtLimit = false
+-- The tick is a counted suite chunk as well, so the limit can also stop its own
+-- restore and flags (review finding on #3024).
+-- The flag is set before the work and cleared after it: a stop anywhere in the tick,
+-- its own flag lines included, leaves the next tick its restore.
+local TICK_SOURCE = [[
+  local S, bus, captureOff, fn = ...
+  if S.stoppedAtLimit and pcall(bus.recoverAfterStop, S.stoppedKey) and pcall(captureOff) then
+    S.stoppedAtLimit = false
   end
   local key = bus.callbackKey()
+  if not S.stoppedAtLimit then S.stoppedKey = key end
+  S.stoppedAtLimit = true
   local ok, err = pcall(fn)
   local offOk = pcall(captureOff)
-  if not ok or not offOk then stoppedAtLimit, stoppedKey = true, key end
+  if ok and offOk then S.stoppedAtLimit = false end
   return ok, err
+]]
+local tickChunk = assert(load(TICK_SOURCE, "@" .. ROOT .. "/src/rfsuite/probe_tick.lua"))
+local tickState = {stoppedAtLimit = false, stoppedKey = nil}
+local function tick(fn)
+  return tickChunk(tickState, bus, captureOff, fn)
 end
 
 -- Direct checks, before the limit is enforced (#3017, review findings 2 and 3).
@@ -108,6 +119,58 @@ do
   local got = table.concat(order, " ")
   check("a publish paused before a recovery still reaches every handler", got == "a1 b1 b2 a2 a3",
     "order: " .. got)
+end
+
+-- The stop can land on any instruction of a publish (#3017). The cut moves through the
+-- first instructions of one, and after each the next publish must reach both handlers.
+do
+  local got = 0
+  bus.subscribe("sweep", function() got = got + 1 end)
+  bus.subscribe("sweep", function() got = got + 1 end)
+  local keep = H.LIMIT
+  local firstLost = nil
+  H.start()
+  for k = 1, 600 do
+    H.LIMIT = k
+    H.enforceLimit("sticky")
+    H.measure(function() tick(function() bus.publish("sweep", {}) end) end)
+    H.enforceLimit(nil)
+    H.LIMIT = keep
+    local before = got
+    H.measure(function() tick(function() bus.publish("sweep", {}) end) end)
+    if got - before ~= 2 and not firstLost then firstLost = k end
+  end
+  H.stop()
+  check("a stop on any of the first 600 instructions of a publish leaves the next one whole",
+    firstLost == nil, firstLost and ("first lost at instruction " .. firstLost) or nil)
+end
+
+-- A capture's removal that the limit cuts off is finished by the repeated call, which
+-- is what captureOff() does after a stop (#3017). Nothing of the capture may be left to
+-- record the subscriptions that come next. The probe subscription goes into a list only
+-- while one of its entries is still on.
+do
+  local leftover, cutAt = 0, {}
+  H.start()
+  for k = 1, 120 do
+    local list = {}
+    bus.capture(list)
+    bus.capture(list)
+    H.LIMIT = k
+    H.enforceLimit("sticky")
+    H.measure(function() pcall(bus.releaseCapture, list) end)
+    H.enforceLimit(nil)
+    H.LIMIT = 20000
+    bus.releaseCapture(list)
+    bus.subscribe("capture_probe", function() end)
+    if #list > 0 then
+      leftover = leftover + 1
+      cutAt[#cutAt + 1] = k
+    end
+  end
+  H.stop()
+  check("a capture cut off in its removal is gone after the repeated removal, at any of 120 instructions",
+    leftover == 0, leftover > 0 and ("left behind at " .. table.concat(cutAt, ", ", 1, math.min(#cutAt, 5))) or nil)
 end
 
 H.start()

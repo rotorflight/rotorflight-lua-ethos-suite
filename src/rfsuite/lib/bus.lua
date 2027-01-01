@@ -210,6 +210,15 @@ local function capture(list, allCoroutines)
   end
 end
 
+-- Removes every entry of this list (not the all-coroutines one). Repeating it finds nothing more to
+-- remove, so a removal that a stop cut off is finished by the next one (#3017). capture(nil) removes
+-- one entry per call.
+local function releaseCapture(list)
+  for i = #captures, 1, -1 do
+    if captures[i].list == list and not captures[i].all then table.remove(captures, i) end
+  end
+end
+
 -- Saved/restored by requireCapture.withoutCapture() so work run inside it is
 -- outside this module's captures too. false suspends every capture for the
 -- current coroutine, the same value an uncaptured handler carries.
@@ -481,10 +490,13 @@ local function publish(topic, payload)
 
   local count = #list
   local snapshot
-  if snapshotPoolCount > 0 then
-    snapshot = snapshotPool[snapshotPoolCount]
-    snapshotPool[snapshotPoolCount] = nil
-    snapshotPoolCount = snapshotPoolCount - 1
+  local poolN = snapshotPoolCount
+  if poolN > 0 then
+    -- The count goes down first. A stop between the two lines then loses one table and
+    -- leaves no slot below the count empty; the other order left a nil to pop (#3017).
+    snapshotPoolCount = poolN - 1
+    snapshot = snapshotPool[poolN]
+    snapshotPool[poolN] = nil
   else
     snapshot = {}
   end
@@ -517,8 +529,10 @@ local function publish(topic, payload)
   end
   -- Returned after the restore above, so a cut-off restore never hands out a copy
   -- that is still in use. dispatch() has cleared every slot it read.
-  snapshotPoolCount = snapshotPoolCount + 1
-  snapshotPool[snapshotPoolCount] = snapshot
+  -- The slot is written before the count goes up: a stop in between leaves an unused slot above the count.
+  local pushN = snapshotPoolCount + 1
+  snapshotPool[pushN] = snapshot
+  snapshotPoolCount = pushN
   if not ok then error(err, 0) end
 end
 
@@ -557,6 +571,7 @@ local bus = {
   publish = publish,
   maxPublishDepth = observedMaxPublishDepth,
   capture = capture,
+  releaseCapture = releaseCapture,
   context = currentContext,
   enterContext = enterContext,
   leaveContext = leaveContext,
