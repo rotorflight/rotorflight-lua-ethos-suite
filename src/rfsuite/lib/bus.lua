@@ -78,11 +78,15 @@ local MAX_PUBLISH_DEPTH = 8
 local publishDepth = 0
 local maxPublishDepth = 0
 
--- One iteration copy per nesting level, reused across publishes. See publish()
--- for why slots are cleared as handlers run to prevent closure retention.
--- Bounded by MAX_PUBLISH_DEPTH: a level is created the first time a publish
--- actually runs at it.
-local snapshots = {}
+-- Iteration copies, reused across publishes. A publish takes one from the pool and
+-- gives it back when it returns. A table is never shared between two publishes
+-- that are running at once, so recoverAfterStop() may reset the depth while a
+-- callback is paused inside a publish: the paused frame keeps its own copy and
+-- still walks every handler it started with. See publish() for why slots are
+-- cleared as handlers run to prevent closure retention. A copy whose publish was
+-- cut off is not returned and is collected.
+local snapshotPool = {}
+local snapshotPoolCount = 0
 
 -- An owner's subscriptions, so that it can let go of them again
 -- (tasks/background.lua's unloadTask, app/tool.lua's close): topic, handler,
@@ -443,10 +447,10 @@ local function publish(topic, payload)
     return
   end
   -- Iterate a copy so a handler unsubscribing mid-publish can't skip entries.
-  -- The copy is pooled per nesting level rather than built per publish: this
-  -- runs at up to 20 Hz for session.update, and a fresh table every time was the
-  -- single largest allocation on that path. One snapshot per level is filled
-  -- from scratch on every publish, so the set of handlers a publish sees is
+  -- The copy is pooled rather than built per publish: this runs at up to 20 Hz
+  -- for session.update, and a fresh table every time was the single largest
+  -- allocation on that path. Each copy is filled from scratch on every publish, so
+  -- the set of handlers a publish sees is
   -- still the one that was subscribed when it started -- a handler
   -- unsubscribing mid-publish keeps its turn in that publish and stops
   -- receiving the next one, exactly as before.
@@ -460,9 +464,8 @@ local function publish(topic, payload)
   -- allocated C array (sizearray remains unchanged without a rehash), so
   -- writing 1..count on subsequent publishes still allocates 0.0 bytes.
   --
-  -- The depth this publish will run at is unique while it runs, so a handler
-  -- that publishes to another topic takes the next level and cannot overwrite
-  -- the snapshot the outer loop is walking.
+  -- Each publish walks its own copy, taken from the pool, so a handler that
+  -- publishes to another topic cannot overwrite the copy the outer loop is walking.
 
   -- Checked before the increment, so the trip raises with the counter still
   -- balanced. The error unwinds exactly ONE level -- into the pcall() of the
@@ -477,10 +480,13 @@ local function publish(topic, payload)
   end
 
   local count = #list
-  local snapshot = snapshots[publishDepth]
-  if snapshot == nil then
+  local snapshot
+  if snapshotPoolCount > 0 then
+    snapshot = snapshotPool[snapshotPoolCount]
+    snapshotPool[snapshotPoolCount] = nil
+    snapshotPoolCount = snapshotPoolCount - 1
+  else
     snapshot = {}
-    snapshots[publishDepth] = snapshot
   end
   for i = 1, count do
     snapshot[i] = list[i]
@@ -508,8 +514,12 @@ local function publish(topic, payload)
   if requireCapture then requireCapture.leave(publishRequire) end
   if not ok then
     for i = 1, count do snapshot[i] = nil end
-    error(err, 0)
   end
+  -- Returned after the restore above, so a cut-off restore never hands out a copy
+  -- that is still in use. dispatch() has cleared every slot it read.
+  snapshotPoolCount = snapshotPoolCount + 1
+  snapshotPool[snapshotPoolCount] = snapshot
+  if not ok then error(err, 0) end
 end
 
 -- The deepest publish() nesting actually observed, in frames. 0 before
@@ -522,13 +532,22 @@ end
 
 -- Called at the start of a callback after an earlier one was cut off at the
 -- instruction limit (#3017). The cut-off code can stop before it puts the nesting
--- depth and the main owner back, so the next publish would be refused at the
--- recursion limit, and the next load would be attributed to the wrong owner.
--- Frames still suspended elsewhere restore their own saved values when they
--- finish, so resetting here does not undo a paused frame.
-local function recoverAfterStop()
+-- depth and the owner back, so the next publish would be refused at the recursion
+-- limit, and the next load would be attributed to the wrong owner.
+-- stoppedKey is callbackKey() read in the cut-off callback: contexts are keyed by
+-- coroutine, and the owner was set in that one, not in the one running now.
+-- Frames still suspended elsewhere restore their own saved values when they finish,
+-- and their snapshot is not shared with later publishes (see publish()), so the
+-- depth reset does not corrupt a paused publish.
+local function recoverAfterStop(stoppedKey)
   publishDepth = 0
   contexts[noCoroutineKey] = nil
+  contexts[stoppedKey or contextKey()] = nil
+end
+
+-- The key of the running callback, for recoverAfterStop() on the next tick.
+local function callbackKey()
+  return contextKey()
 end
 
 local bus = {
@@ -543,6 +562,7 @@ local bus = {
   leaveContext = leaveContext,
   detachCapture = detachCapture,
   recoverAfterStop = recoverAfterStop,
+  callbackKey = callbackKey,
 }
 
 package.loaded["rfsuite.bus"] = bus

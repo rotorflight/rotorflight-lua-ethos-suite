@@ -490,12 +490,19 @@ local requireCapture = package.loaded["rfsuite.lib.require_capture"]
 local capturedKeys = {}
 local capturedSubscriptions = {}
 
+-- Whether this task's capture is on. captureOff() does nothing when it is not, so
+-- the restore after a cut-off never pops an entry another subsystem owns (#3017).
+local captureOpen = false
+
 local function captureOn()
+  captureOpen = true
   if requireCapture then requireCapture.set(capturedKeys) end
   if bus.capture then bus.capture(capturedSubscriptions) end
 end
 
 local function captureOff()
+  if not captureOpen then return end
+  captureOpen = false
   if requireCapture then requireCapture.set(nil) end
   if bus.capture then bus.capture(nil) end
 end
@@ -643,30 +650,43 @@ local function runWakeup(now)
   settingsStore.loadStep()
 end
 
--- Set when a tick ended with the instruction limit. The code that puts the bus and
--- the capture back may have been cut off by that limit, so the next tick restores
--- them first (#3017).
+-- Set when a tick ended with an error (the instruction limit among them). The code
+-- that puts the bus and the capture back may have been cut off, so the next tick
+-- restores them first (#3017). The flag stays set until that restore runs without
+-- a stop, and the key is the callback the cut happened in (bus.recoverAfterStop).
 local stoppedAtLimit = false
-local LIMIT_MESSAGE = "Max instructions count reached"
+local stoppedKey = nil
+
+local function restoreAfterStop()
+  local ok = pcall(bus.recoverAfterStop, stoppedKey)
+  local offOk = pcall(captureOff)
+  return ok and offOk
+end
+
+-- Everything the tick does, in one protected call: nothing here may raise past the
+-- restore in taskWakeup, because the limit can fire in any line of it.
+local function tickBody(now)
+  suiteEntry.tick = now
+  unloadStaleSuiteTasks(now)
+  captureOn()
+  runWakeup(now)
+end
 
 local function taskWakeup()
   local now = os.clock()
-  if stoppedAtLimit then
-    stoppedAtLimit = false
-    bus.recoverAfterStop()
-    captureOff()
+  if stoppedAtLimit and restoreAfterStop() then stoppedAtLimit = false end
+  local key = bus.callbackKey()
+  local ok, err = pcall(tickBody, now)
+  -- The capture must end with the tick, also when the tick raised: left on, it
+  -- would record what the tool and the dashboard load next as the task's. A stop
+  -- here is flagged too, so the next tick restores the capture.
+  local offOk, offErr = pcall(captureOff)
+  if not ok or not offOk then
+    stoppedAtLimit = true
+    stoppedKey = key
   end
-  suiteEntry.tick = now
-  unloadStaleSuiteTasks(now)
-  -- The capture must end with the call, also when it raises: left on, it would
-  -- record what the tool and the dashboard load next as the task's.
-  captureOn()
-  local ok, err = pcall(runWakeup, now)
-  captureOff()
-  if not ok then
-    if tostring(err):find(LIMIT_MESSAGE, 1, true) then stoppedAtLimit = true end
-    error(err, 0)
-  end
+  if not ok then error(err, 0) end
+  if not offOk then error(offErr, 0) end
 end
 
 local function taskEvent()
