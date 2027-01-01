@@ -28,6 +28,8 @@ local context = {
     isArmed = false,
     -- false until the widget has read an arm state; isArmed is false then too (#2991)
     isArmedKnown = false,
+    -- the latch dashboard.lua keeps while the model is armed and not yet seen disarmed (#2505)
+    armedUnconfirmed = false,
   },
   preferences = {
     general = {},
@@ -2221,6 +2223,18 @@ function context.utils.armFlagsToIsArmed(value)
   return (math.floor(value) & 1) == 1
 end
 
+-- The arm state a theme uses when the flight controller sends neither arm flags nor a
+-- governor state (#2991). Known once the widget has read it: true or false. Unread it is
+-- nil, not DISARMED -- except for a model that was armed and whose answer was lost, which
+-- counts as armed, as dashboard.lua's armedOrUnconfirmed does for the controls.
+function context.utils.sessionArmedState()
+  local session = context.session
+  if not session.telemetryState then return nil end
+  if session.isArmedKnown then return session.isArmed == true end
+  if session.armedUnconfirmed == true then return true end
+  return nil
+end
+
 -- ARM_SWITCH (always the firmware's last flag) is left out: it only ever
 -- accompanies another, real reason -- it is set when the arm switch is on
 -- while something else is blocking arming -- so listing it would just repeat
@@ -2276,6 +2290,7 @@ function context.setWidget(widget)
   context.session.connected = context.session.isConnected
   context.session.isArmed = widget and widget.isArmed == true
   context.session.isArmedKnown = widget ~= nil and widget.isArmed ~= nil
+  context.session.armedUnconfirmed = widget ~= nil and widget.armedUnconfirmed == true
   context.session.telemetryState = context.session.isConnected
   context.session.mcu_id = widget and widget.mcuId
   context.session.craftName = widget and widget.craftName
