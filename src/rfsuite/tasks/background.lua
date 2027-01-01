@@ -210,10 +210,11 @@ end
 -- The subtasks' callbacks, made once: registerSubtasks() runs again on every
 -- model switch and watchdog revival. Each reads the module as it is then.
 local function runSession() session.wakeup(mspQueue, protocol, transport, simSensors, moduleNumber) end
-local function runLogging() optionalLogging.module.wakeup(protocol) end
-local function runTuneHistory() optionalTuneHistory.module.wakeup() end
+-- An optional job can run before its module is assigned, when the load was cut off behind the job's add.
+local function runLogging() if optionalLogging.module then optionalLogging.module.wakeup(protocol) end end
+local function runTuneHistory() if optionalTuneHistory.module then optionalTuneHistory.module.wakeup() end end
 local function runAudioEvents() audioEvents.wakeup() end
-local function runAudioSwitches() optionalSwitches.module.wakeup(protocol) end
+local function runAudioSwitches() if optionalSwitches.module then optionalSwitches.module.wakeup(protocol) end end
 optionalLogging.run, optionalSwitches.run, optionalTuneHistory.run = runLogging, runAudioSwitches, runTuneHistory
 local function runStatusToasts()
   if statusToasts then statusToasts.wakeup() end

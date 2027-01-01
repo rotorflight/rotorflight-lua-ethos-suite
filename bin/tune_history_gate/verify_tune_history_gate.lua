@@ -58,7 +58,7 @@ if not CASE then
   local interpreter = arg[first] or "lua5.4"
   local script = debug.getinfo(1, "S").source:sub(2)
   local cases = {"ground", "flight", "old", "late", "linkloss", "other", "wait", "rearm", "retry", "ahead",
-    "stuck", "cut", "unload", "switch"}
+    "stuck", "cut", "cutadd", "unload", "switch"}
   local failures = 0
   for _, case in ipairs(cases) do
     local command = table.concat({shellQuote(interpreter), shellQuote(script), case}, " ")
@@ -117,6 +117,23 @@ table.insert(H.chunkWrappers, function(path, chunk)
     end
   end
   -- There is no card: the flight is taken as written.
+  -- Ethos' instruction limit ends the callback right behind the capture's job being added (cutadd).
+  if CASE == "cutadd" and path:match("tasks/scheduler%.lua$") then
+    return function(...)
+      local scheduler = chunk(...)
+      local Scheduler = getmetatable(scheduler.new())
+      local add = Scheduler.add
+      Scheduler.add = function(self, name, ...)
+        add(self, name, ...)
+        if name == "tune_history" and plantedFailures == 0 then
+          plantedFailures = plantedFailures + 1
+          H.enforceLimit("sticky")
+          burn(30000)
+        end
+      end
+      return scheduler
+    end
+  end
   if path:match("lib/tune_history%.lua$") then
     return function(...)
       local history = chunk(...)
@@ -413,6 +430,17 @@ elseif CASE == "cut" then
     if debug.getinfo(handler, "S").source:find("tasks/tune_history.lua", 1, true) then handlers = handlers + 1 end
   end
   check("and its subscription too", handlers == 1, handlers .. " subscriptions")
+elseif CASE == "cutadd" then
+  session(true, NEW, "A")
+  session(false, NEW, "A")
+  seconds(0.05)
+  check("the callback was ended right behind the job's registration", plantedFailures == 1
+    and tostring(raised):find("Max instructions", 1, true) ~= nil, tostring(raised))
+  raised = nil
+  H.enforceLimit(nil)
+  seconds(6)
+  check("its job is there once after the retry", scheduled("tune_history") == 1, scheduled("tune_history") .. " jobs")
+  checkSaved("A")
 elseif CASE == "unload" then
   session(true, NEW, "A")
   noRoom()
