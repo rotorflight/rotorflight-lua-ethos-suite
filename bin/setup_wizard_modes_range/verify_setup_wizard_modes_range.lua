@@ -16,8 +16,9 @@
 --   3. the range is in 25 us steps and keeps the end stop at the outer end;
 --   4. a switch learned in the middle takes the middle (a control).
 --
--- --self-test puts back the half-throw reach the Configurator uses, and requires check 1 to
--- go red: the middle is then inside the range.
+-- --self-test runs the same checks on a copy with the half-throw reach the Configurator uses
+-- put back, and requires both middle checks (1, for a throw up and for a throw down) to go
+-- red: the middle is then inside the range.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -38,12 +39,15 @@ local function readFile(path)
 end
 
 local failures, checks = 0, 0
+-- The labels of the checks that failed, so that --self-test can read which gates went red.
+local failedLabels = {}
 local function check(label, ok, detail)
   checks = checks + 1
   if ok then
     print("  ok    " .. label)
   else
     failures = failures + 1
+    failedLabels[label] = true
     print("  FAIL  " .. label)
     if detail then print("        " .. tostring(detail)) end
   end
@@ -122,17 +126,27 @@ local pageSource = readFile(PAGE)
 run(loadRangeFor(pageSource), "the page")
 
 if SELF_TEST then
-  -- The half-throw reach the Configurator uses, put back in the copy.
+  -- The half-throw reach the Configurator uses, put back in a copy of the page. The same
+  -- run() as for the real page goes over it, and its two middle checks must fail there.
   local spliced = pageSource:gsub("local reach = math%.abs%(to %- from%) / 4",
     "local reach = math.abs(to - from) / 2", 1)
   assert(spliced ~= pageSource, "self-test: the reach line was not found")
-  local saved = failures
-  local rangeFor = loadRangeFor(spliced)
-  local up = rangeFor(1000, 2000)
-  local reds = inside(up, MIDDLE) and 1 or 0
-  failures = saved
-  check("the middle gate goes red with the half-throw reach", reds == 1,
-    string.format("the spliced range %d..%d does not hold the middle", up.start, up["end"]))
+  local HALF = "the half-throw copy"
+  local before = failures
+  print("  (the FAIL lines below are the half-throw copy, expected to fail)")
+  run(loadRangeFor(spliced), HALF)
+  local expectedRed = {
+    HALF .. ": the mode is off in the middle after a full throw up",
+    HALF .. ": the mode is off in the middle after a full throw down",
+  }
+  local red = 0
+  for _, label in ipairs(expectedRed) do
+    if failedLabels[label] then red = red + 1 end
+  end
+  -- The reds above are the expected result, not failures of this run.
+  failures = before
+  check("the middle gate goes red with the half-throw reach, both directions", red == 2,
+    "red middle checks: " .. red .. " of 2")
 end
 
 print(string.format("\n%d checks, %d failed", checks, failures))
