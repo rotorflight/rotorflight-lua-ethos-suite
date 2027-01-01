@@ -105,6 +105,7 @@ end
 
 -- What the pass is made of, held weakly.
 local parts = setmetatable({}, {__mode = "v"})
+local listings, passes = 0, 0 -- how many were started
 table.insert(H.chunkWrappers, function(path, chunk)
   if type(path) ~= "string" then return chunk end
   if path:match("tasks/session%.lua$") then
@@ -116,8 +117,16 @@ table.insert(H.chunkWrappers, function(path, chunk)
       parts[path:match("([%w_]+)%.lua$")] = module
       if module.newListing then
         local newListing, new = module.newListing, module.new
-        module.newListing = function() local walk = newListing() parts.listing = walk return walk end
-        module.new = function(...) local pass = new(...) parts.pass = pass return pass end
+        module.newListing = function()
+          local walk = newListing()
+          listings, parts.listing = listings + 1, walk
+          return walk
+        end
+        module.new = function(...)
+          local pass = new(...)
+          passes, parts.pass = passes + 1, pass
+          return pass
+        end
       end
       return module
     end
@@ -229,8 +238,11 @@ elseif CASE == "unload" then
   seconds(200)
   check("the task can be unloaded", package.loaded["ethos.suite.tasks"].rfsuite.unload() == true)
   local before = #states
+  check("one list and one pass until then, and every source compiled", listings == 1 and passes == 1 and compiled == TOTAL,
+    listings .. " lists, " .. passes .. " passes, " .. compiled .. " compiled")
   seconds(100)
-  check("started again, a new pass finds the bytecode in place", compiled == TOTAL, compiled .. " of " .. TOTAL)
+  check("started again, the task lists and passes once more", listings == 2 and passes == 2, listings .. " lists, " .. passes .. " passes")
+  check("and nothing is compiled again", compiled == TOTAL, compiled .. " of " .. TOTAL)
   check("it is gone as well", held() == "", held())
   check("and the restart notice is still there", #states > before and states[#states].notice == "restart", #states - before)
 end
