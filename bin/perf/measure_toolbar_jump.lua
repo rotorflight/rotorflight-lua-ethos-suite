@@ -147,14 +147,16 @@ local function cycle(label)
   local clearsBefore, fieldsBefore = clears, numberFields
   openRequested = false
   local touchCost = H.measure(def.event, widget, EVT.touch, EVT.touchEnd, rect.x + 2, rect.y + 2)
-  local createCost, createOk = 0, nil
+  local createCost, createOk, wakeCost = 0, nil, 0
   if openRequested then
     createCost = H.measure(function() createOk = pcall(tool.create) end)
+    -- The page is opened by the tool's first wakeup (app/tool.lua), its own callback.
+    wakeCost = H.measure(tool.wakeup, {})
   end
   local built = clears > clearsBefore
   H.print(string.format(
-    "RESULT target=%s cycle=%s enforce=%s touch=%d openPage=%s create=%d createOk=%s formBuilt=%s numberFields=%d",
-    TARGET, label, ENFORCE or "off", touchCost, tostring(openRequested), createCost,
+    "RESULT target=%s cycle=%s enforce=%s touch=%d openPage=%s create=%d wake=%d createOk=%s formBuilt=%s numberFields=%d",
+    TARGET, label, ENFORCE or "off", touchCost, tostring(openRequested), createCost, wakeCost,
     tostring(createOk), tostring(built), numberFields - fieldsBefore))
   return createOk
 end

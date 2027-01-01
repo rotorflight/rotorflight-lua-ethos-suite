@@ -392,6 +392,9 @@ local function setCleanupHandler(handler)
   currentCleanupHandler = handler
 end
 
+-- A toolbar jump that create() has set up but not yet opened (see openPendingJump).
+local pendingJump = nil
+
 local function createSession()
   ensureMenus()
   appOpenedAt = os.clock()
@@ -423,14 +426,38 @@ local function createSession()
   -- before menu_container was loaded on a first open.
   ensureMenuContainer().setUserLevel(userLevelRank)
   if jumpTarget then
-    ensureMenuContainer().openTarget(ensureNav(), MENUS, ROOT_ENTRIES, jumpTarget, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, taskGuard, function() return sessionArmed end)
+    -- The page is built in the first wakeup, not here: create() has its own
+    -- instruction budget, and the cold menu setup above already takes most of
+    -- it (#2999). A wakeup is a callback of its own.
+    pendingJump = jumpTarget
   else
     ensureMenuContainer().openRoot(ensureNav(), ROOT_ENTRIES, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, MENUS, taskGuard, function() return sessionArmed end)
   end
   return {}
 end
 
+-- Opens the pending toolbar jump (see createSession). If the jump fails part way,
+-- the root opens instead, so the tool never stays on an empty screen.
+local function openPendingJump()
+  local jump = pendingJump
+  pendingJump = nil
+  local menuContainerModule = ensureMenuContainer()
+  local opened = pcall(menuContainerModule.openTarget, ensureNav(), MENUS, ROOT_ENTRIES, jump, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, taskGuard, function() return sessionArmed end)
+  if not opened then
+    -- The failed jump may have pushed its frame: the root starts a clean stack.
+    ensureNav().clear()
+    menuContainerModule.openRoot(ensureNav(), ROOT_ENTRIES, setEventHandler, setWakeupHandler, setPaintHandler, setCleanupHandler, MENUS, taskGuard, function() return sessionArmed end)
+  end
+end
+
 local function wakeup(state)
+  if pendingJump then
+    -- The first wakeup after create() opens the page and does nothing else, so
+    -- this callback spends its budget on the page alone.
+    openPendingJump()
+    showBackgroundTaskAlert()
+    return
+  end
   if currentWakeupHandler then
     currentWakeupHandler()
   end
@@ -485,6 +512,7 @@ local function close(state)
     local cleanupOk, cleanupErr = pcall(cleanup)
     if not cleanupOk then cleanupError = cleanupErr end
   end
+  pendingJump = nil
   if nav then
     nav.clear()
   end
