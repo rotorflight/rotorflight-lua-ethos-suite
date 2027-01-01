@@ -1,6 +1,6 @@
 # Heap budget check
 
-`bin/heap_budget/verify_heap_budget.lua` runs as the CI job `heap-budget`. It measures how much Lua memory the suite keeps in each scene: the background task, the dashboard, the tool over the dashboard, the highest page, the menu after every page, and the tool after closing. It also checks that nothing is left behind: a second tour through all pages adds at most 8 kB, each page opened seven times in a row adds at most 1 kB over its last four visits, and ten open and close cycles add at most 2 kB.
+`bin/heap_budget/verify_heap_budget.lua` runs as the CI job `heap-budget`. It measures how much Lua memory the suite keeps in each scene: the background task, the dashboard, the tool over the dashboard, the highest page, the menu after every page, the tool after closing, and the dashboard behind a flight. It also checks that nothing is left behind: a second tour through all pages adds at most 8 kB, each page opened seven times in a row adds at most 1 kB over its last four visits, and ten open and close cycles add at most 2 kB.
 
 ## What the figures are
 
@@ -35,7 +35,8 @@ The Developer menu is opened by the tour: the harness turns developer mode on be
 ## Not covered
 
 - Losing the connection to the flight controller.
-- Arming, and saving to the flight controller. What the background task loads only behind a flight is therefore not counted: the Tune Advisor capture, `tasks/tune_history.lua` and the codec it keeps, about 47 kB (#2976).
+- Saving to the flight controller.
+- What the Tune Advisor capture loads behind a flight (`tasks/tune_history.lua`, its codec and the history store, #2976) is in the last scene only, "dashboard behind a flight". Writing the flight to the card is a stub there.
 - The later steps of the setup wizard.
 - Dashboard themes.
 - The In-Flight and Post-Flight screens.
