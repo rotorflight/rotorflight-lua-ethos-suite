@@ -478,7 +478,9 @@ function render.wakeup(box)
     local getSensor = telemetry and telemetry.getSensor
     local voltage = getSensor and getSensor("voltage") or 0
     local cellCount = utils.getBatteryCellCount(0)
-    local consumed = getSensor and getSensor("smartconsumption") or 0
+    -- nil when the flight controller sends no consumption: shown as a dash, not as 0 mAh (#3009)
+    local consumedSent = getSensor and getSensor("smartconsumption")
+    local consumed = consumedSent or 0
     local perCellVoltage = (cellCount > 0) and (voltage / cellCount) or 0
 
     local manualUnit = cfg.manualUnit
@@ -586,9 +588,13 @@ function render.wakeup(box)
             lines._qPcV = qPcV
             lines._qCells = qCells
         end
-        local qConsumed = floor((consumed or 0) + 0.5)
+        local qConsumed = consumedSent == nil and -1 or floor((consumed or 0) + 0.5)
         if lines._qConsumed ~= qConsumed then
-            lines.line2 = format("%d mah", consumed)
+            if consumedSent == nil then
+                lines.line2 = "-"
+            else
+                lines.line2 = format("%d mah", consumed)
+            end
             lines._qConsumed = qConsumed
         end
     elseif box._batteryLines then

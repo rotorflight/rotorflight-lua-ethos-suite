@@ -174,9 +174,15 @@ function render.wakeup(box)
 
     if ringbatt and telemetry and telemetry.getSensor then
         fuel = telemetry.getSensor("fuel") or 0
-        consumption = telemetry.getSensor("consumption") or 0
+        local consumptionSent = telemetry.getSensor("consumption")
+        consumption = consumptionSent or 0
         percent = max(0, min(1, fuel / 100))
-        mahUnit = format("%dmah", floor(consumption + 0.5))
+        -- No consumption sent: a dash, not 0mah (#3009)
+        if consumptionSent == nil then
+            mahUnit = "-"
+        else
+            mahUnit = format("%dmah", floor(consumption + 0.5))
+        end
 
         local override = getParam(box, "ringbattsubtext")
         if override == "" or override == false then
