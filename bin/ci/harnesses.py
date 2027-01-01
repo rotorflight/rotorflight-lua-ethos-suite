@@ -30,7 +30,8 @@ GitHub makes at most MATRIX_LIMIT (256) jobs from one matrix, and from a larger
 one it makes none, without a red check on the pull request (#2937). The jobs are
 therefore dealt out to MATRICES matrices, one job in pr.yml for each. The reader
 goes red when they do not fit, so a pull request cannot pass with harnesses that
-did not run.
+did not run. It also goes red when pr.yml does not have the jobs MATRICES needs,
+or when their bodies differ.
 """
 
 import glob
@@ -47,9 +48,13 @@ Harness = namedtuple("Harness", "id name step script rationale")
 FIELDS = ("id", "name", "step", "script", "rationale")
 ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
-# GitHub: at most 256 jobs from one matrix. pr.yml has one job per matrix.
+# GitHub: at most 256 jobs from one matrix. pr.yml has one job per matrix: `harness` and
+# `harness-2` up to `harness-MATRICES`. workflow_problems() checks that it does, so raising
+# MATRICES without the job fails the reader instead of dropping jobs.
 MATRIX_LIMIT = 256
 MATRICES = 2
+WORKFLOW = os.path.join(".github", "workflows", "pr.yml")
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 
 class HarnessError(Exception):
@@ -134,19 +139,93 @@ def matrix_for(jobs):
 def split(jobs, matrices=MATRICES, limit=MATRIX_LIMIT):
     """The jobs dealt out to `matrices` lists of near-equal size, in order.
 
-    Raises HarnessError when they do not fit: more than `limit` jobs for one
-    matrix means GitHub runs none of them (#2937). An empty list is a matrix
-    with no jobs, and pr.yml leaves its job out for that case.
+    Raises HarnessError when the jobs do not fit: GitHub runs none of the jobs of a
+    matrix with more than `limit` of them (#2937), so the total may not exceed
+    `matrices * limit`. Near-equal sizes then keep every matrix within `limit`. An
+    empty list is a matrix with no jobs, and pr.yml leaves its job out for that case.
     """
     if len(jobs) > matrices * limit:
         raise HarnessError(
             "%d harness jobs do not fit in %d matrices of %d: add a matrix job to pr.yml and raise MATRICES"
             % (len(jobs), matrices, limit))
     size = -(-len(jobs) // matrices) if jobs else 0
-    chunks = [jobs[i * size:(i + 1) * size] for i in range(matrices)]
-    if any(len(c) > limit for c in chunks):
-        raise HarnessError("a matrix would hold more than %d jobs" % limit)
-    return chunks
+    return [jobs[i * size:(i + 1) * size] for i in range(matrices)]
+
+
+def github_output(jobs, matrices=MATRICES, limit=MATRIX_LIMIT):
+    """The lines for $GITHUB_OUTPUT, and the chunks they describe.
+
+    matrix and count for the first matrix, matrix2 and count2 for the second, and so on:
+    the names pr.yml reads. Raises HarnessError when the jobs do not fit.
+    """
+    chunks = split(jobs, matrices, limit)
+    lines = []
+    for i, chunk in enumerate(chunks):
+        n = "" if i == 0 else str(i + 1)
+        lines.append("matrix%s=%s\n" % (n, json.dumps(matrix_for(chunk), separators=(",", ":"))))
+        lines.append("count%s=%d\n" % (n, len(chunk)))
+    return chunks, "".join(lines)
+
+
+def _job_blocks(text):
+    """The harness jobs of pr.yml (`harness`, `harness-N`), each as the list of its lines."""
+    blocks = {}
+    current = None
+    for line in text.splitlines():
+        job = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line)
+        if job:
+            current = job.group(1) if re.match(r"^harness(-\d+)?$", job.group(1)) else None
+            if current:
+                blocks[current] = []
+            continue
+        if re.match(r"^  \S", line):
+            current = None
+        elif current:
+            blocks[current].append(line)
+    return blocks
+
+
+def _job_shape(block):
+    """A harness job's lines that must match across the matrices: not its name, needs, if,
+    matrix or comments, which differ by design."""
+    shape = []
+    for line in block:
+        s = line.strip()
+        if not s or s.startswith("#") or s.startswith(("name:", "needs:", "if:", "matrix:")):
+            continue
+        shape.append(s)
+    return shape
+
+
+def workflow_problems(text, matrices=MATRICES):
+    """What is wrong with pr.yml's harness jobs, as a list of messages (empty when right).
+
+    The jobs must be `harness` and `harness-2` up to `harness-<matrices>`, each reading its
+    own matrix output, and their bodies must match: a change to one and not the others is
+    a different image or step on one matrix (#2859). Checked here so that a raised MATRICES,
+    or a copy that drifts, fails the reader rather than dropping or moving jobs.
+    """
+    problems = []
+    blocks = _job_blocks(text)
+    expected = ["harness"] + ["harness-%d" % i for i in range(2, matrices + 1)]
+    if sorted(blocks) != sorted(expected):
+        problems.append("pr.yml has harness jobs %s, expected %s for %d matrices"
+                        % (", ".join(sorted(blocks)), ", ".join(sorted(expected)), matrices))
+    for name in sorted(blocks):
+        if name not in expected:
+            continue
+        output = "matrix" if name == "harness" else "matrix%s" % name.split("-", 1)[1]
+        key = "fromJson(needs.harness-discover.outputs.%s)" % output
+        if not any(key in line for line in blocks[name]):
+            problems.append("%s does not read needs.harness-discover.outputs.%s" % (name, output))
+        if "%s: ${{ steps.discover.outputs.%s }}" % (output, output) not in text:
+            problems.append("harness-discover does not declare the %s output" % output)
+    shapes = {name: _job_shape(blocks[name]) for name in blocks if name in expected}
+    if "harness" in shapes:
+        for name in sorted(shapes):
+            if shapes[name] != shapes["harness"]:
+                problems.append("%s differs from harness: its job body must be the same" % name)
+    return problems
 
 
 def _write(path, data):
@@ -243,19 +322,54 @@ def self_test():
             failures.append(label)
         print("  %s  %s" % ("ok  " if ok else "FAIL", label))
 
-    two = split(fake(300))
+    # Explicit sizes: these checks pin the split itself, not the constants pr.yml is wired to.
+    two = split(fake(300), 2, 256)
     split_ok("300 jobs are dealt out to two matrices of 150", [len(c) for c in two] == [150, 150])
     split_ok("the dealt jobs keep their order and lose none",
              [j.id for c in two for j in c] == ["job-%d" % i for i in range(300)])
     split_ok("the largest fit is accepted: 512 jobs in two matrices of 256",
-             [len(c) for c in split(fake(512))] == [256, 256])
+             [len(c) for c in split(fake(512), 2, 256)] == [256, 256])
     refused = False
     try:
-        split(fake(513))
+        split(fake(513), 2, 256)
     except HarnessError:
         refused = True
     split_ok("513 jobs, more than two matrices of 256 hold, are refused", refused)
-    split_ok("no jobs give two empty matrices", [len(c) for c in split([])] == [0, 0])
+    split_ok("no jobs give two empty matrices", [len(c) for c in split([], 2, 256)] == [0, 0])
+
+    # The $GITHUB_OUTPUT lines pr.yml reads: the key names, one line each, and the counts.
+    chunks, text = github_output(fake(3), 2, 256)
+    lines = text.splitlines()
+    split_ok("the output holds matrix, count, matrix2 and count2, one line each",
+             [line.split("=", 1)[0] for line in lines] == ["matrix", "count", "matrix2", "count2"])
+    split_ok("the output counts the jobs of each matrix: 2 and 1",
+             lines[1] == "count=2" and lines[3] == "count2=1")
+    split_ok("the output's matrix is one JSON object with the jobs under include",
+             json.loads(lines[0].split("=", 1)[1]) == matrix_for(chunks[0])
+             and len(json.loads(lines[2].split("=", 1)[1])["include"]) == 1)
+    refused = False
+    try:
+        github_output(fake(5), 2, 2)
+    except HarnessError:
+        refused = True
+    split_ok("a set that does not fit writes no output: it is refused", refused)
+
+    # pr.yml itself: the real workflow is wired to MATRICES, and the checks go red when it is not.
+    real = os.path.join(REPO_ROOT, WORKFLOW)
+    with open(real, "r", encoding="utf-8") as f:
+        workflow = f.read()
+    split_ok("pr.yml has the harness jobs MATRICES needs, with matching bodies",
+             workflow_problems(workflow, MATRICES) == [])
+    split_ok("raising MATRICES without a harness-3 job is refused",
+             workflow_problems(workflow, MATRICES + 1) != [])
+    at = workflow.index("\n  harness-2:")
+    where = workflow.index("    runs-on: ubuntu-24.04", at)
+    drifted = workflow[:where] + "    runs-on: ubuntu-22.04" + workflow[where + len("    runs-on: ubuntu-24.04"):]
+    split_ok("a harness-2 body that drifts from harness is refused",
+             any("differs" in p for p in workflow_problems(drifted, MATRICES)))
+    split_ok("a matrix job that reads the wrong output is refused",
+             any("does not read" in p for p in workflow_problems(
+                 workflow.replace("outputs.matrix2) }}", "outputs.matrix) }}", 1), MATRICES)))
 
     for root in roots:
         shutil.rmtree(root, ignore_errors=True)
@@ -268,7 +382,7 @@ def self_test():
 
 
 def main(argv):
-    root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+    root = REPO_ROOT
     if "--self-test" in argv:
         return self_test()
     try:
@@ -281,17 +395,14 @@ def main(argv):
         return 1
     if "--github-output" in argv:
         try:
-            chunks = split(jobs)
-        except HarnessError as err:
+            with open(os.path.join(root, WORKFLOW), "r", encoding="utf-8") as f:
+                problems = workflow_problems(f.read(), MATRICES)
+            if problems:
+                raise HarnessError("; ".join(problems))
+            chunks, line = github_output(jobs)
+        except (OSError, HarnessError) as err:
             print("harness metadata: %s" % err, file=sys.stderr)
             return 1
-        # matrix / count for the first matrix, matrix2 / count2 for the second, and so on.
-        lines = []
-        for i, chunk in enumerate(chunks):
-            n = "" if i == 0 else str(i + 1)
-            lines.append("matrix%s=%s\n" % (n, json.dumps(matrix_for(chunk), separators=(",", ":"))))
-            lines.append("count%s=%d\n" % (n, len(chunk)))
-        line = "".join(lines)
         out = os.environ.get("GITHUB_OUTPUT")
         if out:
             with open(out, "a", encoding="utf-8") as f:
@@ -300,7 +411,7 @@ def main(argv):
             sys.stdout.write(line)
         print("%d harness jobs in %d matrices: %s" % (len(jobs), len(chunks), ", ".join(str(len(c)) for c in chunks)))
         return 0
-    print(json.dumps([{"id": j.id, "name": j.name, "step": j.step, "script": j.script} for j in jobs], indent=2))
+    print(json.dumps(matrix_for(jobs)["include"], indent=2))
     return 0
 
 

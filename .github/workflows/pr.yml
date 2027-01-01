@@ -6,8 +6,9 @@ on:
 
 jobs:
   # The harness jobs are not written out here. The first job reads every
-  # bin/*/*.ci.json, checks it, and passes the list on as a matrix, so adding a
-  # harness adds its own .ci.json and script and leaves this file alone (#2585).
+  # bin/*/*.ci.json, checks it, and deals the list out to the matrices below, one
+  # job each (bin/ci/harnesses.py, #2585, #2937). A harness adds its own .ci.json and
+  # script and leaves this file alone, until the list needs another matrix.
   harness-discover:
     name: Find the harness jobs
     runs-on: ubuntu-latest
@@ -16,7 +17,6 @@ jobs:
 
     outputs:
       matrix: ${{ steps.discover.outputs.matrix }}
-      count: ${{ steps.discover.outputs.count }}
       matrix2: ${{ steps.discover.outputs.matrix2 }}
       count2: ${{ steps.discover.outputs.count2 }}
 
