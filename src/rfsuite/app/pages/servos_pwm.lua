@@ -195,6 +195,7 @@ local function openEditor(opts, listState, row)
     end,
     toolIcon = "app/gfx/nav/override.png",
     onTool = function(focusFn)
+      local wantDisable = inOverride
       form.openDialog({
         title = inOverride and "@i18n(app.modules.servos.disable_servo_override)@"
           or "@i18n(app.modules.servos.enable_servo_override)@",
@@ -202,13 +203,15 @@ local function openEditor(opts, listState, row)
           or "@i18n(app.modules.servos.enable_servo_override_msg)@",
         buttons = {
           {label = BTN_OK, action = function()
-            if inOverride then
-              disableOverride()
-              inheritedOverride = false
-              for key, field in pairs(runtime.fields) do
-                if key ~= "mid" then field:enable(runtime.loaded) end
+            if wantDisable then
+              if inOverride then
+                disableOverride()
+                inheritedOverride = false
+                for key, field in pairs(runtime.fields) do
+                  if key ~= "mid" then field:enable(runtime.loaded) end
+                end
               end
-            else
+            elseif not inOverride then
               -- The live write below waits for the read; so must the override.
               -- focusFn() runs on this path too: the form loses its focus when a
               -- dialog closes (app/page_runtime.lua's own note on closeDialog),
@@ -302,6 +305,7 @@ openList = function(opts, listState)
     onBack = leaveList,
     toolIcon = "app/gfx/nav/override.png",
     onTool = function(focusFn)
+      local wantDisable = listState.inOverride
       form.openDialog({
         title = listState.inOverride and "@i18n(app.modules.servos.disable_servo_override)@"
           or "@i18n(app.modules.servos.enable_servo_override)@",
@@ -309,12 +313,14 @@ openList = function(opts, listState)
           or "@i18n(app.modules.servos.enable_servo_override_msg)@",
         buttons = {
           {label = BTN_OK, action = function()
-            if listState.inOverride then
-              listState.keeper:stop()
-              publishOverrideAll(servoOverride.OVERRIDE_OFF)
-              listState.inOverride = false
-              bus.publish("msp.request", eeprom.buildWriteMessage())
-            else
+            if wantDisable then
+              if listState.inOverride then
+                listState.keeper:stop()
+                publishOverrideAll(servoOverride.OVERRIDE_OFF)
+                listState.inOverride = false
+                bus.publish("msp.request", eeprom.buildWriteMessage())
+              end
+            elseif not listState.inOverride then
               listState.keeper:start()
               listState.inOverride = true
             end

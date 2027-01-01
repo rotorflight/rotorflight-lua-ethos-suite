@@ -100,6 +100,7 @@ local function openEditor(opts, initialMode)
     end,
     toolIcon = "app/gfx/nav/override.png",
     onTool = function(focusFn)
+      local wantDisable = inOverride
       form.openDialog({
         title = inOverride and "@i18n(app.modules.trim.disable_mixer_override)@"
           or "@i18n(app.modules.trim.enable_mixer_override)@",
@@ -107,11 +108,13 @@ local function openEditor(opts, initialMode)
           or "@i18n(app.modules.trim.enable_mixer_message)@",
         buttons = {
           {label = BTN_OK, action = function()
-            if inOverride then
-              keeper:stop()
-              queueOverride(mixerOverride.OVERRIDE_OFF)
-              inOverride = false
-            else
+            if wantDisable then
+              if inOverride then
+                keeper:stop()
+                queueOverride(mixerOverride.OVERRIDE_OFF)
+                inOverride = false
+              end
+            elseif not inOverride then
               -- The live write below waits for the read; so must the override.
               -- focusFn() runs on this path too: the form loses its focus when a
               -- dialog closes (app/page_runtime.lua's own note on closeDialog),
