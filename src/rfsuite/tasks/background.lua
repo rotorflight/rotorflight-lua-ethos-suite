@@ -27,9 +27,9 @@ local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("
 local bus = requireModule("lib/bus.lua")
 local settingsStore = requireModule("lib/settings_store.lua")
 local armingDisabled = requireModule("lib/msp_arming_disabled.lua")
--- Set by loadSteps below, on the first wakeup.
+-- Set by loadSteps below, on the first wakeup (flight: by startTask()).
 local mspCommon, mspTransportSelect, Scheduler, telemetrySensors, mspQueue, session,
-      audioEvents, statusToasts, scheduler,
+      audioEvents, statusToasts, scheduler, flight,
       taskWatchdog, watchdog
 -- The same 3 s the tool waits for a heartbeat (app/tool.lua's
 -- TASK_STATUS_TIMEOUT): the pipeline is rebuilt at the moment the task would
@@ -114,8 +114,7 @@ end
 --   * the latest request is handed over, read after the load;
 --   * unloadTask() drops the requests and the modules.
 -- Once loaded, a module follows its topic itself and stays loaded until the task unloads.
--- `run` is its job, every `interval` seconds, and `hand` gives it the request; without `hand` it
--- has setTelemetrySensors() and setSettings().
+-- `run` is its job, every `interval` seconds.
 -- Telemetry logging, the CSV log of each flight in LOGS:/rfsuite/telemetry: on by default.
 -- `idle` is what the module is given when its request was taken back while it loaded (the pilot
 -- saved the switch off): the settings that keep it off. A module given nil would take its own
@@ -126,10 +125,9 @@ local optionalLogging = {path = "tasks/logging.lua", job = "logging", interval =
 local optionalSwitches = {path = "tasks/audio_switches.lua", job = "audio_switches", interval = 0.25,
   idle = {switches = {}}}
 -- The Tune Advisor capture: about 47 kB with its codec, and nothing to do before the first disarm
--- after a flight on firmware that has the Tune Advisor. That disarm is its request, see
+-- after a flight on firmware that has the Tune Advisor. That flight is its request, see
 -- noteFlight(). Its job is timed: "session.update" alone may not come again in time.
-local optionalTuneHistory = {path = "tasks/tune_history.lua", job = "tune_history", interval = 0.5,
-  hand = function(module, request) module.start(request) end}
+local optionalTuneHistory = {path = "tasks/tune_history.lua", job = "tune_history", interval = 0.5}
 -- The order in which waiting modules load, one a tick.
 local OPTIONAL = {optionalLogging, optionalSwitches, optionalTuneHistory}
 
@@ -145,30 +143,18 @@ local function onSettingsUpdate(snapshot)
   end
 end
 
--- Until the capture is loaded: its request is the first disarm after a flight, with the aircraft
--- and the time, and it is announced here as the capture announces it ("tune_history.state"). An
--- arm state of nil (link lost) says nothing, so a flight that ends while the link is down counts
--- from the reconnect on. An unknown firmware version keeps the request (a radio started with the
--- model already armed reads it after the disarm): the capture waits for it.
-local flightArmed, flightMcuId = false, nil
+-- Until the capture has taken over, this task keeps lib/tune_flight.lua up to date in its place, and a
+-- flight that waits there is its request. An unknown firmware version keeps the request (a radio
+-- started with the model already armed reads it after the disarm): the capture waits for it.
+local function publishFlight()
+  flight.publish(not flight.pending and "idle" or "reading", flight.mcuId)
+end
 local function noteFlight(snapshot)
-  if optionalTuneHistory.module then return end
-  local request = optionalTuneHistory.pending
-  if snapshot.isArmed == true then
-    request = nil -- the next disarm captures this flight too
-  elseif snapshot.isArmed == false and flightArmed then
-    request = {mcuId = snapshot.mcuId or flightMcuId, at = os.clock()}
-  end
-  if request then
-    -- A test that fails to load is no answer: the capture is loaded, and asks for itself.
-    local ok, support = pcall(requireModule, "lib/tune_advisor_support.lua")
-    if ok and support.supportFor(snapshot.fcVersion) == false then request = nil end
-  end
-  if snapshot.isArmed ~= nil then flightArmed = snapshot.isArmed end
-  flightMcuId = snapshot.mcuId
-  local changed = (request == nil) ~= (optionalTuneHistory.pending == nil)
-  optionalTuneHistory.pending = request
-  if changed then bus.publish("tune_history.state", request and "reading" or "idle") end
+  if flight.taken then return end
+  flight.note(snapshot)
+  if flight.support == false then flight.pending = false end
+  optionalTuneHistory.pending = flight.pending or nil
+  publishFlight()
 end
 
 -- The active model's receiver protocol (S.Port <-> CRSF/ELRS) can change
@@ -441,7 +427,7 @@ local LOAD_INSTRUCTION_LIMIT = 50
 local function loadOptional()
   for i = 1, #OPTIONAL do
     local entry = OPTIONAL[i]
-    if entry.pending then
+    if entry.pending and not entry.module then
       if getInstructionsUsage and getInstructionsUsage() >= LOAD_INSTRUCTION_LIMIT then return end
       -- Load first: a failed load keeps the request, so a later tick tries again.
       local ok, module = pcall(requireModule, entry.path)
@@ -457,9 +443,7 @@ local function loadOptional()
       -- pending means the settings no longer ask for the module, and it gets its idle settings.
       local request = entry.pending
       entry.pending = nil
-      if entry.hand then
-        entry.hand(module, request)
-      else
+      if entry.idle then
         module.setTelemetrySensors(telemetrySensors)
         module.setSettings(request or entry.idle)
       end
@@ -548,6 +532,7 @@ local function onAppState(state)
 end
 
 local function startTask()
+  flight = requireModule("lib/tune_flight.lua") -- onSessionUpdate() needs it
   started = true
   -- Before the modules: a request published while they load is held, not lost.
   bus.subscribe("settings.update", onSettingsUpdate)
@@ -567,9 +552,8 @@ local function unloadTask()
   bus.unsubscribe("msp.request", onMspRequest)
   bus.unsubscribe("app.state", onAppState)
   bus.unsubscribe("session.update", onSessionUpdate)
-  flightArmed, flightMcuId = false, nil
   -- Retained: a page opened later must not wait for a capture that is gone.
-  if optionalTuneHistory.module or optionalTuneHistory.pending then bus.publish("tune_history.state", "idle") end
+  if flight then flight.reset() end
   luacPass = nil
   luacListing = nil
   for i = 1, #OPTIONAL do
@@ -599,7 +583,7 @@ local function unloadTask()
   if bus.detachCapture then bus.detachCapture(capturedSubscriptions, capturedKeys) end
   for i = #pendingMspRequests, 1, -1 do pendingMspRequests[i] = nil end
   mspCommon, mspTransportSelect, Scheduler, telemetrySensors, mspQueue, session = nil, nil, nil, nil, nil, nil
-  audioEvents, statusToasts, scheduler = nil, nil, nil
+  audioEvents, statusToasts, scheduler, flight = nil, nil, nil, nil
   taskWatchdog, watchdog, simSensors, stackProbe = nil, nil, nil, nil
   transport, protocol, moduleNumber = nil, nil, nil
   lastTaskStatusAt, lastMemoryLogAt = nil, nil

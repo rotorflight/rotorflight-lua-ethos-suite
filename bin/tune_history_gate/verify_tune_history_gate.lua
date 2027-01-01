@@ -15,13 +15,14 @@
 --             the flight is saved;
 --   linkloss  the flight ends while the link is down: saved after the reconnect;
 --   other     the flight's aircraft is gone before the capture is loaded and another one connects:
---             nothing is asked of that one, and the flight is saved when the first is back;
+--             nothing is asked of that one, its page does not wait, neither before the load nor
+--             behind it, and the flight is saved when the first is back;
 --   wait      no tick has room for 4 s: the first request still goes out 5 s behind the disarm;
 --   rearm     no tick has room, and the model is armed again: the request is dropped and taken
 --             back ("idle"), and the next disarm loads the capture;
 --   retry     the first load fails: reported once, a later tick loads it, the flight is saved;
---   support   the first load of the version test fails: the flight is saved all the same, without
---             another snapshot;
+--   ahead     telemetry logging, which loads before the capture, fails at every try: reported once,
+--             and the flight is saved all the same;
 --   unload    a disarm waits for room when the task is unloaded: the request does not survive, and
 --             no page is left waiting ("idle");
 --   switch    a model switch after the load: its job is there once.
@@ -51,7 +52,7 @@ if not CASE then
   while arg[first - 1] ~= nil do first = first - 1 end
   local interpreter = arg[first] or "lua5.4"
   local script = debug.getinfo(1, "S").source:sub(2)
-  local cases = {"ground", "flight", "old", "late", "linkloss", "other", "wait", "rearm", "retry", "support",
+  local cases = {"ground", "flight", "old", "late", "linkloss", "other", "wait", "rearm", "retry", "ahead",
     "unload", "switch"}
   local failures = 0
   for _, case in ipairs(cases) do
@@ -117,8 +118,8 @@ table.insert(H.chunkWrappers, function(path, chunk)
     end
   end
   local planted = CASE == "retry" and "tasks/tune_history%.lua$"
-    or CASE == "support" and "lib/tune_advisor_support%.lua$"
-  if planted and path:match(planted) and plantedFailures == 0 then
+    or CASE == "ahead" and "tasks/logging%.lua$"
+  if planted and path:match(planted) and (plantedFailures == 0 or CASE == "ahead") then
     return function()
       plantedFailures = plantedFailures + 1
       error("planted load failure", 0)
@@ -126,12 +127,12 @@ table.insert(H.chunkWrappers, function(path, chunk)
   end
   return chunk
 end)
-local FAILED_LINE = "loading tasks/tune_history.lua failed"
+local FAILED_LINE = "loading tasks/" .. (CASE == "ahead" and "logging" or "tune_history") .. ".lua failed"
 H.watchPrint(FAILED_LINE)
 H.watchPrint("[scheduler]")
 H.watchPrint("[bus]")
 
-H.settings = {general = {telemetry_logging = false}}
+H.settings = {general = {telemetry_logging = CASE == "ahead"}}
 H.useCrsf()
 H.linkUp = false
 assert(loadfile("main.lua"))().init()
@@ -279,6 +280,12 @@ elseif CASE == "other" then
   check("no tick has room: not loaded yet", not captureLoaded())
   session(nil, nil, nil, false)
   session(false, NEW, "B")
+  check("the other aircraft's page does not wait, before the load too", state == "idle", tostring(state))
+  session(nil, nil, nil, false)
+  session(false, NEW, "A")
+  check("the first one's does", state == "reading" and not captureLoaded(), tostring(state))
+  session(nil, nil, nil, false)
+  session(false, NEW, "B")
   room()
   seconds(10)
   check("loaded, and the other aircraft is not asked for the flight", captureLoaded() and asked == 0, asked .. " reads")
@@ -312,16 +319,23 @@ elseif CASE == "rearm" then
   check("and the request is dropped", not captureLoaded())
   session(false, NEW, "A")
   checkSaved("A")
-elseif CASE == "retry" or CASE == "support" then
+elseif CASE == "retry" then
   session(true, NEW, "A")
   session(false, NEW, "A")
   seconds(0.5)
   check("the planted failure was hit once", plantedFailures == 1, plantedFailures .. " failures")
-  if CASE == "retry" then
-    check("it is reported once", H.watched(FAILED_LINE) == 1, H.watched(FAILED_LINE) .. " lines")
-  end
+  check("it is reported once", H.watched(FAILED_LINE) == 1, H.watched(FAILED_LINE) .. " lines")
   check("the capture is loaded", captureLoaded())
   checkSaved("A")
+elseif CASE == "ahead" then
+  session(true, NEW, "A")
+  session(false, NEW, "A")
+  seconds(0.5)
+  check("the capture is loaded behind the one that fails", captureLoaded())
+  checkSaved("A")
+  check("telemetry logging never loaded", plantedFailures > 1 and not loaded("tasks.logging"),
+    plantedFailures .. " failures")
+  check("and that is reported once", H.watched(FAILED_LINE) == 1, H.watched(FAILED_LINE) .. " lines")
 elseif CASE == "unload" then
   session(true, NEW, "A")
   noRoom()

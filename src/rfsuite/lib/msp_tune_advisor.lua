@@ -276,7 +276,7 @@ function msp_tune_advisor.buildClearMessage(onDone, onError)
 end
 
 -- Whether the FC's firmware has these commands, by its version
-msp_tune_advisor.supportFor = requireModule("lib/tune_advisor_support.lua").supportFor
+msp_tune_advisor.supportFor = requireModule("lib/tune_flight.lua").supportFor
 
 package.loaded["rfsuite.lib.msp_tune_advisor"] = msp_tune_advisor
 return msp_tune_advisor

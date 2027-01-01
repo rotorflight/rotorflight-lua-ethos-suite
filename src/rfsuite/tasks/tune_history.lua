@@ -62,8 +62,9 @@
 -- the arm state, link and aircraft.
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 local bus = requireModule("lib/bus.lua")
--- The codecs and history store are loaded when the first session update needs
--- the firmware gate and when a flight is actually saved, not at boot. They are
+local flight = requireModule("lib/tune_flight.lua")
+-- The codecs and history store are loaded when the first request goes out and
+-- when a flight is actually saved, not with this task. They are
 -- looked up in package.loaded on every use rather than kept in upvalues: the
 -- Tune Advisor page frees the ones it loaded when it closes, and a copy held
 -- here would then stay in RAM beside the one the page loads on its next visit.
@@ -83,10 +84,7 @@ local RETRY_SECONDS = 5           -- after a link error, before asking again
 local MAX_FAILURES = 3            -- link errors per disarm before waiting for the next one
 local MAX_SAVE_FAILURES = 3       -- failed history writes per disarm before waiting for the next one
 
-local lastArmed = nil             -- last known arm state; a link loss (nil) keeps it
-local pending = false             -- a disarm has not been captured yet
 local clearPending = false        -- saved, the FC not cleared yet
-local pendingMcu = nil            -- the FC of the aircraft that was disarmed: where its flight is read
 local clearMcu = nil              -- the FC whose saved flight is not cleared yet: where the clear goes
 local busy = false                -- a request is out
 local refusedOnFc = false         -- the FC holds a flight this layout refused: no clear, it would erase that flight
@@ -98,37 +96,19 @@ local capture = {mcuId = nil, modelName = nil, replies = {}, settings = {}, flow
 -- The latest session snapshot's fields this task reads, copied rather than
 -- holding on to the snapshot table
 local link = {armed = nil, connected = false, mcuId = nil, mcuIdReady = false, apiVersionSupported = nil, craftName = nil,
-  fcVersion = nil, support = nil, pidProfile = nil, rateProfile = nil}
+  pidProfile = nil, rateProfile = nil}
 local lastSaved = {}              -- by mcuId: the last flight saved (heldOf), until a clear for it is answered
 local held = {}                   -- by mcuId: the last flight saved (heldOf), until a clear for it is answered or a new link
-local state = nil                 -- last "tune_history.state" published
-local pendingVersion = nil        -- firmware version whose advisor support is not resolved yet
-local versionPending = false
 
 local function publishState()
-  local now
-  if lastArmed ~= false then
-    now = "idle"
-  elseif pending then
-    now = nextAt == math.huge and "failed" or "reading"
+  if flight.pending then
+    flight.publish(nextAt == math.huge and "failed" or "reading", flight.mcuId)
   elseif refusedOnFc then
-    now = "unread"
+    flight.publish("unread")
   elseif clearPending and nextAt ~= math.huge then
-    now = "reading"
+    flight.publish("reading", clearMcu)
   else
-    now = "idle"
-  end
-  if now == "reading" and link.mcuIdReady and link.mcuId then
-    -- A capture or clear belongs to the FC of the aircraft that was disarmed.
-    -- Another connected aircraft's page reads its history and probes firmware
-    -- instead of waiting for an aircraft that is not there.
-    local target
-    if pending then target = pendingMcu else target = clearMcu end
-    if target and target ~= link.mcuId then now = "idle" end
-  end
-  if now ~= state then
-    state = now
-    bus.publish("tune_history.state", now)
+    flight.publish("idle")
   end
 end
 
@@ -217,14 +197,14 @@ local function handleError(reason, refused)
   if reason == true then
     clearReplies()
     busy = false
-    pending = false
+    flight.pending = false
     clearPending = false
     return
   end
   if refused then
     clearReplies()
     busy = false
-    pending = false
+    flight.pending = false
     refusedOnFc = true
     print("[tune_history] reply refused, flight not captured: " .. tostring(reason))
     return
@@ -471,7 +451,7 @@ local function finishCapture()
     bus.publish("tune_history.saved", mcuId)
   end
   clearReplies()
-  pending = false
+  flight.pending = false
   if seconds > 0 then
     clearPending = true
     clearMcu = mcuId
@@ -528,24 +508,24 @@ local function advance()
   -- Firmware without the Tune Advisor (issue #2579): nothing is sent, and a flight
   -- waiting for capture is dropped. A version not known yet waits, and keeps the
   -- flags, so a flight still in the FC is captured once the version is known.
-  if link.support == false then
-    pending = false
+  if flight.support == false then
+    flight.pending = false
     clearPending = false
     return
   end
-  if link.support ~= true then return end
+  if flight.support ~= true then return end
   -- session.mcuId is kept across a disconnect for the held flight. Until this
   -- connection's UID handshake answers, it can still be the previous FC's, so
   -- nothing is read or cleared against it before then.
   if not link.mcuIdReady then return end
-  if not (pending or clearPending) or busy or link.armed ~= false or link.connected ~= true then return end
+  if not (flight.pending or clearPending) or busy or link.armed ~= false or link.connected ~= true then return end
   if not link.mcuId or link.apiVersionSupported == false then return end
   if os.clock() < nextAt then return end
 
-  if pending then
+  if flight.pending then
     -- The flight is in the FC of the aircraft that was disarmed. Another aircraft
     -- connected in between does not hold it, so the read waits for this one.
-    if pendingMcu and link.mcuId ~= pendingMcu then return end
+    if flight.mcuId and link.mcuId ~= flight.mcuId then return end
     -- Another aircraft since the last answer: its axes, not these
     if #capture.replies > 0 and capture.mcuId ~= link.mcuId then clearReplies() end
     if #capture.replies == 0 then
@@ -568,37 +548,17 @@ local function advance()
   end
 end
 
--- Resolves advisor support for the version seen in the last session update.
--- Kept separate from onSessionUpdate so wakeup() can retry if the lazy load
--- raises before the version is committed.
-local function resolveSupport()
-  if not versionPending then return end
-  local version = pendingVersion
-  local support = ensureTuneAdvisor().supportFor(version)
-  link.fcVersion = version
-  link.support = support
-  versionPending = false
-end
-
--- A flight ended on this aircraft: its FC holds the flight, whatever is connected later.
-local function disarmed(mcuId, at)
-  pending = true
-  pendingMcu = mcuId
+-- A flight has ended (flight.note): its capture begins.
+local function begin()
   failures = 0
   saveFailures = 0
   clearReplies()
-  nextAt = at + START_SECONDS
+  nextAt = flight.at + START_SECONDS
 end
 
 local function onSessionUpdate(snapshot)
   if not snapshot then return end
-  local armed = snapshot.isArmed
-  if armed == true then
-    pending = false               -- the next disarm captures this flight too
-  elseif armed == false and lastArmed == true then
-    disarmed(snapshot.mcuId or link.mcuId, os.clock())
-  end
-  if armed ~= nil then lastArmed = armed end
+  if flight.note(snapshot) then begin() end
   -- A new link: a fresh pack restarted the FC, which the radio cannot tell from
   -- the same one, so no saved flight is taken to be held in its next reading
   if snapshot.connected == true and link.connected ~= true then
@@ -609,7 +569,7 @@ local function onSessionUpdate(snapshot)
   if capture.flown ~= nil and (snapshot.pidProfile ~= link.pidProfile or snapshot.rateProfile ~= link.rateProfile) then
     capture.profilesChanged = true
   end
-  link.armed = armed
+  link.armed = snapshot.isArmed
   link.connected = snapshot.connected
   link.pidProfile = snapshot.pidProfile
   link.rateProfile = snapshot.rateProfile
@@ -617,35 +577,27 @@ local function onSessionUpdate(snapshot)
   link.mcuIdReady = snapshot.handshake and snapshot.handshake.mcuId == true or false
   link.apiVersionSupported = snapshot.apiVersionSupported
   link.craftName = snapshot.craftName
-  if snapshot.fcVersion ~= link.fcVersion then
-    -- Resolve support before committing either field, keeping the version
-    -- until it does: if the lazy load raises, wakeup() retries rather than
-    -- capture staying blocked until another session update arrives.
-    pendingVersion = snapshot.fcVersion
-    versionPending = true
-  end
-  resolveSupport()
-
   advance()
   publishState()
 end
 
--- tasks/background.lua's scheduler, every 0.5 s
+-- tasks/background.lua's scheduler, every 0.5 s. The first call takes over the flight that waits in
+-- lib/tune_flight.lua and subscribes, which replays the latest snapshot: here and not while this file
+-- loads, so that a load has no effect, and a call that Ethos ends at the instruction limit is simply
+-- made again.
+local subscribed = false
 local function wakeup()
-  resolveSupport()
+  if not subscribed then
+    busy = false
+    if flight.pending then begin() end
+    flight.taken = true
+    bus.unsubscribe("session.update", onSessionUpdate)
+    bus.subscribe("session.update", onSessionUpdate)
+    subscribed = true
+    return
+  end
   advance()
   publishState()
 end
 
--- tasks/background.lua loads this task only at the first disarm after a flight and hands over that
--- disarm: {mcuId, at}, or nil when the model was armed again meanwhile. Taken before the
--- subscription, which replays the latest snapshot.
-local function start(firstDisarm)
-  if firstDisarm then
-    disarmed(firstDisarm.mcuId, firstDisarm.at)
-    lastArmed = false
-  end
-  bus.subscribe("session.update", onSessionUpdate)
-end
-
-return {wakeup = wakeup, start = start}
+return {wakeup = wakeup}
