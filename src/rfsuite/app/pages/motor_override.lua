@@ -402,7 +402,14 @@ local function open(opts)
       if pendingConfirm ~= nil then
         local enabled = pendingConfirm
         pendingConfirm = nil
-        openConfirm(enabled == true)
+        if enabled then
+          openConfirm(true)
+        else
+          -- Switching off asks nothing: handing the motor back needs no question, and the
+          -- Configurator does not ask either (#2971). It runs on this tick, as the question does.
+          stopOverride()
+          refreshEnabled()
+        end
         return
       end
 

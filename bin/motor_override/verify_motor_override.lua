@@ -916,6 +916,26 @@ do
     "motor 1 = " .. tostring(first) .. " after enabling, expected 0")
 end
 
+out("part J: switching off asks nothing, and hands the motor back (#2971)")
+do
+  -- The Configurator releases the override on switch-off without a question; the radio
+  -- asked, and the pilot could be left behind a dialog with the throttle still held (#2971).
+  local page = openPage(nil)
+  loadPage(page, 2)
+  confirmOverride(page, 40)
+  run(page, 0.3)
+  check("the override is running before the switch is turned off", liveMotor() ~= nil)
+  local dialogsBefore = #dialogs
+  touch(overrideSwitch(), false)
+  page.tick()
+  check("switching off opens no dialog", #dialogs == dialogsBefore,
+    "opened " .. tostring(#dialogs - dialogsBefore) .. " dialog(s)")
+  check("switching off hands the motor back on that tick", lastValueFor(0) == 0,
+    "motor 1 = " .. tostring(lastValueFor(0)))
+  check("the switch reads off afterwards", overrideSwitch().getter() == false)
+  page.dispose()
+end
+
 -- ── self-test ──────────────────────────────────────────────────────────────
 
 local selfTest = false
@@ -1124,6 +1144,22 @@ if selfTest then
     check("the arming release gate goes red without the handling",
       lastValueFor(0) ~= nil and lastValueFor(0) ~= 0,
       "motor 1 = " .. tostring(lastValueFor(0)) .. " after arming")
+  end
+
+  do
+    -- The question on switch-off, as before the fix.
+    local page = openPage(splicePage(
+      "          stopOverride()\n          refreshEnabled()\n        end\n        return",
+      "          openConfirm(false)\n        end\n        return"))
+    loadPage(page, 2)
+    confirmOverride(page, 40)
+    run(page, 0.3)
+    local dialogsBefore = #dialogs
+    touch(overrideSwitch(), false)
+    page.tick()
+    check("the switch-off gate goes red with the question back", #dialogs > dialogsBefore,
+      "the spliced page opened no dialog on switch-off")
+    page.dispose()
   end
 end
 
