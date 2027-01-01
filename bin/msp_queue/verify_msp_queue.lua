@@ -173,6 +173,7 @@ local function newMessage(cmd, opts)
     isWrite = opts.isWrite,
     maxRetries = opts.maxRetries,
     retryDelay = opts.retryDelay,
+    noLateHold = opts.noLateHold,
     replies = {},
     errors = {},
   }
@@ -683,6 +684,27 @@ do
     #follower.replies == 1 and follower.replies[1][1] == 9,
     "replies=" .. #follower.replies .. " first=" .. tostring(follower.replies[1] and follower.replies[1][1]))
 end
+
+-- #2964: a write answered by a bare acknowledgement (noLateHold) is not held back once it
+-- is lost. The next write with its command goes out as soon as the lost one is given up.
+-- Without the flag the same sequence holds that write for a full reply window.
+local function lostWriteThenFollower(noLateHold)
+  local rig = newRig()
+  local lost = newMessage(0x1E, { maxRetries = 0, noLateHold = noLateHold })
+  rig.queue:add(lost)
+  rig.tick() -- sent, the reply never comes
+  rig.jump(0.9)
+  rig.tick() -- given up at the end of its window
+  local follower = newMessage(0x1E, {})
+  rig.queue:add(follower)
+  rig.tick()
+  return framesForCommand(rig.transport.sent, 0x1E)
+end
+
+check("a lost write with noLateHold does not hold the next write with its command",
+  lostWriteThenFollower(true) == 2, "frames=" .. lostWriteThenFollower(true))
+check("a lost write without noLateHold still holds the next write (#2738)",
+  lostWriteThenFollower(nil) == 1, "frames=" .. lostWriteThenFollower(nil))
 
 -- A request that was retired unanswered may still be answered once it is
 -- late. The next request with that command waits, the same way.

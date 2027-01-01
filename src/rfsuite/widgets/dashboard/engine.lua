@@ -238,7 +238,8 @@ local function drainPendingTypes(maxCount)
   end
 
   local processed = 0
-  while pendingTypeCursor <= count and processed < maxCount do
+  -- Not `count`: Ethos can pause this load and call reset() meanwhile, by a tool that opens.
+  while pendingTypeCursor <= #pendingTypeQueue and processed < maxCount do
     loadObjectType(pendingTypeQueue[pendingTypeCursor])
     pendingTypeCursor = pendingTypeCursor + 1
     processed = processed + 1
@@ -395,7 +396,10 @@ local function wakeOne(rect)
   if not box then return true end
   local object = box.type and loadObjectType(box.type)
   if not object then
-    if box.type then passHasUnwoken = true end
+    if box.type then
+      passHasUnwoken = true
+      box._dashboardFailed = "no box of the type " .. tostring(box.type)
+    end
     return true
   end
   if object.wakeup then
@@ -407,6 +411,7 @@ local function wakeOne(rect)
     if not ok then
       if isInstructionBudgetError(result) then return false, result end
       print("[dashboard] object wakeup failed: " .. tostring(result))
+      box._dashboardFailed = tostring(result)
     elseif result == false then
       passHasUnwoken = true
       return true
@@ -542,6 +547,12 @@ local function paintShellObjects()
   for _, rect in ipairs(boxRects) do drawBoxShell(rect) end
 end
 
+-- A box that fills half of the window or more drew nothing: next to nothing is left of the layout then.
+-- dashboard.lua decides what becomes of it.
+local function noteFailedBox(widget, rect, err)
+  if widget and rect.w * rect.h * 2 >= preparedW * preparedH then widget.themeBoxError = tostring(err) end
+end
+
 local function paintObjects(widget)
   local startIndex = widget and widget.dashboardPaintRetryIndex or 1
   if startIndex < 1 then startIndex = 1 end
@@ -578,6 +589,7 @@ local function paintObjects(widget)
     local rect = boxRects[i]
     local box = rect.box
     if widget then widget.dashboardPaintRetryIndex = i end
+    if box and box._dashboardFailed then noteFailedBox(widget, rect, box._dashboardFailed) end
     -- Also any box whose wakeup() has not actually run (see wakeOne()): its
     -- object would paint from a cache that was never built, which most
     -- objects draw as nothing at all.
@@ -597,6 +609,7 @@ local function paintObjects(widget)
             return false
           end
           print("[dashboard] object paint failed: " .. tostring(err))
+          noteFailedBox(widget, rect, err)
         end
       end
     end

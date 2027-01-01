@@ -67,7 +67,8 @@ Rotorflight dashboard themes and objects are organized under:
 * **System**: `SCRIPTS:/rfsuite/widgets/dashboard/themes/<themename>/`
 * **User**:   `SCRIPTS:/rfsuite.user/dashboard/<themename>/`
 
-User themes override system themes of the same name and are safe from package updates.
+A user theme is a choice of its own beside a system theme of the same name, with its own settings. Package updates leave it
+alone. What it can rely on is in [dashboard-theme-contract.md](dashboard-theme-contract.md).
 
 ---
 

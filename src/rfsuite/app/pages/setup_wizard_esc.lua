@@ -76,7 +76,14 @@ local function new(wiz)
   -- The spin's own run time: from the Spin press to Stop or SPIN_SECONDS later. The motor
   -- holds of the calibration do not count as a spin.
   local spinUntil = 0
-  local function isSpinning() return os.clock() < spinUntil end
+  -- The ring turns while the spin's own timer runs and the motor is really held. A release from
+  -- anywhere (Stop, Back, the step list's tool button) stops the ring at once (#3016).
+  local function isSpinning() return os.clock() < spinUntil and wiz.motorRunning() end
+  -- Ends the spin: the motor is released and the ring stops with it.
+  local function endSpin()
+    wiz.releaseMotor()
+    spinUntil = 0
+  end
 
   -- The protocol is read once per visit; PWM is the only one that calibrates.
   local loaded, loadFailed = false, false
@@ -272,13 +279,16 @@ local function new(wiz)
         wiz.rebuild()
       end},
       {answer = T.stopBtn, press = function()
-        wiz.releaseMotor()
-        spinUntil = 0
+        endSpin()
         wiz.rebuild()
       end},
     }
     local field = scr:checks(rows)
-    local rowField = scr:row(function() go(pwm and "calibrate" or "prepare") end)
+    local rowField = scr:row(function()
+      -- Back ends the spin as Stop does, so the motor is not left running to its timer (#3016).
+      endSpin()
+      go(pwm and "calibrate" or "prepare")
+    end)
     return field or rowField
   end
 

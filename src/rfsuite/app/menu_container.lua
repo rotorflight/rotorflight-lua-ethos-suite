@@ -687,8 +687,10 @@ function menu_container.openTarget(nav, menus, rootEntries, target, setEventHand
     openBack(nil)
     return
   end
+  -- A jump leaves no root frame on the stack: Back from it leaves the tool
+  -- (goBack's empty-stack case, as on the root), so the dashboard is on screen
+  -- again at once instead of after a second Back.
   if entry.menuId then
-    nav.push(nil)
     openBack(entry.menuId)
     return
   end
@@ -696,9 +698,18 @@ function menu_container.openTarget(nav, menus, rootEntries, target, setEventHand
     openBack(nil)
     return
   end
-  nav.push(nil)
   local function back()
-    local _, parent = nav.pop()
+    local hadFrame, parent = nav.pop()
+    if not hadFrame then
+      -- The page's Info button asked for Info on the way out (app/header.lua). With no
+      -- frame to return to, the root is built and it opens Info, as on every screen.
+      if header.infoRequestPending() then
+        openBack(nil)
+        return
+      end
+      system.exit()
+      return
+    end
     openBack(parent)
   end
   openLeafPage(entry.script, back, {
