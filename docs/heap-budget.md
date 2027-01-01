@@ -55,6 +55,14 @@ Measured on the PC with Lua 5.4.6 on commit `03d72847` (before #3020) by adding 
 | 60 | 938.0 kB | +5.5 kB | +0.0 kB |
 
 - The absolute scene values step by 32 kB, once, between 10 and 20 extra strings. They stay flat from 20 to 60.
-- The second-tour growth and the ten-times check do not move with the step. On Lua 5.4.6 the second-tour check does not need a padding or a separate process.
+- The second-tour growth did not move with that step in these six layouts. It does depend on the harness itself: after the per-page window below was added, the same code on Windows Lua 5.4.6 read +7.0 kB, against +5.5 kB before. The second tour keeps its limit of 8 kB, but a change to the harness moves it.
 - The background scene keeps its step. Its limit has to cover one step, as set in `verify_heap_budget.lua`.
-- Lua 5.4.8 is not measured here. The issue asks for it, so #2986 stays open until that run exists.
+
+### Lua 5.4.8 (#2986)
+
+Built from the lua.org source on WSL (Debian, `make linux`). The interpreter sources match the GitHub tag `v5.4.8` byte for byte, except `luac.c`, which the GitHub archive does not carry and which the interpreter does not use.
+
+- With the harness as it was, "no page leaves more behind on every visit" failed on `app/pages/setup_wizard.lua` with +1.3 kB against a limit of 1 kB, on both runs. The same layouts on 5.4.6 pass. The value does not depend on the number of strings.
+- Measured on `setup_wizard` after visits 2, 6, 10 and 14 in one run: 1788.1, 1789.2, 1789.3, 1789.3 kB on 5.4.8 (the jump is the first few visits settling, then flat), against 1796.1 kB flat on 5.4.6. No growth that continues, so this is not a leak.
+- The harness now looks at four more visits when a page grows in the first window (visits 3 to 7). A page that settles later passes; a page that keeps growing still fails. With it, 5.4.8 passes 18 of 18, and the self-test still catches the planted leak. Under 5.4.8 the second tour reads +0.3 kB and the background task 935.5 kB.
+- Open: the comparison of all layouts under 5.4.8 beyond the single setup-wizard run above.
