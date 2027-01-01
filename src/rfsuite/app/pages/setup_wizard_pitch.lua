@@ -255,13 +255,11 @@ local function new(wiz)
         indexes[1] = activeIndex
       end
       local reads = {}
-      for _, index in ipairs(indexes) do
-        -- Always select before reading: the FC is on the profile read before this one, so an
-        -- unselected active profile would read its neighbour's rates (#2995).
-        reads[#reads + 1] = selectStep(index)
-        reads[#reads + 1] = readStep(index)
+      -- A profile is selected before it is read, unless the FC is already on it (#2995).
+      for _, s in ipairs(R.readPlan(indexes, activeIndex)) do
+        if s.op == "select" then reads[#reads + 1] = selectStep(s.index)
+        else reads[#reads + 1] = readStep(s.index) end
       end
-      reads[#reads + 1] = selectStep(activeIndex)
       chain(reads, function(read)
         if not read then
           loadFailed = true
@@ -557,7 +555,9 @@ local function new(wiz)
   local function buildFull(back, forwardSpec)
     local rows = {}
     local actual = false
-    for _, index in ipairs(indexes) do
+    -- No rows while the reads are in flight: a row edited then would write to a profile the
+    -- read chain has not yet confirmed (#2995).
+    for _, index in ipairs(loaded and indexes or {}) do
       if tunings[index] and R.collectiveSettable(tunings[index]) then
         rows[#rows + 1] = {label = string.format(T.profileFmt, index + 1), number = {0, FULL_MAX,
           function() return fullTenths(index) end,

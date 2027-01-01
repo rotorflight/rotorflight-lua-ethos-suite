@@ -8,16 +8,16 @@
 -- type only. On Actual the same rcRates_4 byte does not mean degrees, so a write there doubles the pitch.
 --
 -- Run it (from the repository root):
---     lua5.4 bin/setup_wizard_rates/verify_setup_wizard_rates.lua
+--     lua5.4 bin/wizard_profile_read/verify_wizard_profile_read.lua
 --
 -- It checks the gate in src/rfsuite/lib/setup_wizard_rates.lua, then drives the real
 -- src/rfsuite/app/pages/setup_wizard_pitch.lua to its full-stick page. The UI, bus and MSP modules are
--- stubs; a simulated flight controller has two rate profiles: the first on Rotorflight, the second on
--- Actual (with a different rcRates_4, so a write to it shows). It pins:
+-- stubs; a simulated flight controller has three Rotorflight rate profiles, the middle one active.
+-- It pins:
 --   1. the Rotorflight rates type is 6, so a nil constant cannot pass the gate;
 --   2. the gate allows the Rotorflight type only;
---   3. the full-stick page lists one row, for the Rotorflight profile, and shows the Actual note;
---   4. every row writes only its own profile: the Actual profile's rcRates_4 is left alone.
+--   3. the full-stick page is reached;
+--   4. one row per rate profile, each showing that profile's own collective (#2995).
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source

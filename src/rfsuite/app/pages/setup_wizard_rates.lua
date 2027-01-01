@@ -193,13 +193,11 @@ local function new(wiz)
         indexes[1] = activeIndex
       end
       local reads = {}
-      for _, index in ipairs(indexes) do
-        -- Always select before reading: the FC is on the profile read before this one, so an
-        -- unselected active profile would read its neighbour's rates (#2995).
-        reads[#reads + 1] = selectStep(index)
-        reads[#reads + 1] = readStep(index)
+      -- A profile is selected before it is read, unless the FC is already on it (#2995).
+      for _, s in ipairs(R.readPlan(indexes, activeIndex)) do
+        if s.op == "select" then reads[#reads + 1] = selectStep(s.index)
+        else reads[#reads + 1] = readStep(s.index) end
       end
-      reads[#reads + 1] = selectStep(activeIndex)
       chain(reads, function(read)
         if not read then
           loadFailed = true
@@ -230,7 +228,16 @@ local function new(wiz)
       if activeIndex ~= index then steps[#steps + 1] = selectStep(index) end
       steps[#steps + 1] = writeStep(index, o)
       if activeIndex ~= index then steps[#steps + 1] = selectStep(activeIndex) end
-      chain(steps)
+      -- A failed step stops the chain with the FC possibly on `index`: select the active
+      -- profile again, as finishBusy does for a failed style write (#2995).
+      chain(steps, function(ok)
+        if ok then tunings[index] = R.copy(o) end
+        if ok == false then
+          failedWrite = true
+          backToActive()
+        end
+        wiz.rebuild()
+      end)
     end)
     local steps = {}
     if activeIndex ~= index then steps[#steps + 1] = selectStep(index) end
