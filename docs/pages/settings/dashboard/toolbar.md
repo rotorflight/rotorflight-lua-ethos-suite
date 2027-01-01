@@ -39,8 +39,9 @@ Each position can hold any of these:
 - A single page of the suite: **PIDs**, **Rates**, **Tune Advisor**, **Governor**,
   **Modes**, **Adjustments**, **Battery settings**, **Blackbox status**.
 
-A page opens on top of the main menu, so Back returns to the main menu, as it
-does after opening a page from the menu.
+A page or submenu opened from a tile does not go through the main menu. Back
+leaves the tool and shows the dashboard that started the jump, so one Back is
+enough. Opening a page from the main menu is unchanged.
 
 A page tile obeys the same rules as its entry in the menu. It is greyed out until
 the flight controller answers, and the pages that change the flight controller are
