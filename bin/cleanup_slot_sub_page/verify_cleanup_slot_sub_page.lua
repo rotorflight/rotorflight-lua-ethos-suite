@@ -6,20 +6,23 @@
 --     lua5.4 bin/cleanup_slot_sub_page/verify_cleanup_slot_sub_page.lua --self-test
 --
 -- What it drives: the real src/rfsuite/app/page_runtime.lua. The host is modelled on
--- app/tool.lua: one cleanup slot, set through a callable whose current() reads it back, and
--- closed the way the tool closes (the slot is cleared, then its handler runs). The sub-page
--- runtime is built on the same options, as app/pages/servos_pwm.lua builds its editor.
+-- app/tool.lua: one cleanup slot, whose setter returns the handler it replaces, and closed the
+-- way the tool closes (the slot is cleared, then its handler runs). The sub-page runtime is
+-- built on the same options, as app/pages/servos_pwm.lua builds its editor.
 --
 -- It pins:
 --   1. the sub-page's dispose (Back to the list) gives the slot back to the list's handler;
 --   2. closing the tool from the sub-page runs the list's handler once, after the sub-page's
---      own teardown;
+--      own teardown, and leaves the slot empty;
+--   2b. a sub-page whose teardown raises still lets the list's handler run; the error reaches
+--      the host;
 --   3. closing the tool from a list with no sub-page still runs the list's handler once;
 --   4. a page with no parent still tears down on close, and leaves the slot empty;
---   5. app/tool.lua exposes the slot read-back that the runtime needs (source check).
+--   5. app/tool.lua's setter returns the handler it replaces, and the setup wizard empties its
+--      slot on dispose (source checks).
 --
--- --self-test takes the slot hand-back out of dispose, the chained parent call out of the
--- close handler, and the read-back out of cleanupParentOf, and requires the matching checks
+-- --self-test takes each piece out of page_runtime.lua (the hand-back, the parent capture, the
+-- chained parent call, the guarded teardown, the slot clear on close), and requires the matching checks
 -- to go red.
 
 local function scriptDir()
@@ -268,6 +271,7 @@ end
 
 local PAGE_PATH = ROOT .. "/src/rfsuite/app/page_runtime.lua"
 local TOOL_PATH = ROOT .. "/src/rfsuite/app/tool.lua"
+local WIZARD_PATH = ROOT .. "/src/rfsuite/app/pages/setup_wizard.lua"
 
 local function readFile(path)
   local f = assert(io.open(path, "rb"), "cannot open " .. path .. " (run from the repository root)")
@@ -276,8 +280,8 @@ local function readFile(path)
   return (s:gsub("\r\n", "\n"))
 end
 
---- The host's options. The cleanup setter is callable and reads its slot back with
---- current(), as the setter in app/tool.lua does.
+--- The host's options. The cleanup setter returns the handler it replaces, as the setter in
+--- app/tool.lua does.
 local function newHost()
   local opts = {}
   local slot = nil
@@ -285,9 +289,12 @@ local function newHost()
   opts.setEventHandler = function(fn) opts.event = fn end
   opts.setWakeupHandler = function(fn) opts.wakeup = fn end
   opts.setPaintHandler = function(fn) opts.paint = fn end
-  opts.setCleanupHandler = setmetatable({ current = function() return slot end }, {
-    __call = function(_, handler) slot = handler end,
-  })
+  -- Returns the handler it replaces, as app/tool.lua's setter does (#3030).
+  opts.setCleanupHandler = function(handler)
+    local previous = slot
+    slot = handler
+    return previous
+  end
   --- The tool closes: the slot is cleared first, then its handler runs (app/tool.lua).
   opts.close = function()
     local cleanup = slot
@@ -298,14 +305,16 @@ local function newHost()
   return opts
 end
 
---- A runtime on the given options, built the way a page is built.
-local function newOn(PageRuntimeClass, opts, name)
+--- A runtime on the given options, built the way a page is built. `onDispose` is the
+--- page's own teardown hook, which a scene can make raise.
+local function newOn(PageRuntimeClass, opts, name, onDispose)
   local runtime = PageRuntimeClass.new({
     pageTitle = name,
     logTag = name,
     profileField = "pidProfile",
     mspModule = mspModuleStub(),
     opts = opts,
+    onDispose = onDispose,
   })
   runtime.mcuId = "0123456789"
   runtime:buildChrome()
@@ -366,6 +375,23 @@ local function runScenes(source)
       countOf(log, "list") == 1,
       "list ran " .. countOf(log, "list") .. " time(s)")
     check("closing the tool from the sub-page tears the sub-page down", editor.disposed == true)
+    check("and leaves the slot empty: nothing from the closed session stays in it",
+      host.slot() == nil, "slot holds " .. tostring(host.slot()))
+  end
+
+  -- 2b. The sub-page's own teardown raises partway: the list's handler still runs, and the
+  --     error reaches the host once, so the list's teardown is never skipped.
+  do
+    local host = newHost()
+    local log = {}
+    host.setCleanupHandler(function() log[#log + 1] = "list" end)
+    local editor = newOn(PageRuntimeClass, host, "Editor", function() error("dispose raised") end)
+    local closed, err = pcall(host.close)
+    check("a sub-page whose teardown raises still lets the list's handler run",
+      countOf(log, "list") == 1, "list ran " .. countOf(log, "list") .. " time(s)")
+    check("the sub-page's error reaches the host", closed == false and tostring(err):find("dispose raised", 1, true) ~= nil,
+      "close returned " .. tostring(closed) .. ", " .. tostring(err))
+    check("and the slot is empty after that close", host.slot() == nil, "slot holds " .. tostring(host.slot()))
   end
 
   -- 3. A list with no sub-page: closing the tool runs its handler once.
@@ -389,16 +415,21 @@ local function runScenes(source)
   end
 end
 
--- 5. The tool exposes the read-back the runtime uses.
+-- 5. The tool's setter returns the handler it replaces, and the wizard empties its slot when
+--    it is disposed, so a jump from the wizard does not chain to a disposed wizard.
 local toolSource = readFile(TOOL_PATH)
 local pageSource = readFile(PAGE_PATH)
+local wizardSource = readFile(WIZARD_PATH)
 
-local function toolCheck(source)
-  check("app/tool.lua exposes the cleanup slot's read-back",
-    source:find("current = function() return currentCleanupHandler end", 1, true) ~= nil)
+local function sourceChecks()
+  check("app/tool.lua's cleanup setter returns the handler it replaces",
+    toolSource:find("local previous = currentCleanupHandler", 1, true) ~= nil
+      and toolSource:find("return previous", 1, true) ~= nil)
+  check("the setup wizard's dispose empties the cleanup slot (source check)",
+    wizardSource:find("if opts.setCleanupHandler then opts.setCleanupHandler(nil) end", 1, true) ~= nil)
 end
 
-toolCheck(toolSource)
+sourceChecks()
 runScenes(pageSource)
 
 if SELF_TEST then
@@ -422,11 +453,16 @@ if SELF_TEST then
   end
   redGate("the hand-back gate goes red without the slot's hand-back",
     "    self.opts.setCleanupHandler(self.cleanupParent)", "    self.opts.setCleanupHandler(nil)")
+  redGate("the capture gate goes red without taking the parent over from the setter",
+    "    self.cleanupParent = parent", "    self.cleanupParent = nil")
   redGate("the close gate goes red without the chained parent call",
-    "      if parent then parent() end", "")
-  redGate("the read-back gate goes red without the read-back",
-    "  return slot.current()", "  return nil")
+    "      if parent then parentOk, parentErr = pcall(parent) end", "")
+  redGate("the error gate goes red when a raising teardown skips the parent",
+    "      if runtime then disposeOk, disposeErr = pcall(runtime.dispose, runtime) end",
+    "      if runtime then runtime:dispose() end")
+  redGate("the slot gate goes red when the close hands the parent back into the slot",
+    "      if runtime then runtime.cleanupParent = nil end", "")
 end
 
-print(string.format("%d checks, %d failed", checks, failures))
+out(string.format("%d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)

@@ -1260,6 +1260,9 @@ local function open(opts)
     for key in pairs(changeIndex) do changeIndex[key] = nil end
     if opts.setWakeupHandler then opts.setWakeupHandler(nil) end
     if opts.setPaintHandler then opts.setPaintHandler(nil) end
+    -- The wizard holds no teardown after this. Cleared here, a sub-page that a jump opens
+    -- from here does not chain to this disposed wizard when the tool closes (#3030).
+    if opts.setCleanupHandler then opts.setCleanupHandler(nil) end
     ui.unload(shellOwned)
   end
 

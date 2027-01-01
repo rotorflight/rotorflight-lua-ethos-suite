@@ -334,16 +334,6 @@ end
 -- collision to hide by flattening, and staying nested keeps it obvious
 -- which MSP command a field's write actually lands on.
 --
--- The host's cleanup slot holds one handler. A page that opens a sub-page on the same
--- options hands the slot to the sub-page's runtime, so the handler that was there is lost
--- unless it is read first. The host's setter exposes that read as `current()` (app/tool.lua),
--- so the handler is known before the sub-page takes the slot (#3030).
-local function cleanupParentOf(opts)
-  local slot = opts.setCleanupHandler
-  if type(slot) ~= "table" or type(slot.current) ~= "function" then return nil end
-  return slot.current()
-end
-
 function PageRuntime.new(config)
   local self = setmetatable({}, PageRuntime)
   self.pageTitle = assert(config.pageTitle)
@@ -354,8 +344,8 @@ function PageRuntime.new(config)
   -- refuses is a failed read. Multi-source pages set validate on their own sources.
   self.validateRead = config.validateRead
   self.opts = assert(config.opts)
-  -- The handler in the host's cleanup slot before this runtime takes it (#3030).
-  self.cleanupParent = cleanupParentOf(self.opts)
+  -- The handler in the host's cleanup slot that this runtime took over, set by buildChrome() (#3030).
+  self.cleanupParent = nil
   self.profileField = config.profileField or "pidProfile"
   self.unloadPackageKeys = config.unloadPackageKeys
   self.onLoaded = config.onLoaded
@@ -2056,14 +2046,22 @@ function PageRuntime:buildChrome()
   end
 
   if opts.setCleanupHandler then
-    -- The page that opened this one as a sub-page keeps its own teardown: it runs after
-    -- this runtime's dispose when the host closes the tool (#3030).
-    local parent = self.cleanupParent
-    opts.setCleanupHandler(function()
+    -- The setter returns the handler it replaces: the page that opened this one on the same
+    -- options keeps its own teardown (#3030). On close that teardown runs after this runtime's
+    -- dispose, and the slot is not refilled by the hand-back below.
+    local parent
+    parent = opts.setCleanupHandler(function()
       local runtime = controlRef.runtime
-      if runtime then runtime:dispose() end
-      if parent then parent() end
+      if runtime then runtime.cleanupParent = nil end
+      local disposeOk, disposeErr = true, nil
+      if runtime then disposeOk, disposeErr = pcall(runtime.dispose, runtime) end
+      -- The parent's teardown runs even when this dispose raised; the first error is re-raised.
+      local parentOk, parentErr = true, nil
+      if parent then parentOk, parentErr = pcall(parent) end
+      if not disposeOk then error(disposeErr, 0) end
+      if not parentOk then error(parentErr, 0) end
     end)
+    self.cleanupParent = parent
   end
 end
 
