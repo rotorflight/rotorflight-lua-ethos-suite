@@ -86,7 +86,13 @@ function render.wakeup(box)
     local value = rfsuite.session.craftName
     local telemetryActive = rfsuite.session and rfsuite.session.isConnected
 
-    if value and type(value) == "string" and value:match("^%s*$") == nil and telemetryActive then box._lastValidCraftName = value end
+    if telemetryActive then
+        if value and type(value) == "string" and value:match("^%s*$") == nil then box._lastValidCraftName = value end
+    else
+        -- The name of a connection is not shown after it ends: the box falls back to the
+        -- model's name, as before the first connection (#3025).
+        box._lastValidCraftName = nil
+    end
 
     local displayValue
     if value and type(value) == "string" and value:match("^%s*$") == nil then
