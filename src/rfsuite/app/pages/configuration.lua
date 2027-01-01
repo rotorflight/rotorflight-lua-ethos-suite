@@ -125,10 +125,12 @@ local OFF_ON_OPTIONS = {
   {"@i18n(app.modules.configuration.tbl_on)@", 1},
 }
 
--- Matches the original's own PID_LOOP_DENOMS -- the 4 denominators a
--- pilot can choose between; the actual kHz each maps to depends on the
--- live gyro rate (see pidLoopChoices() below).
-local PID_LOOP_DENOMS = {1, 2, 3, 4}
+-- The divisors the firmware takes (flight/pid.h, 1 to 16). Each is offered only while
+-- its loop is at least PID_LOOP_MIN_HZ: a divisor that gives a slower loop is not a choice
+-- the page should make, but a stored one stays in the list (#2961). The kHz each maps to
+-- depends on the live gyro rate (see pidLoopChoices() below).
+local PID_LOOP_DENOMS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}
+local PID_LOOP_MIN_HZ = 1000
 
 local function formatPidLoopKhz(khz)
   local rounded = math.floor(khz * 100 + 0.5) / 100
@@ -164,8 +166,10 @@ local function pidLoopChoices(gyroDeltaUs, currentValue, sampleRateHz)
   local options = {}
   local present = {}
   for _, denom in ipairs(PID_LOOP_DENOMS) do
-    options[#options + 1] = {formatPidLoopKhz((gyroHz / denom) / 1000), denom}
-    present[denom] = true
+    if gyroHz / denom >= PID_LOOP_MIN_HZ then
+      options[#options + 1] = {formatPidLoopKhz((gyroHz / denom) / 1000), denom}
+      present[denom] = true
+    end
   end
   if currentValue and not present[currentValue] then
     options[#options + 1] = {formatPidLoopKhz((gyroHz / currentValue) / 1000), currentValue}

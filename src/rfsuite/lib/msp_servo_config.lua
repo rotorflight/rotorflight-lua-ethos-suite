@@ -49,8 +49,9 @@ local msp_servo_config = {
     mid = {min = 50, max = 2250, default = 1500},
     min = {min = -1000, max = 1000, default = -700},
     max = {min = -1000, max = 1000, default = 700},
-    rneg = {min = 100, max = 1000, default = 500},
-    rpos = {min = 100, max = 1000, default = 500},
+    -- The firmware takes a scale from 50 (flight/servos.h); the Configurator does from API 12.09 (#2961).
+    rneg = {min = 50, max = 1000, default = 500},
+    rpos = {min = 50, max = 1000, default = 500},
     rate = {min = 50, max = 5000, default = 333, suffix = "@i18n(app.unit_hertz)@"},
     speed = {min = 0, max = 60000, default = 0, suffix = "ms"},
   },

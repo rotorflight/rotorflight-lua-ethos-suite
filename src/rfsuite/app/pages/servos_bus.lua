@@ -59,8 +59,8 @@ local BUS_FIELD_META = {
   mid = {min = 1000, max = 2000, default = 1500},
   min = {min = -500, max = -1, default = -500},
   max = {min = 1, max = 500, default = 500},
-  rneg = {min = 100, max = 1000, default = 500},
-  rpos = {min = 100, max = 1000, default = 500},
+  rneg = {min = 50, max = 1000, default = 500},
+  rpos = {min = 50, max = 1000, default = 500},
   speed = {min = 0, max = 60000, default = 0, suffix = "ms"},
 }
 

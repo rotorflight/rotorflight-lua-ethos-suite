@@ -218,8 +218,9 @@ end
 print("the PID loop speed labels")
 do
   local labels = labelsFor(312, 3200)
-  local expected = {"3.2 kHz", "1.6 kHz", "1.07 kHz", "0.8 kHz"}
-  check("a 3.2 kHz board is labelled from its rate: 3.2 / 1.6 / 1.07 / 0.8 kHz",
+  -- 0.8 kHz (divisor 4) is no longer offered: a loop below 1 kHz is not a choice (#2961).
+  local expected = {"3.2 kHz", "1.6 kHz", "1.07 kHz"}
+  check("a 3.2 kHz board is labelled from its rate: 3.2 / 1.6 / 1.07 kHz",
     same(labels, expected), table.concat(labels, " / "))
 
   local fast = labelsFor(150, 6660)
