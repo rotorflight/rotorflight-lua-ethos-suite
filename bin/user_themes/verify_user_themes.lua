@@ -35,7 +35,7 @@ local USER = "SCRIPTS:/rfsuite.user/dashboard"
 local MUTATIONS = {
   parse_user = {file = "lib/dashboard_themes.lua", from = 'elseif source == "user" then', to = "elseif false then"},
   widget_init_fallback = {file = "widgets/dashboard.lua", from = "if isUser then", to = "if false then"},
-  widget_state_fallback = {file = "widgets/dashboard.lua", from = "if def.user then", to = "if false then"},
+  widget_state_fallback = {file = "widgets/dashboard.lua", from = "if def.user or suite == false then", to = "if false then"},
   list_needs_init = {file = "lib/dashboard_themes.lua", from = 'if fileExists(dir .. "/init.lua") then', to = "if true then"},
   store_uses_parser = {file = "lib/settings_store.lua", from = "return dashboardThemes.path(value) or default", to = "return default"},
 }

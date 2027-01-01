@@ -97,5 +97,15 @@ check("a second take finds nothing", handoff.take() == nil)
 handoff.set(nil)
 check("setting nil leaves nothing to take", handoff.take() == nil)
 
+-- 6b. The freed mark: the widget sets it on the tap, the tool's create() takes it
+-- once (#2999), and a new set() clears a mark nobody took.
+handoff.set({ script = "app/pages/pids.lua" })
+handoff.setFreed()
+check("the tool sees the dashboard freed by the tap", handoff.takeFreed() == true)
+check("the freed mark is taken once", handoff.takeFreed() == false)
+handoff.setFreed()
+handoff.set({ script = "app/pages/rates.lua" })
+check("a new set() clears an untaken freed mark", handoff.takeFreed() == false)
+
 print(string.format("\n%d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)
