@@ -2372,6 +2372,8 @@ local function paint(widget)
     if not ok then
       if isInstructionBudgetError(err) then
         widget.dashboardPaintRetryPending = true
+        -- The theme's paint went through before the panel: it is done here too, as on the other paths below.
+        if themeContract then themeContract.paintDone(widget) end
         drawFocusFrame(w, h)
         requestPaint(widget)
         return

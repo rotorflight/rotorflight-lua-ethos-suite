@@ -167,6 +167,7 @@ local MUTATIONS = {
   {"settings that were changed", CONTRACT, "if widget.dashboardPrefsTheme then", "if widget.dashboardPrefsTheme and not preferences[widget.dashboardPrefsTheme] then"},
   {"saving only on the settings page", CONTRACT, "settings and dashboard.savePreference or nil", "dashboard.savePreference"},
   {"suite for the settings page", PAGE, "return assert(loadfile(theme.configure))(suite) end", "return assert(loadfile(theme.configure))() end"},
+  {"a panel's stop that leaves the paint open", DASHBOARD, "        if themeContract then themeContract.paintDone(widget) end\n        drawFocusFrame(w, h)\n        requestPaint(widget)\n        return", "        drawFocusFrame(w, h)\n        requestPaint(widget)\n        return"},
 }
 
 -- The file of a mutation without its piece: the chunk, or nil and what is wrong with the mutation.
@@ -1968,6 +1969,53 @@ for _, over in ipairs({"the toolbar", "the info panel", "the battery choice"}) d
     check(open and stops > 0 and not loads[GROUND], "a theme keeps its place when " .. how, tostring(open) .. "/" .. stops)
     check(stops > 3, "and the paint is tried again when " .. how, stops)
   end
+end
+
+-- A stop in the info panel comes behind a theme paint that went through, and that paint is done. It is not left
+-- open: the next paint would take the theme's paint for one that was stopped, and count it against the theme.
+do
+  local panelLine, n = nil, 0
+  local f = assert(io.open(DASHBOARD, "r"))
+  for line in f:lines() do
+    n = n + 1
+    if not panelLine and line:find("local function drawInfoPanel(", 1, true) then panelLine = n end
+  end
+  f:close()
+  local D = dashboard(chosen("mine", {}))
+  D.session({batteryConfig = {batteryCapacity = 5000, cellCount = 6, profiles = {[0] = 5000, 3300}}, batteryProfile = 0})
+  D.tick(12)
+  D.widget.infoPanelVisible = true
+  loads[GROUND] = nil
+  local hRect, stops, leftOpen = lcd.drawFilledRectangle, 0, 0
+  -- Only the panel's own drawing stops: the theme's paint behind it goes through.
+  local function inInfoPanel()
+    for level = 3, 60 do
+      local info = debug.getinfo(level, "S")
+      if not info then return false end
+      if info.linedefined == panelLine and info.short_src:find("dashboard.lua", 1, true) then return true end
+    end
+    return false
+  end
+  lcd.drawFilledRectangle = function(...)
+    if inInfoPanel() then
+      stops = stops + 1
+      error("Max instructions count reached", 0)
+    end
+    return hRect(...)
+  end
+  D.widget.needsPaint = true
+  for _ = 1, 8 do
+    -- The battery choice opens on connect and is drawn before the panel: it is not this case.
+    D.widget.batteryPicker = nil
+    T.invalid = false
+    H.advance(0.05)
+    D.call("wakeup")
+    if T.invalid then D.call("paint") end
+    if D.widget.dashboardPaintRetryPending and D.widget.themePainting ~= nil then leftOpen = leftOpen + 1 end
+  end
+  lcd.drawFilledRectangle = hRect
+  check(stops > 0 and leftOpen == 0 and not loads[GROUND], "a theme's paint is done when the info panel is stopped behind it",
+    leftOpen .. " open of " .. stops .. " stops")
 end
 
 H.print("DONE")
