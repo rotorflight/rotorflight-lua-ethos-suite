@@ -430,6 +430,11 @@ The same deferral pattern now covers a few more boot-only consumers:
   that waits to be read, the "tune_history.state" that the page is told, and
   whether the firmware has the Tune Advisor. The capture is not requested for
   firmware that is known to have none.
+- `tasks/background.lua` lets go of the bytecode pass (#2977) once it has nothing
+  left to do, which is when it is done or its source list could not be read: the
+  paths of every source, `lib/luac_precompile.lua` and `lib/luac_pass.lua`. Its
+  last state stays, for the restart notice. An unload of the task forgets that
+  too, and the next start runs a new pass.
 - `tasks/tune_history.lua` defers `msp_tune_advisor.lua` and
   `tune_history.lua`, and `widgets/activelook.lua` defers
   `activelook_alerts.lua` until the widget is created.

@@ -248,7 +248,11 @@ end
 -- The pass reports to the dashboard over "luac.progress": after every compile, and every five
 -- seconds while a restart is still needed, so a dashboard opened later gets the notice too.
 local luacLastPublish = -math.huge
-local function publishLuacProgress(result)
+local function publishLuacProgress(state)
+  luacLastPublish = os.clock()
+  bus.publish("luac.progress", state)
+end
+local function luacProgress(result)
   local processed, total = luacPass.progress()
   -- A pass of this boot that compiled, or the sources loaded at boot: the notice holds until the
   -- radio restarts, also when this task was unloaded and a new pass finds the bytecode in place.
@@ -260,15 +264,32 @@ local function publishLuacProgress(result)
     restartNeeded = bootFacts().restartNeeded,
   }
   state.notice = requireModule("lib/luac_pass.lua").notice(state)
-  luacLastPublish = os.clock()
-  bus.publish("luac.progress", state)
+  return state
 end
 -- Set while the last published state was "compiling": the pass then has to say when it pauses, or
 -- the dashboard keeps the progress banner through the pause (CodeRabbit, #2987).
 local luacShowingProgress = false
 -- The source list is walked one directory per tick, so no callback exceeds the instruction limit.
 local luacListing = nil
+-- The last state of a pass that has nothing left to do: it is done, or its source list could not be
+-- read, and then it never starts. Only this is needed from then on, for the restart notice. The pass
+-- with the paths of every source and the two modules are let go of: about 50 kB on the PC.
+local luacFinal = nil
+local function releaseLuacPass()
+  local capture = package.loaded["rfsuite.lib.require_capture"]
+  for _, key in ipairs({"rfsuite.lib.luac_precompile", "rfsuite.lib.luac_pass"}) do
+    package.loaded[key] = nil
+    if capture then capture.forget(key) end
+  end
+  luacListing = nil
+  luacPass = nil -- last: where Ethos' instruction limit ends this, the next wakeup does it again
+end
 local function runLuacPass()
+  if luacFinal then
+    if luacPass then releaseLuacPass() end
+    if luacFinal.restartNeeded and os.clock() - luacLastPublish >= 5 then publishLuacProgress(luacFinal) end
+    return
+  end
   if luacPass == nil then
     -- The listing reads the suite folder, so it waits for the same idle state as the pass.
     if not luacIdle() then return end
@@ -283,7 +304,11 @@ local function runLuacPass()
   if result == "compiled" then luacShowingProgress = true end
   if settled or result == "done" then luacShowingProgress = false end
   if result == "compiled" or result == "done" or settled or (bootFacts().restartNeeded and os.clock() - luacLastPublish >= 5) then
-    publishLuacProgress(result)
+    publishLuacProgress(luacProgress(result))
+  end
+  if luacPass.isDone() or result == "deferred" then
+    luacFinal = luacProgress(result)
+    releaseLuacPass()
   end
 end
 
@@ -575,8 +600,7 @@ local function unloadTask()
   bus.unsubscribe("session.update", onSessionUpdate)
   -- Retained: a page opened later must not wait for a capture that is gone.
   if flight then flight.reset() end
-  luacPass = nil
-  luacListing = nil
+  luacPass, luacListing, luacFinal = nil, nil, nil
   for i = 1, #OPTIONAL do
     local entry = OPTIONAL[i]
     entry.module, entry.pending, entry.retryAt, entry.failures = nil, nil, nil, nil
