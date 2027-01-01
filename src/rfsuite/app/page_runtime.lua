@@ -333,6 +333,17 @@ end
 -- instead, one sub-table per source -- there is no plausible field-name
 -- collision to hide by flattening, and staying nested keeps it obvious
 -- which MSP command a field's write actually lands on.
+--
+-- The host's cleanup slot holds one handler. A page that opens a sub-page on the same
+-- options hands the slot to the sub-page's runtime, so the handler that was there is lost
+-- unless it is read first. The host's setter exposes that read as `current()` (app/tool.lua),
+-- so the handler is known before the sub-page takes the slot (#3030).
+local function cleanupParentOf(opts)
+  local slot = opts.setCleanupHandler
+  if type(slot) ~= "table" or type(slot.current) ~= "function" then return nil end
+  return slot.current()
+end
+
 function PageRuntime.new(config)
   local self = setmetatable({}, PageRuntime)
   self.pageTitle = assert(config.pageTitle)
@@ -343,6 +354,8 @@ function PageRuntime.new(config)
   -- refuses is a failed read. Multi-source pages set validate on their own sources.
   self.validateRead = config.validateRead
   self.opts = assert(config.opts)
+  -- The handler in the host's cleanup slot before this runtime takes it (#3030).
+  self.cleanupParent = cleanupParentOf(self.opts)
   self.profileField = config.profileField or "pidProfile"
   self.unloadPackageKeys = config.unloadPackageKeys
   self.onLoaded = config.onLoaded
@@ -1740,7 +1753,8 @@ function PageRuntime:dispose()
     self.opts.setPaintHandler(nil)
   end
   if self.opts and self.opts.setCleanupHandler then
-    self.opts.setCleanupHandler(nil)
+    -- Hand the slot back to the page that had it before this runtime (#3030); nil when none.
+    self.opts.setCleanupHandler(self.cleanupParent)
   end
   -- Modals first: they are what the pilot is looking at, and unlike the
   -- progress dialog below they are the ones nothing else would ever close.
@@ -2042,9 +2056,13 @@ function PageRuntime:buildChrome()
   end
 
   if opts.setCleanupHandler then
+    -- The page that opened this one as a sub-page keeps its own teardown: it runs after
+    -- this runtime's dispose when the host closes the tool (#3030).
+    local parent = self.cleanupParent
     opts.setCleanupHandler(function()
       local runtime = controlRef.runtime
       if runtime then runtime:dispose() end
+      if parent then parent() end
     end)
   end
 end
