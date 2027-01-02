@@ -5,6 +5,7 @@
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
 local bus = requireModule("lib/bus.lua")
+local i18nFormat = requireModule("lib/i18n_format.lua")
 local modelPreferences = nil
 local settingsStore = requireModule("lib/settings_store.lua")
 local tableClone = requireModule("lib/table_clone.lua")
@@ -1010,7 +1011,7 @@ local function refreshControllerRows(widget, rows, reasons)
     local key = pid * 100 + rate * 10 + batt
     if row.key ~= key then
       row.key = key
-      row.text = string.format("@i18n(widgets.dashboard.info_profiles_fmt)@", pid, rate, batt)
+      row.text = i18nFormat.format("@i18n(widgets.dashboard.info_profiles_fmt)@", pid, rate, batt)
     end
   end
 

@@ -7,10 +7,11 @@ break every call that formats the text with string.format. lib/i18n_format.lua f
 and plain texts alike, and the rule is: a key with two or more placeholders in en.json is formatted
 with i18n_format.format, never with string.format.
 
-The check finds the Lua side of each such key: a tag "@i18n(key)@" bound to a name (a local, or a
-field of a table, such as `actFFmt = "@i18n(...)@"`), and a string.format call whose first argument
-is that name. It is a text check on the source, so it sees the binding and the call in the same
-file. The first argument may be a choice between tags (`k > 1 and T.a or T.b`) or sit on a line of
+The check finds the Lua side of each such key: a tag "@i18n(key)@" bound to a name, and a
+string.format call whose first argument is that name or the tag itself. A name bound in a named
+table constructor is known by its table: `T = { fmt = "@i18n(...)@" }` binds T.fmt, so b.fmt is not
+taken for it. Either Lua quote style and the whitespace the resolver accepts inside the tag are
+read. The first argument may be a choice between tags (`k > 1 and T.a or T.b`) or sit on a line of
 its own. A format string that is passed through another variable is not followed.
 
 Commands:
@@ -31,11 +32,19 @@ SOURCE_DIR = os.path.join(REPO, "src", "rfsuite")
 
 # A printf placeholder, and not a literal percent sign ("%%").
 PLACEHOLDER = re.compile(r"%(?!%)[-+ #0]*\d*(?:\.\d+)?[sdf]")
-TAG_BINDING = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*\"@i18n\(([A-Za-z0-9_.]+)\)@\"")
-# The first argument of a string.format call, up to its first comma (it may span lines).
-STRING_FORMAT = re.compile(r"\bstring\.format\(([^,)]*)")
-STRING_LITERAL = re.compile(r'"[^"\n]*"')
-IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# A tag, with the whitespace the resolver (.vscode/scripts/resolve_i18n_tags.py) accepts inside it.
+TAG = re.compile(r"@i18n\(\s*([A-Za-z0-9_.]+)\s*\)@")
+# A name bound to a tag, in either Lua quote style: name = "@i18n(key)@" or name = '@i18n(key)@'.
+TAG_BINDING = re.compile(r"""([A-Za-z_][A-Za-z0-9_.]*)\s*=\s*(["'])@i18n\(\s*([A-Za-z0-9_.]+)\s*\)@\2""")
+# The name a table constructor is assigned to, at the end of the text before its brace: "T = {".
+TABLE_NAME = re.compile(r"([A-Za-z_][A-Za-z0-9_.]*)\s*=\s*$")
+# The first argument of a string.format call, up to its first comma or closing bracket outside a
+# string (it may span lines, and a string may hold brackets, as a tag does).
+STRING_FORMAT = re.compile(r"""\bstring\.format\(((?:"[^"\n]*"|'[^'\n]*'|[^,'"])*?)\s*[,)]""")
+# A string literal, in either quote style. Its text is not read as names.
+STRING_LITERAL = re.compile(r"\"[^\"\n]*\"|'[^'\n]*'")
+# A reference to a value: a name, or a dotted path such as T.field.
+REFERENCE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
 
 
 def placeholders(text):
@@ -54,20 +63,44 @@ def multi_keys(node, path=()):
             yield from multi_keys(value, path + (key,))
 
 
+def binding_path(source, start, name):
+    """The path a tag binding is known by: T.name inside the table constructor of T, else the name."""
+    depth = 0
+    for i in range(start - 1, -1, -1):
+        ch = source[i]
+        if ch == "}":
+            depth += 1
+        elif ch == "{":
+            if depth == 0:
+                owner = TABLE_NAME.search(source[max(0, i - 200):i])
+                return owner.group(1) + "." + name if owner else name
+            depth -= 1
+    return name
+
+
+def bindings(source, keys):
+    """The path -> key of every name in the source that is bound to a tag of one of the keys."""
+    bound = {}
+    for m in TAG_BINDING.finditer(source):
+        key = m.group(3)
+        if key in keys:
+            bound[binding_path(source, m.start(1), m.group(1))] = key
+    return bound
+
+
 def problems_in(source, keys, name="<source>"):
     """The string.format calls in one file that format a tag of a multi-placeholder key."""
-    bound = {}
-    for var, key in TAG_BINDING.findall(source):
-        if key in keys:
-            bound[var] = key
+    bound = bindings(source, keys)
     out = []
     for call in STRING_FORMAT.finditer(source):
-        first = STRING_LITERAL.sub('""', call.group(1))
-        hit = sorted({bound[word] for word in IDENTIFIER.findall(first) if word in bound})
-        if hit:
+        first = call.group(1)
+        hits = {m.group(1) for m in TAG.finditer(first) if m.group(1) in keys}
+        plain = STRING_LITERAL.sub('""', first)
+        hits.update(bound[ref] for ref in REFERENCE.findall(plain) if ref in bound)
+        if hits:
             lineno = source.count("\n", 0, call.start()) + 1
             out.append("%s:%d: string.format formats %s, a text with two or more placeholders (use i18n_format.format)"
-                       % (name, lineno, ", ".join(hit)))
+                       % (name, lineno, ", ".join(sorted(hits))))
     return out
 
 
@@ -93,18 +126,33 @@ SELF_TEST_BAD = 'local FIXTURE = "@i18n(app.fixture_two_fmt)@"\nprint(string.for
 SELF_TEST_GOOD = 'local FIXTURE = "@i18n(app.fixture_two_fmt)@"\nprint(i18nFormat.format(FIXTURE, 1, 2))\n'
 SELF_TEST_CHOICE = 'local FIXTURE = "@i18n(app.fixture_two_fmt)@"\nlocal OTHER = "x"\nprint(string.format(pick and FIXTURE or OTHER, 1, 2))\n'
 SELF_TEST_SPLIT = 'local FIXTURE = "@i18n(app.fixture_two_fmt)@"\nprint(string.format(\n  FIXTURE, 1, 2))\n'
+SELF_TEST_SINGLE = "local FIXTURE = '@i18n( app.fixture_two_fmt )@'\nprint(string.format(FIXTURE, 1, 2))\n"
+SELF_TEST_LITERAL = 'print(string.format("@i18n(app.fixture_two_fmt)@", 1, 2))\n'
+SELF_TEST_FIELD_BAD = 'local a = {fmt = "@i18n(app.fixture_two_fmt)@"}\nprint(string.format(a.fmt, 1, 2))\n'
+SELF_TEST_FIELD_OTHER = ('local a = {fmt = "@i18n(app.fixture_two_fmt)@"}\n'
+                         'local b = {fmt = "%s"}\nprint(string.format(b.fmt, "ok"))\n')
+
+SELF_TEST_CASES = [
+    ("bound name", SELF_TEST_BAD, 1),
+    ("choice between names", SELF_TEST_CHOICE, 1),
+    ("call split over lines", SELF_TEST_SPLIT, 1),
+    ("single quotes and whitespace in the tag", SELF_TEST_SINGLE, 1),
+    ("literal tag as first argument", SELF_TEST_LITERAL, 1),
+    ("field of its own table", SELF_TEST_FIELD_BAD, 1),
+    ("i18nFormat.format", SELF_TEST_GOOD, 0),
+    ("field of another table with the same name", SELF_TEST_FIELD_OTHER, 0),
+]
 
 
 def self_test():
-    bad = problems_in(SELF_TEST_BAD, SELF_TEST_KEYS, "fixture")
-    choice = problems_in(SELF_TEST_CHOICE, SELF_TEST_KEYS, "fixture")
-    split = problems_in(SELF_TEST_SPLIT, SELF_TEST_KEYS, "fixture")
-    good = problems_in(SELF_TEST_GOOD, SELF_TEST_KEYS, "fixture")
-    ok = len(bad) == 1 and len(choice) == 1 and len(split) == 1 and not good
-    if ok:
-        print("ALL CHECKS PASSED (self-test: string.format on a two-placeholder tag is caught, also in a choice or a split call)")
+    results = [(label, len(problems_in(src, SELF_TEST_KEYS, "fixture")), want)
+               for label, src, want in SELF_TEST_CASES]
+    failed = [(label, got, want) for label, got, want in results if got != want]
+    if not failed:
+        print("ALL CHECKS PASSED (self-test: %d cases, string.format on a two-placeholder tag is caught "
+              "in each form, and i18nFormat and another table's field are not)" % len(results))
         return 0
-    print("SELF-TEST FAILED: bad=%r choice=%r split=%r good=%r" % (bad, choice, split, good))
+    print("SELF-TEST FAILED: " + ", ".join("%s: %d (want %d)" % f for f in failed))
     return 1
 
 
