@@ -6,8 +6,9 @@ on:
 
 jobs:
   # The harness jobs are not written out here. The first job reads every
-  # bin/*/*.ci.json, checks it, and passes the list on as a matrix, so adding a
-  # harness adds its own .ci.json and script and leaves this file alone (#2585).
+  # bin/*/*.ci.json, checks it, and deals the list out to the matrices below, one
+  # job each (bin/ci/harnesses.py, #2585, #2937). A harness adds its own .ci.json and
+  # script and leaves this file alone, until the list needs another matrix.
   harness-discover:
     name: Find the harness jobs
     runs-on: ubuntu-latest
@@ -16,6 +17,8 @@ jobs:
 
     outputs:
       matrix: ${{ steps.discover.outputs.matrix }}
+      matrix2: ${{ steps.discover.outputs.matrix2 }}
+      count2: ${{ steps.discover.outputs.count2 }}
 
     steps:
       - name: Checkout code
@@ -47,6 +50,32 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.harness-discover.outputs.matrix) }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Lua 5.4
+        run: sudo apt-get update && sudo apt-get install -y lua5.4
+
+      - name: ${{ matrix.step }}
+        run: lua5.4 ${{ matrix.script }}
+
+  # The second matrix: GitHub makes at most 256 jobs from one matrix, so the harness jobs
+  # are dealt out to two (bin/ci/harnesses.py, #2937). Skipped when it holds none.
+  harness-2:
+    name: ${{ matrix.name }}
+    needs: harness-discover
+    if: needs.harness-discover.outputs.count2 != '0'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.harness-discover.outputs.matrix2) }}
 
     steps:
       - name: Checkout code
