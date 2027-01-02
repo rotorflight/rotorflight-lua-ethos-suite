@@ -134,7 +134,10 @@ local stubs = {
   ["lib/port_labels.lua"] = { lookup = function() return nil end },
 }
 
+-- The real lib/i18n_format.lua: the pages format their Hebrew texts with it (#3010).
+local REAL_I18N_FORMAT = assert(loadfile(ROOT .. "/src/rfsuite/lib/i18n_format.lua"))()
 package.loaded["rfsuite.lib.require"] = function(path)
+  if path == "lib/i18n_format.lua" then return REAL_I18N_FORMAT end
   local s = stubs[path]
   if not s then error("unexpected require: " .. tostring(path)) end
   return s

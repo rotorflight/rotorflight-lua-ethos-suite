@@ -9,6 +9,7 @@
 -- the RPM filter (setup_wizard_motor.lua).
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local i18nFormat = requireModule("lib/i18n_format.lua")
 local ui = requireModule("app/setup_wizard_ui.lua")
 -- Freed when the step closes (app/setup_wizard_ui.lua's notLoaded()).
 local OWNED = ui.notLoaded({"rfsuite.lib.msp_motor_config", "rfsuite.lib.msp_esc_sensor_config", "rfsuite.lib.msp_modes"})
@@ -174,7 +175,7 @@ local function new(wiz)
     local field = scr:checks({
       {label = T.swash, value = swashText, valueRight = true},
       {label = T.tail, value = TAIL_NAMES[cfg.tail_rotor_mode or 0] or "-", valueRight = true},
-      {label = T.pitch, value = string.format(T.pitchFmt, degrees("collective"), degrees("pitch")), valueRight = true},
+      {label = T.pitch, value = i18nFormat.format(T.pitchFmt, degrees("collective"), degrees("pitch")), valueRight = true},
       {label = T.esc, value = protocolName(protocol), valueRight = true},
       {label = T.escTelemetry, value = escTelemetryName(escSensor and escSensor.protocol), valueRight = true},
       {label = T.governor, value = governorText(), valueRight = true},

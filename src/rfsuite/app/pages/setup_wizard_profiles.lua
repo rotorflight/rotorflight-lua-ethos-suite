@@ -19,6 +19,7 @@
 -- sensor telemetry for 250 ms).
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local i18nFormat = requireModule("lib/i18n_format.lua")
 local bus = requireModule("lib/bus.lua")
 local ui = requireModule("app/setup_wizard_ui.lua")
 local art = requireModule("app/setup_wizard_art.lua")
@@ -513,7 +514,7 @@ local function new(wiz)
     local lines = {}
     if method == "none" or not pid then return lines end
     local chNum = auxChannel(pid.adjChannel) or (pid.adjChannel + CONTROL_CHANNELS + 1)
-    for _, t in ipairs(helpLines(string.format(T.countFmt, chNum, pid.adjMax))) do
+    for _, t in ipairs(helpLines(i18nFormat.format(T.countFmt, chNum, pid.adjMax))) do
       lines[#lines + 1] = t
     end
     local v = auxValue(pid.adjChannel)

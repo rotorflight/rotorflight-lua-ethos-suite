@@ -20,6 +20,7 @@
 -- then leaves the page. Unsaved settings ask first, on Back and on another tab alike.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local i18nFormat = requireModule("lib/i18n_format.lua")
 local bus = requireModule("lib/bus.lua")
 local closeKey = requireModule("app/close_key.lua")
 local header = requireModule("app/header.lua")
@@ -363,7 +364,7 @@ local function open(opts)
       press = function() if current() > 1 then goTo(current() - 1) end end,
     })
     form.addStaticText(line, {x = buttonW + 4, y = y, w = width - 2 * buttonW - 8, h = h},
-      string.format(T.range, first, last, total), CENTERED or LEFT)
+      i18nFormat.format(T.range, first, last, total), CENTERED or LEFT)
     local nextButton = form.addButton(line, {x = width - buttonW, y = y, w = buttonW, h = h}, {
       text = T.next,
       press = function() if current() < pages then goTo(current() + 1) end end,
@@ -384,7 +385,7 @@ local function open(opts)
       if reader.state ~= "error" then common.addTextLine(T.noFlights) end
       return
     end
-    common.addTextLine(string.format(T.summary, count, duration(seconds)))
+    common.addTextLine(i18nFormat.format(T.summary, count, duration(seconds)))
 
     local rows = reader.rows
     local total = #rows
@@ -414,7 +415,7 @@ local function open(opts)
       if reader.state ~= "error" then common.addTextLine(T.noFlights) end
       return
     end
-    common.addTextLine(string.format(T.summary, reader.flights, duration(reader.seconds)))
+    common.addTextLine(i18nFormat.format(T.summary, reader.flights, duration(reader.seconds)))
 
     -- Paged like the flights: one callback renders at most PAGE_ROWS models, so a long list of
     -- models cannot exceed the callback's instruction limit.

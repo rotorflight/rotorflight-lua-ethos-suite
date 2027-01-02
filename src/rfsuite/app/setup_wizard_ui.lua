@@ -25,6 +25,7 @@ if package.loaded["rfsuite.app.setup_wizard_ui"] then
 end
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local i18nFormat = requireModule("lib/i18n_format.lua")
 local pageModules = requireModule("app/page_modules.lua")
 local art = requireModule("app/setup_wizard_art.lua")
 
@@ -250,7 +251,7 @@ end
 -- each screen; a step with one screen does not. Items inside a screen (a
 -- servo, a check) keep their own count beside the title.
 function Screen:step(i, n)
-  self.view.status = string.format(STEP_OF, i, n)
+  self.view.status = i18nFormat.format(STEP_OF, i, n)
 end
 
 -- The right half beside the picture, as the EdgeTX suite's cards. Each entry

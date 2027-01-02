@@ -28,6 +28,7 @@
 -- which of the two has a servo. Choosing again releases the holds on the other output.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local i18nFormat = requireModule("lib/i18n_format.lua")
 local ui = requireModule("app/setup_wizard_ui.lua")
 local art = requireModule("app/setup_wizard_art.lua")
 local heli = requireModule("lib/setup_wizard_heli.lua")
@@ -263,7 +264,7 @@ local function new(wiz)
     rows[#rows + 1] = {label = T.centreLabel, number = {centre - span, centre + span,
       function() return wiz.configs[servo].mid end,
       function(value) setMid(servo, value) end, "us"}}
-    shownOffset = string.format(T.from, offset, centre)
+    shownOffset = i18nFormat.format(T.from, offset, centre)
     rows[#rows + 1] = {label = T.offset, value = shownOffset}
     offsetRow = #rows
 
@@ -312,7 +313,7 @@ local function new(wiz)
       local config = wiz.configs[s.servo]
       if config then
         local centre = heli.bandCentre(config)
-        local text = string.format(T.from, config.mid - centre, centre)
+        local text = i18nFormat.format(T.from, config.mid - centre, centre)
         if text ~= shownOffset then
           shownOffset = text
           if scr:setCheckValue(offsetRow, text) then wiz.invalidate() end

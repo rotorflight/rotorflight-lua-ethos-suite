@@ -5,6 +5,7 @@ if package.loaded["rfsuite.app.pages.blackbox_edit_page"] then
 end
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local i18nFormat = requireModule("lib/i18n_format.lua")
 local bus = requireModule("lib/bus.lua")
 local boardId = requireModule("lib/board_id.lua")
 local closeKey = requireModule("app/close_key.lua")
@@ -70,7 +71,7 @@ local function denomChoices(currentDenom)
     choices[#choices + 1] = {formatRateHz(denom), denom}
   end
   if not seen then
-    choices[#choices + 1] = {string.format("@i18n(app.modules.blackbox.rate_custom)@", formatRateHz(current), current), current}
+    choices[#choices + 1] = {i18nFormat.format("@i18n(app.modules.blackbox.rate_custom)@", formatRateHz(current), current), current}
   end
   return choices
 end
