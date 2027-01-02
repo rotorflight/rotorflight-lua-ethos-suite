@@ -58,12 +58,14 @@ local function parseLine(data, section, line)
 end
 
 -- An INI file read in slices, for a caller that must not spend a whole Ethos
--- callback's instruction limit on it. nil when the file cannot be opened.
+-- callback's instruction limit on it. nil when the file cannot be opened, with the
+-- open error and its code (errno) so a caller can tell a missing file from one it
+-- could not open (#2923).
 function ini.open_reader(fileName)
   assert(type(fileName) == "string", 'Parameter "fileName" must be a string.')
 
-  local file = io.open(fileName, "rb")
-  if not file then return nil end
+  local file, message, code = io.open(fileName, "rb")
+  if not file then return nil, message, code end
   return {file = file, data = {}, section = nil, done = false}
 end
 

@@ -149,12 +149,50 @@ function model_preferences.withDefaults(prefs)
   return normalize(ini.merge_ini_tables(prefs or {}, DEFAULTS))
 end
 
+-- A model file that is there but could not be read this session (#2923). The defaults are used
+-- for the session, and nothing is written over the file: neither the migration on load nor a
+-- save from the session, which keeps the same table. Only a missing file gets the defaults
+-- written. The rule is settings_store.lua's isMissing: ENOENT (errno 2, or 44 with the message
+-- on the Ethos simulator), and a platform that returns no code at all is taken at its word.
+local unreadable = {}
+
+local function isNoSuchFile(code, message)
+  if code == 2 then return true end
+  return type(message) == "string" and message:find("No such file or directory", 1, true) ~= nil
+end
+
+-- A failure with neither code nor message says nothing, so it is taken as missing. A failure
+-- that names itself as something else (a refused open, say) is not.
+local function isMissing(code, message)
+  if code == nil and message == nil then return true end
+  return isNoSuchFile(code, message)
+end
+
+-- Returns the stored table, and whether the file is there but could not be read. When the
+-- reader cannot open the file, open_reader says why (its error and code).
+local function readExisting(path)
+  local data, err = ini.load_ini_file(path)
+  if data == nil then
+    local reader, openError, code = ini.open_reader(path)
+    if reader then
+      -- It opens now, so the first read did not get it: refuse the write all the same.
+      ini.close_reader(reader)
+      return {}, true
+    end
+    if isMissing(code, openError) then return {}, false end
+    return {}, true
+  end
+  if err then return data, true end
+  return data, false
+end
+
 function model_preferences.load(mcuId)
   safeMkdir(ROOT_DIR)
   safeMkdir(MODELS_DIR)
 
   local path = model_preferences.pathFor(mcuId)
-  local existing = ini.load_ini_file(path) or {}
+  local existing, readFailed = readExisting(path)
+  unreadable[path] = readFailed or nil
   if existing.craft and existing.craft.name ~= nil then
     existing.craft.name = unquoteName(existing.craft.name)
   end
@@ -172,13 +210,15 @@ function model_preferences.load(mcuId)
     model_preferences.migrateEscTemp(prefs, legacy)
     changed = true
   end
-  if changed then
+  if changed and not readFailed then
     ini.save_ini_file(path, toDisk(prefs))
   end
   return prefs, path
 end
 
 function model_preferences.save(path, prefs)
+  -- A file that could not be read is not written over (#2923).
+  if unreadable[path] then return false end
   safeMkdir(ROOT_DIR)
   safeMkdir(MODELS_DIR)
   return ini.save_ini_file(path, toDisk(model_preferences.withDefaults(prefs)))

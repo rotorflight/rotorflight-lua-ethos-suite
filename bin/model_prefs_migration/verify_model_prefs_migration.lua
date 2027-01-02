@@ -44,6 +44,8 @@ package.loaded["rfsuite.lib.require"] = requireModule
 local realIni = assert(loadfile(SUITE .. "/lib/ini.lua"))()
 iniStub = setmetatable({
   load_ini_file = function() return storedFile end,
+  -- storedFile nil is a missing file: the reader says so (#2923).
+  open_reader = function() return nil, "No such file or directory", 2 end,
   save_ini_file = function(path, tbl) saves[#saves + 1] = tbl; return true end,
 }, {__index = realIni})
 
