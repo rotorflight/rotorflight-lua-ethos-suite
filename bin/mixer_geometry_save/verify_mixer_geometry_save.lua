@@ -168,6 +168,30 @@ local function runChecks(source)
   ok, why = same(rawData(), runtime.data)
   check("a reload forgets the edits", ok, why)
 
+  -- Total limit floor (#2956): the firmware stores a total below the collective limit plus 6 degrees
+  -- as that floor, so the page keeps it. Raw = round(tenths * 100 / 12); 0 stays off.
+  local function storedTotal(typed, collective)
+    open(source)
+    numberFields[FIELD.collective_pitch_limit].set(collective)
+    numberFields[FIELD.swash_pitch_limit].set(typed)
+    config.beforeSave(runtime)
+    return runtime.data.mixer.swash_pitch_limit
+  end
+  local function raw(tenths) return math.floor(tenths * 100 / 12 + 0.5) end
+  local floorOk = true
+  local function floorCheck(label, got, want)
+    local ok2 = got == want
+    floorOk = floorOk and ok2
+    check(label, ok2, "stored " .. tostring(got) .. ", expected " .. tostring(want))
+  end
+  floorCheck("a total of 15.0 under a collective of 12.0 is stored as 18.0",
+    storedTotal(150, 120), raw(180))
+  floorCheck("a total of 20.0 under a collective of 12.0 is stored as typed",
+    storedTotal(200, 120), raw(200))
+  floorCheck("a total of 5.0 is stored at the floor", storedTotal(50, 120), raw(180))
+  floorCheck("a total of 0 stays off", storedTotal(0, 120), 0)
+  results.floor = floorOk
+
   return results
 end
 
@@ -186,6 +210,17 @@ if selfTest then
   failures = before
   check("self-test: an unchanged save goes red", results.unchanged == false)
   check("self-test: editing another field goes red", results.other == false)
+
+  print()
+  print("--self-test: without the total floor the floor checks must turn red")
+  local floorOff, fn = readFile(PAGE_PATH):gsub(
+    "return math%.max%(total, %(formData%.collective_pitch_limit or 0%) %+ TOTAL_OVER_COLLECTIVE_TENTHS%)",
+    "return total")
+  check("self-test: the floor splice applies", fn == 1, "applied " .. fn)
+  before = failures
+  local floorResults = runChecks(floorOff)
+  failures = before
+  check("self-test: the total floor goes red without the floor", floorResults.floor == false)
 end
 
 print(string.format("\n%d checks, %d failed", checks, failures))
