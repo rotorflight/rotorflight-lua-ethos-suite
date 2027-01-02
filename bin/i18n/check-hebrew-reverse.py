@@ -39,9 +39,9 @@ def load_resolver():
 
 
 def entries(node, path=()):
-    """Every leaf with a translation and a reverse_text flag, with its dotted path."""
+    """Every leaf with a translation, with its dotted path. The flag is checked when present."""
     if isinstance(node, dict):
-        if "translation" in node and "reverse_text" in node:
+        if "translation" in node:
             yield ".".join(path), node
         for key, value in node.items():
             yield from entries(value, path + (key,))
@@ -50,6 +50,14 @@ def entries(node, path=()):
 def problems(data, resolver):
     out = []
     for path, entry in entries(data):
+        if "reverse_text" not in entry:
+            # No flag: the resolver decides by the text, so a Hebrew text still has to number
+            # its tokens correctly.
+            if resolver._contains_hebrew_chars(str(entry["translation"])):
+                problem = numbering_problem(str(entry["translation"]), resolver)
+                if problem:
+                    out.append("%s: %s" % (path, problem))
+            continue
         flag = entry["reverse_text"]
         if not isinstance(flag, bool):
             out.append("%s: reverse_text must be true or false, not %r" % (path, flag))
