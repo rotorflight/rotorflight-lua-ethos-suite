@@ -117,6 +117,8 @@ function render.wakeup(box)
     local displayValue
     if value ~= nil then
         displayValue = cfg.transformFn(value)
+        -- A transform that has no figure to show gives nil: the dots, as with no value (#3011).
+        if displayValue == nil then displayValue = getPulsingDots(box) end
     elseif inPostflight and box._lastValidValue ~= nil then
         displayValue = box._lastValidValue
     else

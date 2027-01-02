@@ -1192,10 +1192,14 @@ function utils.getBatteryVoltageBounds(defaultCells, defaultMin, defaultMax)
   return cells, minV, maxV
 end
 
+-- The cell voltage of a pack voltage: the configured cell count, or the one the radio reads
+-- from Cel# on auto-detect (as getBatteryCellCount). Without a known cell count there is no
+-- cell voltage: nil, so the box shows its dots. The pack voltage is not returned as a cell
+-- voltage (#3011).
 function utils.maxVoltageToCellVoltage(value, decimals)
   value = tonumber(value)
-  local cells = currentWidget and currentWidget.batteryConfig and tonumber(currentWidget.batteryConfig.cellCount)
-  if value == nil or cells == nil or cells <= 0 then return value end
+  local cells = utils.getBatteryCellCount(nil)
+  if value == nil or cells <= 0 then return nil end
   local cell = value / cells
   decimals = decimals == nil and 2 or decimals
   local scale = 10 ^ decimals
