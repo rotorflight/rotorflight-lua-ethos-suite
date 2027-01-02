@@ -57,13 +57,32 @@ local function parseLine(data, section, line)
   return section
 end
 
+-- Whether a failed open (its error and code, errno) means the file is not there (#2923).
+-- ENOENT is errno 2 in most C libraries; the Ethos simulator, a WebAssembly build, numbers it
+-- 44 and reports the same message, so the message counts too. Shared by settings_store.lua and
+-- model_preferences.lua.
+function ini.is_no_such_file(code, message)
+  if code == 2 then return true end
+  return type(message) == "string" and message:find("No such file or directory", 1, true) ~= nil
+end
+
+-- A failed open with neither a code nor a message says nothing, and is taken as missing. One
+-- that carries a message or a code must say ENOENT: "Permission denied" without a code is not
+-- missing, so it is not written over (#2923).
+function ini.is_missing(code, message)
+  if code == nil and message == nil then return true end
+  return ini.is_no_such_file(code, message)
+end
+
 -- An INI file read in slices, for a caller that must not spend a whole Ethos
--- callback's instruction limit on it. nil when the file cannot be opened.
+-- callback's instruction limit on it. nil when the file cannot be opened, with the
+-- open error and its code (errno) so a caller can tell a missing file from one it
+-- could not open (#2923).
 function ini.open_reader(fileName)
   assert(type(fileName) == "string", 'Parameter "fileName" must be a string.')
 
-  local file = io.open(fileName, "rb")
-  if not file then return nil end
+  local file, message, code = io.open(fileName, "rb")
+  if not file then return nil, message, code end
   return {file = file, data = {}, section = nil, done = false}
 end
 

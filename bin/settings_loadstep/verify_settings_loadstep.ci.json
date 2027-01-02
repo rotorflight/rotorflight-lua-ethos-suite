@@ -1,0 +1,7 @@
+{
+  "id": "settings-loadstep-unreadable",
+  "name": "An unreadable settings.ini keeps its file on the slice read too",
+  "step": "Check settings_store.loadStep against a refused or broken settings.ini",
+  "script": "bin/settings_loadstep/verify_settings_loadstep.lua",
+  "rationale": "The background task reads settings.ini in slices through settings_store.loadStep(), one slice per tick. The\nslice path has its own guard for a file that is there but cannot be opened or read (#2923). load() recomputes that\nguard when it runs, so a check through load() alone cannot tell whether loadStep keeps the file. This pins the slice\npath by itself: after a refused open or a read that breaks off, a commit of a table that did not come from load() is\nrefused and writes nothing. It also pins that a missing file still gets the settings, that a file read in slices\nneeds no second full read, and that once the file reads again through load() the level is read and a commit writes.\n\nPass --self-test to take the two guards out of loadStep and require the loadStep-only checks to go red."
+}

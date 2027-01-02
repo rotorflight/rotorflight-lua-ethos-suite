@@ -1,0 +1,7 @@
+{
+  "id": "model-prefs-unreadable",
+  "name": "A model preference file that cannot be read is not overwritten with the defaults",
+  "step": "Check the model preference file on a missing, refused and broken read",
+  "script": "bin/model_prefs_unreadable/verify_model_prefs_unreadable.lua",
+  "rationale": "Issue #2923: model_preferences.load() took a failed open for an empty file and wrote the defaults over it, so a model's alert thresholds, timer, SmartFuel choice, last flight time and ESC current limit were reset when the SD card refused the read. The session's later saves kept writing the same table.\n\nThe load now tells a missing file from one that is there. ini.open_reader reports why an open failed, and only a missing file (errno 2, or the message, or a failed open with neither a code nor a message, as settings_store.lua's isMissing) gets the defaults written. A file that is there but cannot be opened, or whose read breaks off, is used for the session without being written; save() refuses it too.\n\nThe harness drives the real lib/model_preferences.lua with a recording INI stand-in: a missing file is created with the defaults; a refused open and a broken read write nothing on load and save returns false; once the file reads again, save writes; a table from the refused read is not saved after another reader's read succeeds, nor a table a setter derived from it. --self-test takes out the load guard and the save guard and requires the refused-write checks to go red, and takes out the table mark and requires the race checks to go red."
+}

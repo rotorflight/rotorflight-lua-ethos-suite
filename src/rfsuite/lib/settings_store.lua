@@ -463,23 +463,17 @@ end
 -- Whether the radio has no settings file at all (issue #2898), asked only once
 -- the file could not be opened. A failed open is not proof of that: a busy card
 -- fails too, and a pilot with a stored level must not drop to Beginner, nor have
--- his next save write it. So the file must be missing -- ENOENT; a platform that
--- returns no code is taken at its word -- and no staged save may have survived
+-- his next save write it. So the file must be missing -- ENOENT, or a failed open
+-- with neither a code nor a message -- and no staged save may have survived
 -- either: atomicWrite.commit removes the live file before its second rename, so a
 -- power loss there leaves only settings.ini.tmp behind.
 -- ENOENT is errno 2 in most C libraries, the test startupGlassesEnabled() below
 -- makes. The Ethos simulator, a WebAssembly build, numbers it 44 and reports the
 -- same message, so the message counts too.
-local function isNoSuchFile(code, message)
-  if code == 2 then return true end
-  return type(message) == "string" and message:find("No such file or directory", 1, true) ~= nil
-end
-
--- A platform that returns no code at all is taken at its word for the settings
--- level (see load); the startup glasses gate does not take it (see startupGlassesEnabled).
-local function isMissing(code, message)
-  return code == nil or isNoSuchFile(code, message)
-end
+-- The rule lives in lib/ini.lua, shared with lib/model_preferences.lua. The settings level
+-- (see load) uses it; the startup glasses gate takes only ENOENT (see startupGlassesEnabled).
+local isNoSuchFile = ini.is_no_such_file
+local isMissing = ini.is_missing
 
 local function isFileMissing()
   local file, message, code = io.open(SETTINGS_PATH, "rb")
@@ -496,12 +490,37 @@ local function isFileMissing()
   return true
 end
 
+-- The settings file is there but was not read to its end (issue #2923). A save would write
+-- the defaults over it, so nothing is written until a load reads the file again. A missing file
+-- is not this, even with a staged copy beside it (isFileMissing's temp check): that copy must
+-- not block every later save.
+local keepFile = false
+
+-- The tables load() handed out while keepFile was set: defaults for a file that is there but was
+-- not read. A page keeps such a table. A later read that succeeds clears keepFile, and a commit of
+-- that table would then write the defaults over the settings the page never read (#2923). So a
+-- table from an unread file stays refused: its owner reloads the file to get a table it may save.
+-- Weak keys: a table that is no longer used is collected.
+local refusedSnapshots = setmetatable({}, {__mode = "k"})
+
+-- Whether a read of the settings file that gave `data` and `err` leaves a file that is there.
+local function fileIsThere(data, err)
+  if data ~= nil then return err ~= nil end
+  local reader, openError, code = ini.open_reader(SETTINGS_PATH)
+  if reader then
+    ini.close_reader(reader)
+    return true
+  end
+  return not isMissing(code, openError)
+end
+
 -- The caller owns the result and may change it.
 function settings_store.load()
   if not cached then
     dropReader()
     safeMkdir(SETTINGS_DIR)
     local data, err = ini.load_ini_file(SETTINGS_PATH)
+    keepFile = fileIsThere(data, err)
     local settings = settings_store.withDefaults(data or {})
     -- A file that is there but could not be read, or only part of it, may hold a level the
     -- read did not reach (issue #2898). No file, or a whole file without a level, is Beginner.
@@ -511,7 +530,10 @@ function settings_store.load()
       settings.general.user_level = UNREAD_USER_LEVEL
     end
     -- No file, or only part of it: good enough for now, not to be kept.
-    if not data or err then return settings end
+    if not data or err then
+      if keepFile then refusedSnapshots[settings] = true end
+      return settings
+    end
     cached = settings
   end
   return tableClone.nested(cached)
@@ -533,21 +555,28 @@ function settings_store.loadStep()
   if cached or unreadable then return true end
   if not reader then
     safeMkdir(SETTINGS_DIR)
-    reader = ini.open_reader(SETTINGS_PATH)
+    local openError, code
+    reader, openError, code = ini.open_reader(SETTINGS_PATH)
     unreadable = reader == nil
-    if unreadable then return true end
+    if unreadable then
+      -- Refused, not missing: the same guard as load() (#2923).
+      keepFile = not isMissing(code, openError)
+      return true
+    end
   end
   if not reader.done then
     local _, err = ini.read_lines(reader, LINES_PER_STEP)
     if err then
       reader = nil
       unreadable = true
+      keepFile = true
     end
     return unreadable
   end
   local data = reader.data
   reader = nil
   cached = settings_store.withDefaults(data)
+  keepFile = false
   return true
 end
 
@@ -605,6 +634,8 @@ end
 
 -- Writes a table that withDefaults() has already normalized.
 local function writeNormalized(normalized)
+  -- A file that is there but was not read is not written over (#2923).
+  if keepFile then return false end
   safeMkdir(SETTINGS_DIR)
   -- Read back rather than kept: the file turns "5" into 5.
   cached = nil
@@ -614,6 +645,7 @@ local function writeNormalized(normalized)
 end
 
 function settings_store.save(settings)
+  if refusedSnapshots[settings] then return false end
   return writeNormalized(settings_store.withDefaults(settings))
 end
 
@@ -622,6 +654,7 @@ end
 -- file cannot be written. Normalizing again for each copy ran a Save past the instruction
 -- limit of its callback.
 function settings_store.commit(settings)
+  if refusedSnapshots[settings] then return nil end
   local normalized = settings_store.withDefaults(settings)
   if not writeNormalized(normalized) then return nil end
   return normalized, tableClone.nested(normalized)
