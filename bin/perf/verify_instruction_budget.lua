@@ -76,6 +76,9 @@ for _, theme in ipairs(themes()) do
       check(label .. " ran", false, out:sub(1, 400))
     else
       local errorLine = out:match("ERROR:[^\n]*")
+      -- A peak is the layout the widget drew only if that is the state asked for (#2992).
+      local drawn = line:match("layout=(%a+)")
+      check(label .. " draws its own layout", drawn == state, "drew " .. tostring(drawn))
       local peak = 0
       for _, key in ipairs({"coldWakeMax", "coldPaintMax", "wakeMax", "paintMax"}) do
         local v = tonumber(line:match(key .. "=(%d+)"))
