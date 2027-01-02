@@ -1541,7 +1541,9 @@ local function open(opts)
       return
     end
 
-    if saveRequest then
+    -- A save waits while the step still writes to the FC: the EEPROM write must come after the
+    -- step's own writes, or a change that is still on its way is stored as the old value (#3075).
+    if saveRequest and not (step and step.writing and step.writing()) then
       local request = saveRequest
       saveRequest = nil
       startSave(request.onSaved)

@@ -291,6 +291,10 @@ local function new(wiz)
 
   function self.released() scr:refresh() end
 
+  -- Whether a headspeed write is still on its way to the FC (select, write, select). The shell
+  -- holds the save until it is through: an EEPROM write sent in between stores the old value (#3075).
+  function self.writing() return busy end
+
   return self
 end
 
