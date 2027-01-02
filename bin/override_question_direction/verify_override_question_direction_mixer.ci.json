@@ -1,0 +1,7 @@
+{
+  "id": "override-question-direction-mixer",
+  "name": "Yes to disabling a mixer override does not enable it again when the override ended by itself",
+  "step": "Check the override question direction on the mixer pages",
+  "script": "bin/override_question_direction/verify_override_question_direction_mixer.lua",
+  "rationale": "Issue #2934 on the mixer pages: the tail, trims and geometry pages pick the question's title when it opens, but Yes looked at the override again. With MSP API 12.10 the override ends by itself when the FC gives no answer for 3 seconds, and Yes to 'disable' then enabled it again. The harness runs the real mixer_tail.lua, mixer_trims.lua and mixer_geometry.lua with the real page runtime: it switches the override on, checks that the question to disable it has the disable title, lets the override time out with a moved clock, and presses Yes. It requires that Yes sends no override write (command 191). Against the unfixed pages the override is written again."
+}
