@@ -146,8 +146,17 @@ end
 
 -- ── drive the step ────────────────────────────────────────────────────
 
+-- The real chain queue the governor's writes go through (lib/setup_wizard_chain.lua, #3071). A new
+-- queue for every run: a chain that a run leaves unanswered must not hold back the next run.
+local function freshChainQueue()
+  -- The module returns the instance cached in package.loaded: drop it so the file makes a new one.
+  package.loaded["rfsuite.lib.setup_wizard_chain"] = nil
+  return assert(loadfile(ROOT .. "/src/rfsuite/lib/setup_wizard_chain.lua"))()
+end
+
 local function runStep(source)
   sent, order = {}, {}
+  stubs["lib/setup_wizard_chain.lua"] = freshChainQueue()
   local wiz = newWiz()
   local factory = assert(load(source, "@setup_wizard_governor.lua", "t"))()
   local step = factory.new(wiz)
