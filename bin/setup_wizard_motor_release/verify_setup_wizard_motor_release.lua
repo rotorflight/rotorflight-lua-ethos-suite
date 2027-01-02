@@ -19,10 +19,12 @@
 --      step drops its transport there), and the list returns to the same step instance. The shell
 --      (app/pages/setup_wizard.lua) is not run here; this check reads its source, which is the
 --      only place the list is opened.
+--   5. the questions for unsaved changes (#3074): Back, a step switch and a jump to another page
+--      release the motor before the question is noted. Read from the shell's source, like 4.
 --
--- --self-test takes the release out of the spin's Back, out of the tool button, and the motor
--- check out of the ring, and requires the matching check to go red for each. It exits 0 when
--- every mutant is caught.
+-- --self-test takes the release out of the spin's Back, out of the tool button, out of Back's
+-- question, and the motor check out of the ring, and requires the matching check to go red for
+-- each. It exits 0 when every mutant is caught.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -203,6 +205,28 @@ local function checkToolButton(source)
   check("the tool button releases the motor and does not call the step's release hook", ok)
 end
 
+-- The questions about unsaved changes (Back, a step switch, a jump to another page) are opened from
+-- wakeup. A motor the step holds is released before the question is noted, so a run does not go on
+-- behind the question to its timer (#3074). Read from the source: each place that notes a question
+-- must release the motor between its guard and the note.
+local function checkQuestions(source)
+  local ok, sites = true, 0
+  for _, marker in ipairs({"pendingLeave = true", "pendingSwitch = index"}) do
+    local from = 1
+    while true do
+      local at = source:find(marker, from, true)
+      if not at then break end
+      sites = sites + 1
+      local guard = source:sub(1, at):match(".*()if pending and loaded then")
+      local body = guard and source:sub(guard, at) or ""
+      if not body:find("releaseMotor()", 1, true) then ok = false end
+      from = at + #marker
+    end
+  end
+  check("each question for unsaved changes releases the motor before it is noted", ok and sites == 3,
+    "questions found: " .. sites)
+end
+
 -- ── run ───────────────────────────────────────────────────────────────
 
 local escSource = readFile(ESC_STEP)
@@ -220,6 +244,12 @@ if SELF_TEST then
       local mutated = shellSource:gsub("        releaseMotor%(%)\n        picking = true", "        picking = true", 1)
       assert(mutated ~= shellSource, "self-test: tool release not found")
       return failedIn(function() checkToolButton(mutated) end)
+    end},
+    {"the question for unsaved changes without the motor's release", function()
+      local mutated = shellSource:gsub("      releaseMotor%(%)\n      pendingLeave = true\n      return\n    end\n    leave%(%)",
+        "      pendingLeave = true\n      return\n    end\n    leave()", 1)
+      assert(mutated ~= shellSource, "self-test: Back's release not found")
+      return failedIn(function() checkQuestions(mutated) end)
     end},
     {"the ring without the motor's state", function()
       local mutated = escSource:gsub("os%.clock%(%) < spinUntil and wiz%.motorRunning%(%)", "os.clock() < spinUntil", 1)
@@ -248,6 +278,7 @@ checkSpin(escSource)
 checkCalibrate(escSource)
 checkRing(escSource)
 checkToolButton(shellSource)
+checkQuestions(shellSource)
 
 if failures == 0 then
   print(string.format("OK  setup wizard motor release: %d checks", checks))
