@@ -152,21 +152,12 @@ end
 -- A model file that is there but could not be read this session (#2923). The defaults are used
 -- for the session, and nothing is written over the file: neither the migration on load nor a
 -- save from the session, which keeps the same table. Only a missing file gets the defaults
--- written. The rule is settings_store.lua's isMissing: ENOENT (errno 2, or 44 with the message
--- on the Ethos simulator), and a platform that returns no code at all is taken at its word.
+-- written. The rule is ini.is_missing, the one settings_store.lua uses: ENOENT (errno 2, or 44 with
+-- the message on the Ethos simulator), and a platform that returns no code at all is taken at its
+-- word.
 local unreadable = {}
 
-local function isNoSuchFile(code, message)
-  if code == 2 then return true end
-  return type(message) == "string" and message:find("No such file or directory", 1, true) ~= nil
-end
-
--- A failure with neither code nor message says nothing, so it is taken as missing. A failure
--- that names itself as something else (a refused open, say) is not.
-local function isMissing(code, message)
-  if code == nil and message == nil then return true end
-  return isNoSuchFile(code, message)
-end
+local isMissing = ini.is_missing
 
 -- Returns the stored table, and whether the file is there but could not be read. When the
 -- reader cannot open the file, open_reader says why (its error and code).

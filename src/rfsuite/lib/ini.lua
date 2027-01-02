@@ -57,6 +57,19 @@ local function parseLine(data, section, line)
   return section
 end
 
+-- Whether a failed open (its error and code, errno) means the file is not there (#2923).
+-- ENOENT is errno 2 in most C libraries; the Ethos simulator, a WebAssembly build, numbers it
+-- 44 and reports the same message, so the message counts too. A platform that returns no code
+-- at all is taken at its word: missing. Shared by settings_store.lua and model_preferences.lua.
+function ini.is_no_such_file(code, message)
+  if code == 2 then return true end
+  return type(message) == "string" and message:find("No such file or directory", 1, true) ~= nil
+end
+
+function ini.is_missing(code, message)
+  return code == nil or ini.is_no_such_file(code, message)
+end
+
 -- An INI file read in slices, for a caller that must not spend a whole Ethos
 -- callback's instruction limit on it. nil when the file cannot be opened, with the
 -- open error and its code (errno) so a caller can tell a missing file from one it

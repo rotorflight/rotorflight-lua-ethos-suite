@@ -470,16 +470,11 @@ end
 -- ENOENT is errno 2 in most C libraries, the test startupGlassesEnabled() below
 -- makes. The Ethos simulator, a WebAssembly build, numbers it 44 and reports the
 -- same message, so the message counts too.
-local function isNoSuchFile(code, message)
-  if code == 2 then return true end
-  return type(message) == "string" and message:find("No such file or directory", 1, true) ~= nil
-end
-
--- A platform that returns no code at all is taken at its word for the settings
--- level (see load); the startup glasses gate does not take it (see startupGlassesEnabled).
-local function isMissing(code, message)
-  return code == nil or isNoSuchFile(code, message)
-end
+-- The rule lives in lib/ini.lua, shared with lib/model_preferences.lua. A platform that
+-- returns no code at all is taken at its word for the settings level (see load); the startup
+-- glasses gate does not take it (see startupGlassesEnabled).
+local isNoSuchFile = ini.is_no_such_file
+local isMissing = ini.is_missing
 
 local function isFileMissing()
   local file, message, code = io.open(SETTINGS_PATH, "rb")
@@ -551,15 +546,21 @@ function settings_store.loadStep()
   if cached or unreadable then return true end
   if not reader then
     safeMkdir(SETTINGS_DIR)
-    reader = ini.open_reader(SETTINGS_PATH)
+    local openError, code
+    reader, openError, code = ini.open_reader(SETTINGS_PATH)
     unreadable = reader == nil
-    if unreadable then return true end
+    if unreadable then
+      -- Refused, not missing: the same guard as load() (#2923).
+      keepFile = not isMissing(code, openError)
+      return true
+    end
   end
   if not reader.done then
     local _, err = ini.read_lines(reader, LINES_PER_STEP)
     if err then
       reader = nil
       unreadable = true
+      keepFile = true
     end
     return unreadable
   end
