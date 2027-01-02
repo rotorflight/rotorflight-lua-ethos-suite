@@ -127,10 +127,29 @@ local function new(wiz)
     if statusKnown then wiz.send(selectMsp.buildWriteMessage(activeProfile)) end
   end
 
+  -- The writes take turns, as the rates step's do (setup_wizard_rates.lua): two chains running at
+  -- once interleave their selects and writes on the FC, and a profile then gets another one's
+  -- headspeed. Discard starts one write per changed profile at once (#3048).
+  local waiting, running = {}, false
+  local runNext
+  runNext = function()
+    local c = table.remove(waiting, 1)
+    running = c ~= nil
+    if not c then return end
+    chain(c.steps, function(ok)
+      c.done(ok)
+      runNext()
+    end)
+  end
+  local function inTurn(steps, done)
+    waiting[#waiting + 1] = {steps = steps, done = done}
+    if not running then runNext() end
+  end
+
   -- Writes one profile's data: select it, write it, select the active profile again.
   local function writeOne(index, data, done)
     local steps = {select(index), writeProfile(index, data), select(activeProfile)}
-    chain(steps, function(ok)
+    inTurn(steps, function(ok)
       if ok then profiles[index] = {data = data} else backToActive() end
       busy = false
       if done then done(ok) end
