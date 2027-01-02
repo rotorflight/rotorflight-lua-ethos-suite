@@ -1568,7 +1568,7 @@ local function open(opts)
       end
     end
 
-    if motorHold:isHeld() and motorHold:tick(canMove()) == "released" then
+    if motorHold:tick(canMove()) == "released" then
       if step and step.released then step.released() end
     end
 

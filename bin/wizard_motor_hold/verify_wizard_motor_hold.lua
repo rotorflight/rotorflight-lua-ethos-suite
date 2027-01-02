@@ -13,14 +13,18 @@
 -- It pins:
 --   1. after Stop, the zero reaches the transport within that second;
 --   2. while the hold runs, a running value is sent again inside that second;
---   3. at most one running write waits in the queue ahead of the zero.
+--   3. at most one running write is live in the queue at a time;
+--   4. a second Spin press while a running write is pending does not put a second one ahead of
+--      the zero, and no running value reaches the link after Stop;
+--   5. requests the wizard queued before Stop (not motor traffic) go first, and each waits at
+--      most its own retry window. No running value reaches the link after Stop, even then.
 -- The wiring of the Setup Wizard onto this module is read from its source (the shell is not run
 -- here): it holds no own motor state any more and uses the module for hold, wakeup and release.
 --
--- --self-test takes out, one at a time and then all together, the three things that make the
--- motor hold safe (noLateHold, the single running write that waits for its answer, and the
--- maxRetries = 0 of a running value). Each version must turn a check red. All together is the
--- state before #3049. Exit 0 when every mutant is caught.
+-- --self-test takes out, one at a time and then all together, the mechanisms that make the motor
+-- hold safe: noLateHold, maxRetries = 0, the cancel of the last running write when a new one is
+-- sent, and the cancel on Stop. Each version must turn a check red. All together is the plain
+-- repeated write of the state before #3049. Exit 0 when every mutant is caught.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -50,11 +54,13 @@ local function check(label, ok, detail)
   end
 end
 
+-- Line endings are normalised: a Windows checkout of a *.lua file holds CRLF (.gitattributes), and
+-- the patterns below are written with LF.
 local function readFile(path)
   local f = assert(io.open(path, "rb"), "cannot open " .. path .. " (run from the repository root)")
   local s = f:read("a")
   f:close()
-  return s
+  return (s:gsub("\r\n", "\n"))
 end
 
 -- Controllable clock: the queue and the hold both measure with os.clock().
@@ -79,6 +85,9 @@ package.loaded["rfsuite.lib.require"] = savedRequire
 
 local OVERRIDE_DEADLINE = 1.0
 local WRITE_COMMAND = 195
+local READ_COMMAND = 101        -- any request that is not motor traffic
+local RETRY_WINDOW = 0.8        -- tasks/msp/queue.lua, DEFAULT_RETRY_DELAY
+local EPS = 1e-9
 
 -- The real queue with a transport that hands every frame over and never hears an answer.
 local function newLossyQueue(sent)
@@ -117,11 +126,26 @@ local function loadHold(source)
 end
 
 local RUN_SECONDS = 10
+local TICK = 0.05
 local HOLD_VALUE = 300       -- 30 % per mille
 local RELEASE_AT = 3.0       -- Stop is pressed here
 
--- Runs one hold: start, run, Stop at RELEASE_AT, then keep the queue going for the rest.
-local function scenario(holdSource)
+local function runningValue(payload)
+  return payload[2] + (payload[3] or 0) * 256
+end
+
+local function isRunningWrite(msg)
+  return msg.command == WRITE_COMMAND and runningValue(msg.payload) ~= 0
+end
+
+-- Runs one hold: Spin at the start (and again at opts.starts), Stop at RELEASE_AT, and the queue
+-- keeps going for the rest. opts.ahead: that many requests that are not motor traffic are queued
+-- at opts.aheadAt (default: just before Stop), and they are lost like everything else.
+local function scenario(holdSource, opts)
+  opts = opts or {}
+  local starts = opts.starts or {0}
+  local ahead = opts.ahead or 0
+  local aheadAt = opts.aheadAt or RELEASE_AT
   fakeClock = 0
   local sent = {}
   local queue = newLossyQueue(sent)
@@ -131,30 +155,55 @@ local function scenario(holdSource)
     send = function(msg) queue:add(msg) end,
     clock = os.clock,
   })
-  hold:start(0, HOLD_VALUE, 30)
-  local releaseAt, maxAhead = nil, 0
-  for _ = 1, RUN_SECONDS * 20 do
-    fakeClock = fakeClock + 0.05
-    if not releaseAt and fakeClock >= RELEASE_AT then
+  local nextStart = 1
+  local aheadQueued = false
+  local releaseAt, maxLive = nil, 0
+  for i = 0, math.floor(RUN_SECONDS / TICK + EPS) do
+    fakeClock = i * TICK
+    while starts[nextStart] and fakeClock + EPS >= starts[nextStart] do
+      hold:start(0, HOLD_VALUE, 30)
+      nextStart = nextStart + 1
+    end
+    if not aheadQueued and ahead > 0 and fakeClock + EPS >= aheadAt then
+      aheadQueued = true
+      -- Different commands: a lost request with the same command would also hold the next one
+      -- back for its late-answer window (tasks/msp/queue.lua, holdLateAnswers), a second cost.
+      for k = 1, ahead do
+        queue:add({command = READ_COMMAND + k, payload = {}, maxRetries = 0, simulatorResponse = {}})
+      end
+    end
+    if not releaseAt and fakeClock + EPS >= RELEASE_AT then
       releaseAt = fakeClock
       hold:release()
     end
     hold:tick(true)
     queue:wakeup()
-    local ahead = #queue.pending + (queue.current and 1 or 0)
-    if ahead > maxAhead then maxAhead = ahead end
+    local live = 0
+    local function count(msg)
+      if isRunningWrite(msg) and msg.validUntil ~= -1 then live = live + 1 end
+    end
+    for _, msg in ipairs(queue.pending) do count(msg) end
+    if queue.current then count(queue.current) end
+    if live > maxLive then maxLive = live end
   end
 
-  local zeroAt, runs, widest, lastRun = nil, 0, 0, nil
+  local zeroAt, runsAfterStop, runs, widest, lastRun = nil, 0, 0, 0, nil
+  local sentOnce = {}      -- payload table (one per message) -> times it went out
+  local repeats = 0
   for _, s in ipairs(sent) do
-    if s.command == WRITE_COMMAND and s.payload[1] == 0 then
-      local value = s.payload[2] + (s.payload[3] or 0) * 256
-      if value == 0 and s.t >= releaseAt and not zeroAt then
-        zeroAt = s.t
-      elseif value ~= 0 and s.t < releaseAt then
-        runs = runs + 1
-        if lastRun then widest = math.max(widest, s.t - lastRun) end
-        lastRun = s.t
+    if s.command == WRITE_COMMAND then
+      if runningValue(s.payload) == 0 then
+        if s.t + EPS >= releaseAt and not zeroAt then zeroAt = s.t end
+      else
+        if sentOnce[s.payload] then repeats = repeats + 1 end
+        sentOnce[s.payload] = true
+        if s.t + EPS >= releaseAt then
+          runsAfterStop = runsAfterStop + 1
+        else
+          runs = runs + 1
+          if lastRun then widest = math.max(widest, s.t - lastRun) end
+          lastRun = s.t
+        end
       end
     end
   end
@@ -162,26 +211,50 @@ local function scenario(holdSource)
     zeroLatency = zeroAt and (zeroAt - releaseAt) or math.huge,
     runs = runs,
     widest = widest,
-    maxAhead = maxAhead,
+    runsAfterStop = runsAfterStop,
+    repeats = repeats,
+    maxLive = maxLive,
   }
 end
 
--- Returns the results of the three checks, for the self-test to read.
+-- Returns the results of the checks, for the self-test to read.
 local function runChecks(holdSource)
-  local r = scenario(holdSource)
   local results = {}
 
-  results.zero = r.zeroLatency <= OVERRIDE_DEADLINE + 1e-9
+  local base = scenario(holdSource)
+  results.zero = base.zeroLatency <= OVERRIDE_DEADLINE + EPS
   check("after Stop the zero reaches the link within the FC's one second, with every reply lost",
-    results.zero, string.format("zero after %.2f s", r.zeroLatency))
+    results.zero, string.format("zero after %.2f s", base.zeroLatency))
 
-  results.refresh = r.runs >= 3 and r.widest <= OVERRIDE_DEADLINE + 1e-9
+  results.refresh = base.runs >= 3 and base.widest <= OVERRIDE_DEADLINE + EPS
   check("a running value is sent again inside the FC's one second, with every reply lost",
-    results.refresh, string.format("%d running writes, widest gap %.2f s", r.runs, r.widest))
+    results.refresh, string.format("%d running writes, widest gap %.2f s", base.runs, base.widest))
 
-  results.queue = r.maxAhead <= 2
-  check("at most one running write waits in the queue ahead of the zero",
-    results.queue, string.format("up to %d requests queued", r.maxAhead))
+  results.live = base.maxLive <= 1
+  check("at most one running write is live in the queue at a time",
+    results.live, string.format("up to %d live running writes", base.maxLive))
+
+  -- A running value carries the pilot's value at the time it was written. The queue must not
+  -- repeat it: a repeat would send that old value again after the pilot has moved on.
+  results.once = base.repeats == 0
+  check("a running value goes out once, the queue does not repeat it",
+    results.once, string.format("%d repeats", base.repeats))
+
+  local double = scenario(holdSource, {starts = {0, 0.1, 0.2}})
+  results.double = double.zeroLatency <= OVERRIDE_DEADLINE + EPS and double.runsAfterStop == 0
+    and double.maxLive <= 1
+  check("a second and third Spin press do not put a running write ahead of the zero",
+    results.double, string.format("zero after %.2f s, %d running after Stop, up to %d live",
+      double.zeroLatency, double.runsAfterStop, double.maxLive))
+
+  -- Queued half a second before Stop, so the running value written at Stop is still waiting
+  -- behind them when Stop is pressed.
+  local busy = scenario(holdSource, {ahead = 3, aheadAt = RELEASE_AT - 0.5})
+  local busyBound = RETRY_WINDOW * 4 + 0.1   -- the running write in flight, then three lost requests
+  results.busy = busy.runsAfterStop == 0 and busy.zeroLatency <= busyBound
+  check("behind requests the wizard queued before Stop, no running value still reaches the link",
+    results.busy, string.format("zero after %.2f s (bound %.1f s, a lost request costs its window), "
+      .. "%d running after Stop", busy.zeroLatency, busyBound, busy.runsAfterStop))
 
   return results
 end
@@ -199,9 +272,16 @@ do
       and source:find("motorHold:release()", 1, true) ~= nil)
 end
 
+local function allGreen(results)
+  for _, v in pairs(results) do
+    if not v then return false end
+  end
+  return true
+end
+
 if SELF_TEST then
   print()
-  print("--self-test: each mechanism out on its own, then all three together (the state before #3049)")
+  print("--self-test: each mechanism out on its own, then all together (the state before #3049)")
   local base = readFile(HOLD)
   local mutants = {
     {
@@ -210,33 +290,36 @@ if SELF_TEST then
       repl = "msg.maxRetries = 0",
     },
     {
-      name = "the wait for the last running write out",
-      pattern = "if inFlight and now %- lastWriteAt < M%.GIVE_UP_S then return nil end",
-      repl = "",
-    },
-    {
       name = "maxRetries = 0 out of a running write",
       pattern = "msg%.maxRetries = 0\n    msg%.noLateHold = true",
       repl = "msg.noLateHold = true",
     },
+    {
+      name = "the cancel of the last running write out (a new one)",
+      pattern = "cancelRunning%(%)\n    seq = seq %+ 1",
+      repl = "seq = seq + 1",
+    },
+    {
+      name = "the cancel of the running write out (Stop)",
+      pattern = "cancelRunning%(%)\n    sendOff",
+      repl = "sendOff",
+    },
   }
-  -- All three out together: the running write is a plain repeated write again.
+  -- All of them out together: the running write is a plain repeated write again.
   local all = base:gsub("msg%.maxRetries = 0\n    msg%.noLateHold = true", "")
-  all = all:gsub("if inFlight and now %- lastWriteAt < M%.GIVE_UP_S then return nil end", "")
+  all = all:gsub("    cancelRunning%(%)\n", "")
   for _, m in ipairs(mutants) do
     local spliced, n = base:gsub(m.pattern, m.repl)
     check("self-test: the splice applies (" .. m.name .. ")", n == 1, "applied " .. n)
     local before = failures
     local results = runChecks(spliced)
     failures = before
-    local red = not (results.zero and results.refresh and results.queue)
-    check("self-test: " .. m.name .. " goes red", red)
+    check("self-test: " .. m.name .. " goes red", not allGreen(results))
   end
   local before = failures
   local results = runChecks(all)
   failures = before
-  check("self-test: all three out (the state before #3049) goes red",
-    not (results.zero and results.refresh and results.queue))
+  check("self-test: all of them out (the state before #3049) go red", not allGreen(results))
 end
 
 print(string.format("\n%d checks, %d failed", checks, failures))

@@ -116,6 +116,7 @@ local function open(opts)
   local percent = {}
   local writeInFlight = false
   local lastWriteAt = 0
+  local runningMsg = nil     -- the last running write sent; the next one cancels it (#3049)
   local connected = nil
   local isArmed = nil
 
@@ -145,15 +146,27 @@ local function open(opts)
   --- Every write is noLateHold: its answer is a bare acknowledgement, and the queue's
   --- late-answer hold would keep the next write, the refresh or the next zero, back for a
   --- full reply window after a lost one (#2964).
+  --- A running write that is still queued is cancelled by the next one (validUntil in the past:
+  --- the queue drops it at its turn, error "expired"), so a running value waiting behind other
+  --- requests does not go out after the one that replaces it, or after Stop (#3049).
+  local function cancelRunning()
+    if runningMsg then runningMsg.validUntil = -1 end
+    runningMsg = nil
+  end
+
   local function writeOverride(index, valuePercent, once)
     writeInFlight = true
     lastWriteAt = os.clock()
+    if once then cancelRunning() end
     local msg = motorOverride.buildWriteMessage(index, percentToValue(valuePercent), function()
       writeInFlight = false
     end, function()
       writeInFlight = false
     end)
-    if once then msg.maxRetries = 0 end
+    if once then
+      msg.maxRetries = 0
+      runningMsg = msg
+    end
     msg.noLateHold = true
     bus.publish("msp.request", msg)
   end
@@ -169,6 +182,7 @@ local function open(opts)
     -- The selected motor first: the firmware has one deadline for all the motors, and the
     -- zero for the motor on screen should not wait behind the others (#2964).
     -- `selected` is always below count(): it is reset when the board is loaded.
+    cancelRunning()
     local n = count()
     for k = 0, n - 1 do
       local i = (selected + k) % n
