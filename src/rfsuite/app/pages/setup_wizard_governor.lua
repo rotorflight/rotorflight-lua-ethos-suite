@@ -19,6 +19,7 @@ local art = requireModule("app/setup_wizard_art.lua")
 local profileMsp = requireModule("lib/msp_governor_profile.lua")
 local selectMsp = requireModule("lib/msp_select_profile.lua")
 local statusMsp = requireModule("lib/msp_status.lua")
+local chainQueue = requireModule("lib/setup_wizard_chain.lua")
 
 local OWNED = {}
 
@@ -60,25 +61,6 @@ local FEATURE_GOVERNOR = 2 ^ 26
 -- The throttle types (gov_throttle_type values). The switch and the function
 -- type need an electric or nitro governor.
 local THROTTLE_NAMES = {[0] = T.normal, [1] = T.switch, [2] = T.functionMode}
-
--- Runs the steps one after another; each calls next(ok). done(ok) at the end.
-local function chain(steps, done)
-  local i = 0
-  local function nextStep(ok)
-    if ok == false then
-      if done then done(false) end
-      return
-    end
-    i = i + 1
-    local step = steps[i]
-    if not step then
-      if done then done(true) end
-      return
-    end
-    step(nextStep)
-  end
-  nextStep(true)
-end
 
 local function new(wiz)
   local self = {}
@@ -122,15 +104,18 @@ local function new(wiz)
     end
   end
 
-  -- Selects the active PID profile again, whatever happened before (a failed step stops the chain).
+  -- Selects the active PID profile again, whatever happened before. It waits its turn with the
+  -- other chains, so it does not land between the steps of one (#3048).
   local function backToActive()
-    if statusKnown then wiz.send(selectMsp.buildWriteMessage(activeProfile)) end
+    if statusKnown then chainQueue.run({select(activeProfile)}) end
   end
 
-  -- Writes one profile's data: select it, write it, select the active profile again.
+  -- Writes one profile's data: select it, write it, select the active profile again. The chains
+  -- of the wizard take turns (lib/setup_wizard_chain.lua): Discard starts one per changed profile
+  -- at once, and two running together interleave on the FC (#3048).
   local function writeOne(index, data, done)
     local steps = {select(index), writeProfile(index, data), select(activeProfile)}
-    chain(steps, function(ok)
+    chainQueue.run(steps, function(ok)
       if ok then profiles[index] = {data = data} else backToActive() end
       busy = false
       if done then done(ok) end
@@ -156,12 +141,12 @@ local function new(wiz)
     for i = 0, MAX_PROFILES - 1 do
       steps[#steps + 1] = function(next)
         if i >= profileCount then return next(true) end
-        chain({select(i), readProfile(i)}, function(ok) next(ok) end)
+        chainQueue.chain({select(i), readProfile(i)}, function(ok) next(ok) end)
       end
     end
     -- The active profile is known only once the status has been read: select it then.
     steps[#steps + 1] = function(next) select(activeProfile)(next) end
-    chain(steps, function(ok)
+    chainQueue.run(steps, function(ok)
       loading = false
       loaded = ok == true
       if not loaded then backToActive() end

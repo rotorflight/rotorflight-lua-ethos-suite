@@ -40,6 +40,7 @@ local status = requireModule("lib/msp_status.lua")
 local selectMsp = requireModule("lib/msp_select_profile.lua")
 local R = requireModule("lib/setup_wizard_rates.lua")
 local A = requireModule("lib/setup_wizard_adjust.lua")
+local chainQueue = requireModule("lib/setup_wizard_chain.lua")
 
 local T = {
   title = "@i18n(app.modules.setup_wizard.pit_title)@",
@@ -123,26 +124,6 @@ local FULL_TENTHS_PER_RAW = 1.25
 local SLOT_COUNT = adjMsp.RANGE_COUNT
 local RATE_FUNCTION = A.ADJ.RATE_PROFILE
 
--- Runs the steps one after another: each one sends a message and calls its `next` from the reply.
--- `done(ok)` runs at the end.
-local function chain(steps, done)
-  local i = 0
-  local function nextStep(ok)
-    if ok == false then
-      if done then done(false) end
-      return
-    end
-    i = i + 1
-    local step = steps[i]
-    if not step then
-      if done then done(true) end
-      return
-    end
-    step(nextStep)
-  end
-  nextStep(true)
-end
-
 local function new(wiz)
   local self = {}
   local scr = ui.new(wiz)
@@ -198,10 +179,11 @@ local function new(wiz)
     end
   end
 
-  -- Selects the active profile again, whatever happened before.
+  -- Selects the active profile again, whatever happened before. It waits its turn with the
+  -- other chains of the wizard, so it does not land between their steps (#3048).
   local function backToActive()
     if activeIndex == nil then return end
-    bus.publish("msp.request", selectMsp.buildWriteMessage(activeIndex + R.RATE_PROFILE_MASK))
+    chainQueue.run({selectStep(activeIndex)})
   end
 
   -- One write at a time: the newest tuning of each profile goes out after the one before it.
@@ -218,7 +200,7 @@ local function new(wiz)
     steps[#steps + 1] = selectStep(index)
     steps[#steps + 1] = writeStep(index, tuning)
     steps[#steps + 1] = selectStep(activeIndex)
-    chain(steps, function(ok)
+    chainQueue.run(steps, function(ok)
       writing = false
       if ok == false then backToActive() end
       flush()
@@ -242,7 +224,7 @@ local function new(wiz)
         end, function() next(false) end))
       end
     end
-    chain(steps, function(ok)
+    chainQueue.run(steps, function(ok)
       if not ok then
         loadFailed = true
         wiz.rebuild()
@@ -261,7 +243,7 @@ local function new(wiz)
         if s.op == "select" then reads[#reads + 1] = selectStep(s.index)
         else reads[#reads + 1] = readStep(s.index) end
       end
-      chain(reads, function(read)
+      chainQueue.run(reads, function(read)
         if not read then
           loadFailed = true
           backToActive()
