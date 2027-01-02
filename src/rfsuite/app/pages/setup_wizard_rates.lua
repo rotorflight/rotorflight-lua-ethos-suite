@@ -28,6 +28,7 @@ local status = requireModule("lib/msp_status.lua")
 local selectMsp = requireModule("lib/msp_select_profile.lua")
 local R = requireModule("lib/setup_wizard_rates.lua")
 local A = requireModule("lib/setup_wizard_adjust.lua")
+local chainQueue = requireModule("lib/setup_wizard_chain.lua")
 
 local floor = math.floor
 
@@ -75,26 +76,6 @@ local STYLE_TEXT = {
 
 local SLOT_COUNT = adjMsp.RANGE_COUNT
 local RATE_FUNCTION = A.ADJ.RATE_PROFILE
-
--- Runs the steps one after another: each one sends a message and calls its
--- `next` from the reply. `done(ok)` runs at the end.
-local function chain(steps, done)
-  local i = 0
-  local function nextStep(ok)
-    if ok == false then
-      if done then done(false) end
-      return
-    end
-    i = i + 1
-    local step = steps[i]
-    if not step then
-      if done then done(true) end
-      return
-    end
-    step(nextStep)
-  end
-  nextStep(true)
-end
 
 local function new(wiz)
   local self = {}
@@ -144,10 +125,15 @@ local function new(wiz)
     end
   end
 
-  -- Selects the active profile again, whatever happened before.
+  -- Selects the active profile again, whatever happened before. It waits its turn with the
+  -- other chains of the wizard, so it does not land between their steps (#3048).
   local function backToActive()
     if activeIndex == nil then return end
-    bus.publish("msp.request", selectMsp.buildWriteMessage(activeIndex + R.RATE_PROFILE_MASK))
+    local index = activeIndex + R.RATE_PROFILE_MASK
+    chainQueue.run({function(next)
+      bus.publish("msp.request", selectMsp.buildWriteMessage(index,
+        function() next(true) end, function() next(false) end))
+    end})
   end
 
   local function finishBusy(ok)
@@ -177,7 +163,7 @@ local function new(wiz)
         end, function() next(false) end))
       end
     end
-    chain(steps, function(ok)
+    chainQueue.run(steps, function(ok)
       if not ok then
         loadFailed = true
         wiz.rebuild()
@@ -198,7 +184,7 @@ local function new(wiz)
         if s.op == "select" then reads[#reads + 1] = selectStep(s.index)
         else reads[#reads + 1] = readStep(s.index) end
       end
-      chain(reads, function(read)
+      chainQueue.run(reads, function(read)
         if not read then
           loadFailed = true
           backToActive()
@@ -211,23 +197,6 @@ local function new(wiz)
     end)
   end
   startLoad()
-
-  -- The chains of the styles and of their Discards take turns: two of them running at once
-  -- interleave their selects and writes on the FC, and a profile then gets another one's rates.
-  local waiting, running = {}, false
-  local function runNext()
-    local c = table.remove(waiting, 1)
-    running = c ~= nil
-    if not c then return end
-    chain(c.steps, function(ok)
-      c.done(ok)
-      runNext()
-    end)
-  end
-  local function inTurn(steps, done)
-    waiting[#waiting + 1] = {steps = steps, done = done}
-    if not running then runNext() end
-  end
 
   -- Choosing a style: the profile's rates change on the FC (and the Discard
   -- puts the originals back), one profile at a time.
@@ -247,7 +216,7 @@ local function new(wiz)
       steps[#steps + 1] = selectStep(activeIndex)
       -- A failed step stops the chain with the FC possibly on `index`: select the active
       -- profile again, as finishBusy does for a failed style write (#2995).
-      inTurn(steps, function(ok)
+      chainQueue.run(steps, function(ok)
         if ok then tunings[index] = R.copy(o) end
         if ok == false then
           failedWrite = true
@@ -260,7 +229,7 @@ local function new(wiz)
     steps[#steps + 1] = selectStep(index)
     steps[#steps + 1] = writeStep(index, written)
     steps[#steps + 1] = selectStep(activeIndex)
-    inTurn(steps, function(ok)
+    chainQueue.run(steps, function(ok)
       if ok then tunings[index] = written end
       finishBusy(ok)
     end)

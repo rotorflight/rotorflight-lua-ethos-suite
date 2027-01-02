@@ -1,24 +1,29 @@
 -- Behaviour check for #3048: Discard on the Setup Wizard's Governor headspeed screen puts back
--- every profile's own headspeed, also after two profiles were changed.
+-- every profile's own headspeed, also after two profiles were changed and while the next step
+-- is already reading the profiles.
 --
 -- Run it (from the repository root):
 --     lua5.4 bin/wizard_governor_discard/verify_wizard_governor_discard.lua
 --     lua5.4 bin/wizard_governor_discard/verify_wizard_governor_discard.lua --self-test
 --
--- Drives the real app/pages/setup_wizard_governor.lua. The UI and art modules are recording stubs,
--- and the MSP builders are stubs that hand back a request. A simulated flight controller with three
--- PID profiles (the middle one active) answers the requests one at a time, in the order they were
--- sent, as the message queue does.
+-- Drives the real app/pages/setup_wizard_governor.lua and the real lib/setup_wizard_chain.lua,
+-- which the wizard's pages share. The UI and art modules are recording stubs, and the MSP builders
+-- are stubs that hand back a request. A simulated flight controller with three PID profiles (the
+-- middle one active) answers the requests one at a time, in the order they were sent, as the message
+-- queue does.
 --
 -- Discard is the restore list of the wizard's changes, run from the last change to the first, as
--- the shell's revert() does. Each restore is a chain of its own (select, write, select the active
--- profile again). Two chains started at once interleave on the FC: a profile then gets another
--- one's headspeed (#3048).
+-- the shell's revert() does. The shell keeps the first original of a key only, as its change() does.
+-- Each restore is a chain (select, write, select the active profile again). Chains that run at once
+-- interleave on the FC: a profile then gets another one's headspeed (#3048). Here a second step
+-- instance opens while the restores are in flight and reads the profiles, so the check covers the
+-- chains of two step instances, not only those of one page.
 --
 -- It pins:
 --   1. after Discard, every profile has its own original headspeed;
---   2. the FC ends on the active profile.
--- --self-test takes the chain serialisation out and requires check 1 to go red.
+--   2. the FC ends on the active profile;
+--   3. a profile changed twice is registered once, with its first original.
+-- --self-test takes the queue out of the governor's writes and requires check 1 to go red.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -79,7 +84,7 @@ local function pumpAll()
 end
 
 -- ---------------------------------------------------------------------------
--- Stand-ins for the modules the page requires.
+-- Stand-ins for the modules the page requires. lib/setup_wizard_chain.lua is the real one.
 -- ---------------------------------------------------------------------------
 local function request(done) return {done = done} end
 
@@ -135,16 +140,20 @@ package.loaded["rfsuite.lib.require"] = function(name)
 end
 
 -- ---------------------------------------------------------------------------
--- The wizard around the page: it records the changes, as the shell does.
+-- The wizard the steps share: it records the changes, as the shell does.
 -- ---------------------------------------------------------------------------
-local changes
 local function makeWizard()
-  changes = {}
+  local changes, changeIndex = {}, {}
   return {
+    changes = changes,
     rebuild = function() end,
     send = function(msg) pending[#pending + 1] = msg end,
+    -- The first original of a key is kept, as the shell's change() keeps it.
     change = function(key, original, restore)
-      changes[#changes + 1] = {key = key, original = original, restore = restore}
+      if not changeIndex[key] then
+        changeIndex[key] = true
+        changes[#changes + 1] = {key = key, original = copyOf(original), restore = restore}
+      end
     end,
     governorMode = function() return 3 end,
     governorConfig = function() return {} end,
@@ -152,6 +161,12 @@ local function makeWizard()
     setFeature = function() end,
     requestReboot = function() end,
   }
+end
+
+-- A new instance of the governor step on the wizard.
+local function newPage(pageSource, wizard)
+  local module = pageSource and assert(load(pageSource, "@" .. PAGE_PATH)) or assert(loadfile(PAGE_PATH))
+  return module().new(wizard)
 end
 
 -- Opens the speed screen, loaded from the FC.
@@ -167,19 +182,28 @@ end
 
 local function runChecks(pageSource)
   resetFc()
-  local page = (pageSource and assert(load(pageSource, "@" .. PAGE_PATH)) or assert(loadfile(PAGE_PATH)))().new(makeWizard())
-  openSpeedScreen(page)
+  local wizard = makeWizard()
+  local first = newPage(pageSource, wizard)
+  openSpeedScreen(first)
 
-  -- Two profiles changed, one after the other: profile 1 (index 0) and profile 3 (index 2).
+  -- Profile 1 (index 0) is changed twice, then profile 3 (index 2) once.
   lastRows[1].number[4](1100)
+  pumpAll()
+  lastRows[1].number[4](1200)
   pumpAll()
   lastRows[3].number[4](3300)
   pumpAll()
+  check("each changed profile is registered once", #wizard.changes == 2, "registered " .. #wizard.changes)
 
   -- Discard: the restores run from the last change to the first, as the shell's revert() does.
+  -- They are still in flight when the wizard moves on: a second step instance opens the
+  -- speed screen and reads the profiles on the same FC.
+  local changes = wizard.changes
   for i = #changes, 1, -1 do
     changes[i].restore(changes[i].original)
   end
+  local nextStep = newPage(pageSource, wizard)
+  openSpeedScreen(nextStep)
   pumpAll()
 
   local own = fc.profiles[0].governor_headspeed == 1000
@@ -200,14 +224,17 @@ local selfTest = false
 for _, a in ipairs(arg or {}) do if a == "--self-test" then selfTest = true end end
 if selfTest then
   print()
-  print("--self-test: the restores are chains of their own again, and the own-headspeed check must go red")
+  print("--self-test: the governor's writes run without the queue again, and the own-headspeed check must go red")
   local source = readFile(PAGE_PATH)
-  local mutated, n = source:gsub("    inTurn%(steps, function%(ok%)", "    chain(steps, function(ok)")
+  -- The write of one profile (writeOne) is the chain whose done-callback follows; loadProfiles stays queued.
+  local mutated, n = source:gsub("chainQueue%.run%(steps, function%(ok%)(%s+if ok then profiles)",
+    "chainQueue.chain(steps, function(ok)%1")
   check("self-test: the splice applies", n == 1, "applied " .. n)
-  local before = failures
+  -- The checks on the changed page are printed but not counted: only the self-test checks are.
+  local countedChecks, countedFailures = checks, failures
   local results = runChecks(mutated)
-  failures = before
-  check("self-test: the own-headspeed check goes red without the serialisation", results.own == false)
+  checks, failures = countedChecks, countedFailures
+  check("self-test: the own-headspeed check goes red without the queue", results.own == false)
 end
 
 print(string.format("\n%d checks, %d failed", checks, failures))
