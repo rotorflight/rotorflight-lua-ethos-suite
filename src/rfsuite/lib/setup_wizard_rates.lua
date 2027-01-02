@@ -114,5 +114,23 @@ function M.collectiveSettable(tuning)
   return tuning ~= nil and tuning.rates_type == M.ROTORFLIGHT
 end
 
+-- The steps that read the rate profiles of a step, in order: {op = "select" | "read", index}.
+-- Every profile is selected before it is read, the FC's own profile included: the switch may have
+-- moved since the status was read. The active one is selected again last, if the reads moved the
+-- FC away from it (#2995).
+function M.readPlan(indexes, activeIndex)
+  local plan = {}
+  local at = nil
+  for _, index in ipairs(indexes) do
+    if at ~= index then
+      plan[#plan + 1] = {op = "select", index = index}
+      at = index
+    end
+    plan[#plan + 1] = {op = "read", index = index}
+  end
+  if at ~= nil and at ~= activeIndex then plan[#plan + 1] = {op = "select", index = activeIndex} end
+  return plan
+end
+
 package.loaded["rfsuite.lib.setup_wizard_rates"] = M
 return M
