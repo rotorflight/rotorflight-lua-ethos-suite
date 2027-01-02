@@ -320,5 +320,25 @@ check("an accepted save shows no failure dialog", not failureDialogOpened())
 check("an accepted save darkens the Save button", lastSaveEnabled() == false,
       tostring(lastSaveEnabled()))
 
+-- ---------------------------------------------------------------------------
+-- 9. A pilot's choice of the opening value, made after a transmitter switch, is still saved (#3077)
+-- ---------------------------------------------------------------------------
+
+print("the pilot selects the opening value again after a transmitter switch")
+open()
+local base3 = #writes
+choose(2)                                     -- the pilot chooses rate profile 3 (opening value: 1)
+bus.publish("session.update", {pidProfile = 1, rateProfile = 2})   -- the transmitter moves the rate profile to 2
+choose(0)                                     -- the pilot chooses rate profile 1, the opening value
+choiceSetters[1].set(1)                       -- and PID profile 2
+pressSave()
+check("the pilot's rate choice is written although it equals the opening value",
+      #writes - base3 == 1 and writes[#writes].payload[1] == 128,
+      "writes=" .. (#writes - base3) .. " last=" .. tostring(writes[#writes] and writes[#writes].payload and writes[#writes].payload[1]))
+writes[#writes].processReply()                -- the FC accepts the rate profile
+check("then the changed PID profile follows", #writes - base3 == 2 and writes[#writes].payload[1] == 1,
+      "writes=" .. (#writes - base3))
+writes[#writes].processReply()
+
 print(string.format("\n%d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)

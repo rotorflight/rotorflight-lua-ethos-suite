@@ -115,11 +115,15 @@ local function open(opts)
         lagging[field] = nil
       end
     end
-    if current[field] ~= original[field] then return false end
     local count = field == "pid" and status.pid_profile_count or status.control_rate_profile_count
     local clamped = clampIndex(value, count)
-    if clamped == current[field] then return false end
-    current[field], original[field] = clamped, clamped
+    -- The session's value is the flight controller's, so it is the page's baseline at once. A
+    -- pilot's pending edit stays his choice, measured against that baseline: a selection that
+    -- returns to the old opening value is still a change (#3077 review).
+    local pending = current[field] ~= original[field]
+    original[field] = clamped
+    if pending or clamped == current[field] then return false end
+    current[field] = clamped
     needsRender = true
     return true
   end
@@ -336,7 +340,9 @@ local function open(opts)
       if rate then seen.rate = rate - 1 end
     end
     if update and loaded and not busy then
-      if followSeen() then updateEnabled() end
+      -- The baseline may have moved under a pending edit, so Save is recomputed either way.
+      followSeen()
+      updateEnabled()
     end
   end
   bus.subscribe("session.update", sessionHandler)
