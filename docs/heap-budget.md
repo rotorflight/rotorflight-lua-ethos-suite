@@ -36,6 +36,7 @@ The Developer menu is opened by the tour: the harness turns developer mode on be
 
 - Losing the connection to the flight controller.
 - Saving to the flight controller.
+- A bytecode pass that runs to its end (#2977). The check has no folder to list, so the pass is let go of at once, without ever holding the paths of the sources. `bin/luac_release` covers the release.
 - What the Tune Advisor capture loads behind a flight (`tasks/tune_history.lua`, its codec and the history store, #2976) is in the last scene only, "dashboard behind a flight". Writing the flight to the card is a stub there.
 - The later steps of the setup wizard.
 - Dashboard themes.

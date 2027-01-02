@@ -429,15 +429,24 @@ The same deferral pattern now covers a few more boot-only consumers:
   `msp_eeprom`, the dataflash codecs, SmartFuel, etc.) through `ensureX()`
   helpers on first use.
 - `tasks/background.lua` loads the subtasks in its `OPTIONAL` table only when
-  they are needed (#2976): telemetry logging and the switch announcements when
+  they are needed (#2976): the voice announcements (`tasks/audio_events.lua`)
+  with the first connection, telemetry logging and the switch announcements when
   the settings ask for them, the Tune Advisor capture
-  (`tasks/tune_history.lua`) after the first disarm that ends a flight. A
-  request waits until a wakeup has room under the instruction limit, and a
-  failed load is tried again after some seconds. `lib/tune_flight.lua` is loaded
+  (`tasks/tune_history.lua`) after the first disarm that ends a flight. The voice
+  announcements are handed the first known value that each session field they read
+  (`lib/audio_session_keys.lua`) had since the connect, and compare with that, and the
+  settings they read. A save of the Tune Advisor that comes while they wait is handed
+  over too, unless the link goes first. A request waits until a wakeup has room under the instruction limit, and a
+  failed load, or a failed hand-over, is tried again after some seconds. `lib/tune_flight.lua` is loaded
   with the task and holds what is needed before the capture is there: the flight
   that waits to be read, the "tune_history.state" that the page is told, and
   whether the firmware has the Tune Advisor. The capture is not requested for
   firmware that is known to have none.
+- `tasks/background.lua` lets go of the bytecode pass (#2977) once it has nothing
+  left to do, which is when it is done or its source list could not be read: the
+  paths of every source, `lib/luac_precompile.lua` and `lib/luac_pass.lua`. Its
+  last state stays, for the restart notice. An unload of the task forgets that
+  too, and the next start runs a new pass.
 - `tasks/tune_history.lua` defers `msp_tune_advisor.lua` and
   `tune_history.lua`, and `widgets/activelook.lua` defers
   `activelook_alerts.lua` until the widget is created.
