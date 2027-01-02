@@ -15,7 +15,8 @@
 --   cut        Ethos' instruction limit ends the callback in the middle of the release: the next
 --              wakeup does the rest;
 --   unload     the task is unloaded behind a pass that compiled, and started again: a new pass runs,
---              is gone as well, and the restart notice is still there.
+--              is gone as well, and the restart notice is still there;
+--   shared     another owner requires lib/luac_pass.lua too: the release keeps it loaded.
 
 local function say(line) io.stdout:write(line, "\n") end
 local function scriptDir()
@@ -35,7 +36,7 @@ if not CASE then
   local first = -1
   while arg[first - 1] ~= nil do first = first - 1 end
   local script = debug.getinfo(1, "S").source:sub(2)
-  local cases = {"fresh", "compile", "armed", "unread", "cut", "unload"}
+  local cases = {"fresh", "compile", "armed", "unread", "cut", "unload", "shared"}
   local failures = 0
   for _, case in ipairs(cases) do
     local command = table.concat({shellQuote(arg[first] or "lua5.4"), shellQuote(script), case}, " ")
@@ -75,7 +76,7 @@ system.listFiles = function(path)
   for n = 1, FILES do names[n] = "a_source_with_a_usual_name_" .. n .. ".lua" end
   return names
 end
-if CASE == "fresh" or CASE == "cut" then
+if CASE == "fresh" or CASE == "cut" or CASE == "shared" then
   card[USER .. "luac_identity.txt"] = "bytecode-pass-1\n"
   for n = 1, FOLDERS do
     for f = 1, FILES do card[SUITE .. "/" .. folder(n) .. "/a_source_with_a_usual_name_" .. f .. ".luac"] = "\27Lua" end
@@ -103,8 +104,10 @@ io.open = function(path, mode)
   }
 end
 
--- What the pass is made of, held weakly.
+-- What the pass is made of, held weakly. Every construction of a listing and of a pass is counted,
+-- so a restart can be seen to start a new one and not only to compile nothing.
 local parts = setmetatable({}, {__mode = "v"})
+local listings, passes = 0, 0
 table.insert(H.chunkWrappers, function(path, chunk)
   if type(path) ~= "string" then return chunk end
   if path:match("tasks/session%.lua$") then
@@ -116,8 +119,8 @@ table.insert(H.chunkWrappers, function(path, chunk)
       parts[path:match("([%w_]+)%.lua$")] = module
       if module.newListing then
         local newListing, new = module.newListing, module.new
-        module.newListing = function() local walk = newListing() parts.listing = walk return walk end
-        module.new = function(...) local pass = new(...) parts.pass = pass return pass end
+        module.newListing = function() listings = listings + 1 local walk = newListing() parts.listing = walk return walk end
+        module.new = function(...) passes = passes + 1 local pass = new(...) parts.pass = pass return pass end
       end
       return module
     end
@@ -218,6 +221,18 @@ elseif CASE == "cut" then
   raised = nil
   check("and the rest is gone all the same", held() == "", held())
   check("the last state was said once", #states == 1 and states[1].processed == TOTAL, #states .. " states")
+elseif CASE == "shared" then
+  -- Another owner requires lib/luac_pass.lua too: it is shared, so the release keeps it in
+  -- package.loaded (the unload path already does, #3073). The other module is released as usual.
+  local capture = assert(package.loaded["rfsuite.lib.require_capture"], "no capture")
+  local isShared = capture.isShared
+  capture.isShared = function(key) return key == "rfsuite.lib.luac_pass" or isShared(key) end
+  session(false)
+  seconds(60)
+  check("the pass is done and released", held() == "" or held() == "luac_pass", held())
+  check("the shared module stays loaded for its other owner", package.loaded["rfsuite.lib.luac_pass"] ~= nil)
+  check("the module that is not shared is released", package.loaded["rfsuite.lib.luac_precompile"] == nil)
+  capture.isShared = isShared
 elseif CASE == "unread" then
   session(false)
   seconds(30)
@@ -229,8 +244,12 @@ elseif CASE == "unload" then
   seconds(200)
   check("the task can be unloaded", package.loaded["ethos.suite.tasks"].rfsuite.unload() == true)
   local before = #states
+  local listingsBefore, passesBefore = listings, passes
   seconds(100)
-  check("started again, a new pass finds the bytecode in place", compiled == TOTAL, compiled .. " of " .. TOTAL)
+  check("a new listing and a new pass were made after the restart",
+    listings > listingsBefore and passes > passesBefore, listings - listingsBefore .. " listings, "
+      .. passes - passesBefore .. " passes")
+  check("the new pass finds the bytecode in place", compiled == TOTAL, compiled .. " of " .. TOTAL)
   check("it is gone as well", held() == "", held())
   check("and the restart notice is still there", #states > before and states[#states].notice == "restart", #states - before)
 end

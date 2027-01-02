@@ -326,12 +326,20 @@ local luacListing = nil
 -- read, and then it never starts. Only this is needed from then on, for the restart notice. The pass
 -- with the paths of every source and the two modules are let go of: about 50 kB on the PC.
 local luacFinal = nil
-local function releaseLuacPass()
-  local capture = package.loaded["rfsuite.lib.require_capture"]
-  for _, key in ipairs({"rfsuite.lib.luac_precompile", "rfsuite.lib.luac_pass"}) do
-    package.loaded[key] = nil
-    if capture then capture.forget(key) end
+local LUAC_MODULE_KEYS = {"rfsuite.lib.luac_precompile", "rfsuite.lib.luac_pass"}
+-- Lets go of the modules this task loaded. A module another owner requires too stays: requireModule
+-- marks it shared, and clearing it would give that owner a second live copy later (#3073).
+local function releaseModules(keys, capture)
+  for i = 1, #keys do
+    local key = keys[i]
+    if not (capture and capture.isShared(key)) then
+      package.loaded[key] = nil
+      if capture then capture.forget(key) end
+    end
   end
+end
+local function releaseLuacPass()
+  releaseModules(LUAC_MODULE_KEYS, package.loaded["rfsuite.lib.require_capture"])
   luacListing = nil
   luacPass = nil -- last: where Ethos' instruction limit ends this, the next wakeup does it again
 end
@@ -354,11 +362,15 @@ local function runLuacPass()
   local settled = result ~= nil and result ~= "compiled" and result ~= "done" and luacShowingProgress
   if result == "compiled" then luacShowingProgress = true end
   if settled or result == "done" then luacShowingProgress = false end
-  if result == "compiled" or result == "done" or settled or (bootFacts().restartNeeded and os.clock() - luacLastPublish >= 5) then
-    publishLuacProgress(luacProgress(result))
-  end
-  if luacPass.isDone() or result == "deferred" then
-    luacFinal = luacProgress(result)
+  local publishNow = result == "compiled" or result == "done" or settled
+    or (bootFacts().restartNeeded and os.clock() - luacLastPublish >= 5)
+  local finished = luacPass.isDone() or result == "deferred"
+  -- One state per tick: the same table is published and kept for the restart notice (#3073).
+  local state = nil
+  if publishNow or finished then state = luacProgress(result) end
+  if publishNow then publishLuacProgress(state) end
+  if finished then
+    luacFinal = state
     releaseLuacPass()
   end
 end
@@ -674,13 +686,7 @@ local function unloadTask()
     end
   end
   for i = #capturedSubscriptions, 1, -1 do capturedSubscriptions[i] = nil end
-  for i = 1, #capturedKeys do
-    local key = capturedKeys[i]
-    if not requireCapture.isShared(key) then
-      package.loaded[key] = nil
-      requireCapture.forget(key)
-    end
-  end
+  releaseModules(capturedKeys, requireCapture)
   for i = #capturedKeys, 1, -1 do capturedKeys[i] = nil end
   -- A shared handler kept below must not keep pointing at these lists: the
   -- next start fills the same tables again.
