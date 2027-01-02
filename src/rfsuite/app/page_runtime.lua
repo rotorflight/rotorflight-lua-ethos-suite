@@ -786,6 +786,9 @@ end
 -- since Ethos only invokes a field's setter on user interaction, not
 -- when the field is built or its getter is polled for display.
 function PageRuntime:markDirty()
+  -- Noted also while a save runs: the mixer pages keep their values apart from the page's data until
+  -- beforeSave, so a value set during the save is not in the data that refreshDirty() compares (#2935).
+  self.editedWhileSaving = true
   if self.disposed or self.dirty then return end
   self.dirty = true
   self:updateSaveEnabled()
@@ -1076,9 +1079,55 @@ function PageRuntime:performSave(focusFn)
   -- the old fire-and-forget, which closed the dialog and reported the save
   -- finished while the board was still booting: the pilot could not tell "saved"
   -- from "rebooting", and a page left open kept showing the pre-restart values.
+  -- What each source's write sent, taken as its payload is built (#2935): a value the pilot
+  -- changes later in the save is not part of it, and still counts as unsaved. Keyed by source
+  -- index; a retried write takes its snapshot again.
+  local sentBySource = {}
+  self_.editedWhileSaving = nil
+
+  local function outcomeSet(source)
+    local set = {}
+    local fields = source and source.mspModule and source.mspModule.OUTCOME_FIELDS or {}
+    for _, key in ipairs(fields) do set[key] = true end
+    return set
+  end
+
+  -- The saved state of one source: what its write sent. The keys its write or reply wrote back
+  -- (the codec's OUTCOME_FIELDS, and any key the page has that the write did not send) take
+  -- the page's value: that is the FC's answer, not a change the pilot made.
+  local function savedSource(sent, live, outcome)
+    if sent == nil then return cloneValue(live) end
+    local clean = sent  -- a private copy taken when the write was built; used only here
+    if type(live) == "table" then
+      for key, value in pairs(live) do
+        if clean[key] == nil or outcome[key] then clean[key] = cloneValue(value) end
+      end
+    end
+    for key in pairs(outcome) do
+      if type(live) ~= "table" or live[key] == nil then clean[key] = nil end
+    end
+    return clean
+  end
+
+  local function savedState()
+    if self_.singleSource then
+      return savedSource(sentBySource[1], self_.data, outcomeSet(self_.sources[1]))
+    end
+    local clean = cloneValue(self_.data)
+    for index, source in ipairs(self_.sources) do
+      if sentBySource[index] ~= nil then
+        clean[source.key] = savedSource(sentBySource[index], self_.data[source.key], outcomeSet(source))
+      end
+    end
+    return clean
+  end
+
   local function commitSave()
-    self_:captureCleanData()
-    self_:setDirty(false)
+    if not self_.disposed then self_.cleanData = savedState() end
+    -- Dirty against the saved state: a change made during the save stays unsaved (#2935).
+    self_:refreshDirty()
+    if self_.editedWhileSaving then self_:setDirty(true) end
+    self_:updateSaveEnabled()
     if self_.onSaved then self_.onSaved(self_) end
     if restartIfRequested() then return end
     closeSave()
@@ -1256,6 +1305,12 @@ function PageRuntime:performSave(focusFn)
       self_.pendingSaveRunning = wroteAny or nil
       finishSave()
     end)
+
+    -- What this write sends: taken once the codec has built it, as the codec writes its outcome into
+    -- the same table (see savedState above). Taken before, the copy lacked that outcome and the read
+    -- position the codec leaves in the ESC's raw block, so a save that was sent stayed unsaved (AM32,
+    -- Goosky and Bluejay; #2935).
+    sentBySource[index] = cloneValue(values)
 
     if not message then
       self_:log("performSave: write REFUSED (" .. tostring(source.key)

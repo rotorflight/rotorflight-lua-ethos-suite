@@ -1,0 +1,7 @@
+{
+  "id": "dashboard-paint-stop",
+  "name": "A dashboard frame stopped by the instruction limit is painted again",
+  "step": "Check the dashboard paint after an instruction limit stop",
+  "script": "bin/dashboard_paint_stop/verify_dashboard_paint_stop.lua",
+  "rationale": "Issue #3000: from Ethos 26.2 on, the instruction limit can stop a dashboard paint again after pcall() has caught it. The code after pcall() then does not run, so the frame never asks for another paint. The harness emulates the limit in sticky mode, stops a paint at a third of a full paint's instructions, and requires the next wakeup to ask for a frame, and the frame after it to complete. Against the unfixed dashboard the wakeup does not ask for a frame."
+}

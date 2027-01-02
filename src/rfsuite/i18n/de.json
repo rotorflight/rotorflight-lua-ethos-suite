@@ -2085,20 +2085,6 @@
           "reverse_text": false,
           "translation": "Vor dem Motorsteuern scharfmachen aufheben."
         },
-        "motor_override_disable": {
-          "english": "Disable motor override",
-          "max_length": 22,
-          "needs_translation": false,
-          "reverse_text": false,
-          "translation": "Motor-Override deaktivieren"
-        },
-        "motor_override_disable_msg": {
-          "english": "Return control of the motor to the flight controller.",
-          "max_length": 53,
-          "needs_translation": false,
-          "reverse_text": false,
-          "translation": "Motorsteuerung an den Flugcontroller zurückgeben."
-        },
         "motor_override_disconnected": {
           "english": "Link lost. Override released.",
           "max_length": 29,

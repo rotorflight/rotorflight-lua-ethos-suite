@@ -214,9 +214,9 @@ local function new(wiz)
     queued[index] = nil
     writing = true
     local steps = {}
-    if activeIndex ~= index then steps[#steps + 1] = selectStep(index) end
+    steps[#steps + 1] = selectStep(index)
     steps[#steps + 1] = writeStep(index, tuning)
-    if activeIndex ~= index then steps[#steps + 1] = selectStep(activeIndex) end
+    steps[#steps + 1] = selectStep(activeIndex)
     chain(steps, function(ok)
       writing = false
       if ok == false then backToActive() end
@@ -255,11 +255,11 @@ local function new(wiz)
         indexes[1] = activeIndex
       end
       local reads = {}
-      for _, index in ipairs(indexes) do
-        if index ~= activeIndex then reads[#reads + 1] = selectStep(index) end
-        reads[#reads + 1] = readStep(index)
+      -- A profile is selected before it is read, unless the FC is already on it (#2995).
+      for _, s in ipairs(R.readPlan(indexes, activeIndex)) do
+        if s.op == "select" then reads[#reads + 1] = selectStep(s.index)
+        else reads[#reads + 1] = readStep(s.index) end
       end
-      reads[#reads + 1] = selectStep(activeIndex)
       chain(reads, function(read)
         if not read then
           loadFailed = true
@@ -425,7 +425,9 @@ local function new(wiz)
     local written = R.copy(current)
     written.rcRates_4 = raw
     tunings[index] = written
-    wiz.change("pitch_rates_" .. index, R.copy(originals[index]), function(o)
+    -- Discard takes back this change, as on the Rates step: the values at the opening of the step
+    -- would undo a save made before it (#2995).
+    wiz.change("pitch_rates_" .. index, R.copy(current), function(o)
       tunings[index] = R.copy(o)
       queued[index] = o
       flush()
@@ -555,7 +557,9 @@ local function new(wiz)
   local function buildFull(back, forwardSpec)
     local rows = {}
     local actual = false
-    for _, index in ipairs(indexes) do
+    -- No rows while the reads are in flight: a row edited then would write to a profile the
+    -- read chain has not yet confirmed (#2995).
+    for _, index in ipairs(loaded and indexes or {}) do
       if tunings[index] and R.collectiveSettable(tunings[index]) then
         rows[#rows + 1] = {label = string.format(T.profileFmt, index + 1), number = {0, FULL_MAX,
           function() return fullTenths(index) end,

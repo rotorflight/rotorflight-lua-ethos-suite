@@ -28,9 +28,9 @@ Disabled while the model is armed. Greyed out until the flight controller answer
 
 ## How it stays safe
 
-**A confirmation stands in front of the switch.** Turning the switch on asks before
-anything is written; turning it off asks too, because handing the motor back is a step
-worth being deliberate about. A cancel puts the page back the way it was.
+**A confirmation stands in front of turning the switch on.** Turning the switch on asks before
+anything is written. Turning it off asks nothing: the motor is handed back at once, as in
+the Configurator. A cancel puts the page back the way it was.
 
 **The flight controller holds a 1-second deadline.** `MOTOR_OVERRIDE_TIMEOUT` is one
 second (`motors.h`), and `motors.c` resets every override once it passes. So a single write

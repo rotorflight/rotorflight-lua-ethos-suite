@@ -589,6 +589,9 @@ local function readSpec(box, spec, telemetry, slotKey)
     end
 
     local cacheKey = slotKey and ("_lastValid_" .. slotKey) or "_lastValid"
+    -- A reading that is there but has no figure (#3011, a cell voltage without a cell count) is
+    -- not held back: the last figure would stand in for a value that is read.
+    if rawValue ~= nil and displayValue == nil and (rfsuite.session or {}).isConnected then box[cacheKey] = nil end
 
     if displayValue ~= nil and displayValue ~= "" then
         box[cacheKey] = displayValue

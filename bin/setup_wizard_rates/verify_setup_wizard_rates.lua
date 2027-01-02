@@ -176,6 +176,21 @@ for _, row in ipairs(rows) do row.number[4](150) end
 check("6a. the Rotorflight profile's rcRates_4 is written", fc.profiles[0].rcRates_4, 120)
 check("6b. the Actual profile's rcRates_4 is not written", fc.profiles[1].rcRates_4, 48)
 
+-- The read plan (#2995): a profile is selected only when the FC is not on it yet, and the
+-- active profile is selected again at the end when the reads moved the FC away from it.
+local function planText(indexes, active)
+  local out = {}
+  for _, s in ipairs(R.readPlan(indexes, active)) do
+    out[#out + 1] = (s.op == "select" and "S" or "R") .. s.index
+  end
+  return table.concat(out, " ")
+end
+check("7a. a switch of three, active middle: select before each read, back to active",
+  planText({0, 1, 2}, 1), "S0 R0 S1 R1 S2 R2 S1")
+check("7b. the FC already on the first profile: it is selected before its read too (the switch may have moved)",
+  planText({0, 1, 2}, 0), "S0 R0 S1 R1 S2 R2 S0")
+check("7c. a single active profile: selected and read, no second select (the reads did not move it)", planText({1}, 1), "S1 R1")
+
 if failures > 0 then
   print(string.format("%d of %d check(s) failed", failures, checks))
   os.exit(1)

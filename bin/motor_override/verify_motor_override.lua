@@ -31,8 +31,8 @@
 -- Which checks are gates, and how --self-test proves it:
 --   Every gate above is spliced back to its pre-fix form in a copy of the page
 --   and required to go red: REFRESH_INTERVAL neutralised (no keep-alive), the
---   armed guard removed, the release narrowed to the selected motor, and the
---   disconnect handling removed. The splice asserts it applied, and package.loaded
+--   armed guard removed, the release narrowed to the selected motor, the
+--   disconnect handling removed, and the question put back on switch-off. The splice asserts it applied, and package.loaded
 --   is cleared first so the real file cannot be picked up. The remaining checks
 --   are pinned as controls: a board that reports four motors offers all four, a
 --   board reporting zero still shows the first, a page that is not overriding
@@ -923,6 +923,45 @@ do
     "motor 1 = " .. tostring(first) .. " after enabling, expected 0")
 end
 
+out("part J: switching off asks nothing, and hands the motor back (#2971)")
+do
+  -- The Configurator releases the override on switch-off without a question; the radio
+  -- asked, and the pilot could be left behind a dialog with the throttle still held (#2971).
+  local page = openPage(nil)
+  loadPage(page, 2)
+  confirmOverride(page, 40)
+  run(page, 0.3)
+  check("the override is running before the switch is turned off", liveMotor() ~= nil)
+  local dialogsBefore = #dialogs
+  touch(overrideSwitch(), false)
+  page.tick()
+  check("switching off opens no dialog", #dialogs == dialogsBefore,
+    "opened " .. tostring(#dialogs - dialogsBefore) .. " dialog(s)")
+  check("switching off hands the motor back on that tick", lastValueFor(0) == 0,
+    "motor 1 = " .. tostring(lastValueFor(0)))
+  check("the switch reads off afterwards", overrideSwitch().getter() == false)
+  page.dispose()
+end
+
+out("part K: off and on again before the next tick: the motor is still handed back (#2971)")
+do
+  local page = openPage(nil)
+  loadPage(page, 2)
+  confirmOverride(page, 40)
+  run(page, 0.3)
+  check("the override is running before the double press", liveMotor() ~= nil)
+  local before = #overrideWrites()
+  touch(overrideSwitch(), false)
+  touch(overrideSwitch(), true)
+  page.tick()
+  check("off and on before one tick: the motor is handed back on the press", lastValueFor(0) == 0,
+    "motor 1 = " .. tostring(lastValueFor(0)))
+  local writes, running = overrideWrites(), false
+  for i = before + 1, #writes do if writes[i].value ~= 0 then running = true end end
+  check("and nothing runs behind the question to switch it on", not running, "a write after the presses is not zero")
+  page.dispose()
+end
+
 local DEFAULT_MAX_RETRIES = 5   -- tasks/msp/queue.lua, DEFAULT_MAX_RETRIES
 
 --- Repeats the queue would still send for the running writes: a message without
@@ -1199,7 +1238,7 @@ if selfTest then
 
   do
     local page = openPage(splicePage(
-      "if enabled and isArmed == true then\n      refreshEnabled()\n      return\n    end",
+      "if isArmed == true then\n      refreshEnabled()\n      return\n    end",
       "if false then\n      return\n    end"))
     loadPage(page, 2)
     publishSession(true, true)
@@ -1316,6 +1355,23 @@ if selfTest then
     check("the arming release gate goes red without the handling",
       lastValueFor(0) ~= nil and lastValueFor(0) ~= 0,
       "motor 1 = " .. tostring(lastValueFor(0)) .. " after arming")
+  end
+
+  do
+    -- The question on switch-off, as before the fix: a dialog opens where the
+    -- hand-back is. The dialog is the enable one, as openConfirm() has no other.
+    local page = openPage(splicePage(
+      "          stopOverride()\n          refreshEnabled()\n        end\n        return",
+      "          openConfirm()\n        end\n        return"))
+    loadPage(page, 2)
+    confirmOverride(page, 40)
+    run(page, 0.3)
+    local dialogsBefore = #dialogs
+    touch(overrideSwitch(), false)
+    page.tick()
+    check("the switch-off gate goes red with the question back", #dialogs > dialogsBefore,
+      "the spliced page opened no dialog on switch-off")
+    page.dispose()
   end
 
   do

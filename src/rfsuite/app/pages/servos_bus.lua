@@ -59,8 +59,9 @@ local BUS_FIELD_META = {
   mid = {min = 1000, max = 2000, default = 1500},
   min = {min = -500, max = -1, default = -500},
   max = {min = 1, max = 500, default = 500},
-  rneg = {min = 100, max = 1000, default = 500},
-  rpos = {min = 100, max = 1000, default = 500},
+  -- The scale fields are the serial config's: the firmware's range, from lib/msp_servo_config.lua.
+  rneg = servoConfig.FIELD_META.rneg,
+  rpos = servoConfig.FIELD_META.rpos,
   speed = {min = 0, max = 60000, default = 0, suffix = "ms"},
 }
 
@@ -194,6 +195,7 @@ local function openEditor(opts, listState, row)
     end,
     toolIcon = "app/gfx/nav/override.png",
     onTool = function(focusFn)
+      local wantDisable = inOverride == true
       form.openDialog({
         title = inOverride and "@i18n(app.modules.servos.disable_servo_override)@"
           or "@i18n(app.modules.servos.enable_servo_override)@",
@@ -201,28 +203,31 @@ local function openEditor(opts, listState, row)
           or "@i18n(app.modules.servos.enable_servo_override_msg)@",
         buttons = {
           {label = BTN_OK, action = function()
-            if inOverride then
-              disableOverride()
-              inheritedOverride = false
-              for key, field in pairs(runtime.fields) do
-                if key ~= "mid" then field:enable(runtime.loaded) end
-              end
-            else
-              -- The live write below waits for the read; so must the override.
-              -- focusFn() runs on this path too: the form loses its focus when a
-              -- dialog closes (app/page_runtime.lua's own note on closeDialog),
-              -- so every outcome of this dialog has to hand focus back.
-              if not runtime.loaded then
-                if focusFn then focusFn() end
-                return true
-              end
-              keeper:start()
-              inOverride = true
-              inheritedOverride = false
-              lastCenter = runtime.data.mid
-              lastChangeAt = os.clock()
-              for key, field in pairs(runtime.fields) do
-                if key ~= "mid" then field:enable(false) end
+            -- Acts only while the override is still in the state the question asked for (#2934).
+            if wantDisable == (inOverride == true) then
+              if wantDisable then
+                disableOverride()
+                inheritedOverride = false
+                for key, field in pairs(runtime.fields) do
+                  if key ~= "mid" then field:enable(runtime.loaded) end
+                end
+              else
+                -- The live write below waits for the read; so must the override.
+                -- focusFn() runs on this path too: the form loses its focus when a
+                -- dialog closes (app/page_runtime.lua's own note on closeDialog),
+                -- so every outcome of this dialog has to hand focus back.
+                if not runtime.loaded then
+                  if focusFn then focusFn() end
+                  return true
+                end
+                keeper:start()
+                inOverride = true
+                inheritedOverride = false
+                lastCenter = runtime.data.mid
+                lastChangeAt = os.clock()
+                for key, field in pairs(runtime.fields) do
+                  if key ~= "mid" then field:enable(false) end
+                end
               end
             end
             if focusFn then focusFn() end
@@ -298,6 +303,7 @@ openList = function(opts, listState)
     onBack = leaveList,
     toolIcon = "app/gfx/nav/override.png",
     onTool = function(focusFn)
+      local wantDisable = listState.inOverride == true
       form.openDialog({
         title = listState.inOverride and "@i18n(app.modules.servos.disable_servo_override)@"
           or "@i18n(app.modules.servos.enable_servo_override)@",
@@ -305,12 +311,15 @@ openList = function(opts, listState)
           or "@i18n(app.modules.servos.enable_servo_override_msg)@",
         buttons = {
           {label = BTN_OK, action = function()
-            if listState.inOverride then
-              servoListOverride.release(listState)
-              bus.publish("msp.request", eeprom.buildWriteMessage())
-            else
-              listState.keeper:start()
-              listState.inOverride = true
+            -- Acts only while the override is still in the state the question asked for (#2934).
+            if wantDisable == (listState.inOverride == true) then
+              if wantDisable then
+                servoListOverride.release(listState)
+                bus.publish("msp.request", eeprom.buildWriteMessage())
+              else
+                listState.keeper:start()
+                listState.inOverride = true
+              end
             end
             if focusFn then focusFn() end
             return true
