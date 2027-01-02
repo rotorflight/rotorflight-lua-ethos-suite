@@ -331,6 +331,12 @@ local function open(opts)
         -- Recorded here and sent by the keep-alive that is running anyway. A write
         -- per wheel click would queue faster than the wire drains.
         percent[selected] = value
+        -- Off: a value above zero that waits behind an unanswered request must not go out after
+        -- the pilot has turned the throttle off. The zero goes with the next keep-alive (#3049 review).
+        if value == 0 then
+          cancelRunning()
+          writeInFlight = false
+        end
       end)
     if fields.throttle and fields.throttle.suffix then fields.throttle:suffix("%") end
 

@@ -62,7 +62,9 @@ says. If it turns the wrong way, swap two motor wires or reverse it on the ESC.
 - When the link loses answers, Stop does not wait for the motor's own running values: a value still
   waiting to be sent is dropped, and the zero is sent next. Requests the wizard had already queued
   before Stop (for example a reading) still go first, and each one that is lost holds the queue for
-  about a second, so the stop can be late by that much for each of them.
+  about a second, so the zero can be late by that much for each of them. No running value goes out
+  after Stop, so the motor itself stops within the flight controller's one second after the last
+  value it received.
 
 ## Related
 
