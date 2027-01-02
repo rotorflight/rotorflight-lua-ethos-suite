@@ -384,14 +384,14 @@ local function rateActions(src, name, k, act, change, axis)
   local roles = LINEAR_ROLES[src.ratesType]
   if not roles then
     local pct = round(math.abs(k - 1) * 100)
-    act(string.format(k > 1 and T.actRatePctUpFmt or T.actRatePctDownFmt, name, pct))
+    act(i18nFormat.format(k > 1 and T.actRatePctUpFmt or T.actRatePctDownFmt, name, pct))
     return
   end
   for _, role in ipairs(roles) do
     local key = rateKey(role)
     local raw = src[key]
     local newRaw = round(raw * k)
-    change(string.format(T.actRateFmt, name, (role == "rcRate") and T.rcRate or T.rate,
+    change(i18nFormat.format(T.actRateFmt, name, (role == "rcRate") and T.rcRate or T.rate,
       rateText(raw, src.ratesType, role), rateText(newRaw, src.ratesType, role)), key, raw, newRaw, axis)
   end
 end
@@ -519,7 +519,7 @@ local function advise(a, axis, name, pilotP, actions, whys, changes, cyc, own)
         -- The rates round back to the same values: F alone would change the feel
         why(hot and T.whyFast or T.whySlow)
       else
-        local text = string.format(T.actFFmt, name, a.F, newF)
+        local text = i18nFormat.format(T.actFFmt, name, a.F, newF)
         if LINEAR_ROLES[a.ratesType] then change(text, "F", a.F, newF) else act(text) end
         rateActions(a, name, a.F / newF, act, change, axis)
         why(hot and T.whyFast or T.whySlow)
@@ -548,7 +548,7 @@ local function advise(a, axis, name, pilotP, actions, whys, changes, cyc, own)
       if fits then rateActions(rates, rateName, k, act, change, rateAxis) end
       -- The asked rate is the ring's share of the curve: say so, or the number reads as wrong
       if ringCaps then why(string.format(T.whyRingFmt, a.ring)) end
-      why(string.format(T.whyFullFmt, asked, a.fullMaxRate))
+      why(i18nFormat.format(T.whyFullFmt, asked, a.fullMaxRate))
       if not fits then atLimit() end
     end
   end
@@ -560,14 +560,14 @@ local function advise(a, axis, name, pilotP, actions, whys, changes, cyc, own)
     stops = string.format(T.stopsShakeFmt, rms)
     if a.P > 1 and room(1) then
       local newP = clamp(round(a.P / P_STEP), 1, a.P - 1)
-      change(string.format(T.actPFmt, name, a.P, newP), "P", a.P, newP)
+      change(i18nFormat.format(T.actPFmt, name, a.P, newP), "P", a.P, newP)
       why(string.format(T.whyShakeFmt, rms))
     else
       -- No P step (P at its floor, or the slots are full): still name the shake
       why(string.format(T.whyShakeNoStepFmt, rms))
     end
   elseif a.releases < STOPS_MIN then
-    stops = string.format(T.stopsMoreFmt, a.releases, STOPS_MIN)
+    stops = i18nFormat.format(T.stopsMoreFmt, a.releases, STOPS_MIN)
   else
     local rebound = round(a.meanRebound * 100)
     stops = string.format(T.stopsValueFmt, rebound)
@@ -579,7 +579,7 @@ local function advise(a, axis, name, pilotP, actions, whys, changes, cyc, own)
       if a.meanIterm >= ITERM_PUSH and reliefCovers and a.relaxCutoff > CUTOFF_MIN and room(1) then
         local newCutoff = math.min(round(a.relaxCutoff * CUTOFF_STEP), a.relaxCutoff - 1)
         if inRange("relaxCutoff", axis, newCutoff) then
-          change(string.format(T.actRelaxFmt, name, a.relaxCutoff, newCutoff), "relaxCutoff", a.relaxCutoff, newCutoff)
+          change(i18nFormat.format(T.actRelaxFmt, name, a.relaxCutoff, newCutoff), "relaxCutoff", a.relaxCutoff, newCutoff)
           why(T.whyRelax)
         else
           atLimit()
@@ -605,7 +605,7 @@ local function advise(a, axis, name, pilotP, actions, whys, changes, cyc, own)
             atLimit()
           end
         else
-          change(string.format(T.actPFmt, name, a.P, newP), "P", a.P, newP)
+          change(i18nFormat.format(T.actPFmt, name, a.P, newP), "P", a.P, newP)
           why(string.format(T.whyBrakeFmt, rebound))
         end
       end
@@ -813,7 +813,7 @@ local function open(opts)
 
     local axis = AXES[selected][2]
     local a, used, seconds = tuneHistory.aggregate(flights, axis)
-    view.data = string.format(T.dataFlightsFmt, math.floor(seconds / 60), seconds % 60,
+    view.data = i18nFormat.format(T.dataFlightsFmt, math.floor(seconds / 60), seconds % 60,
       used, tuneHistory.MAX_FLIGHTS)
 
     clearList(actions)

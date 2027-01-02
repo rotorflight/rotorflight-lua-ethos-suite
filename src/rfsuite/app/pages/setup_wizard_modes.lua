@@ -23,6 +23,7 @@
 -- while a switch is assigned.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local i18nFormat = requireModule("lib/i18n_format.lua")
 local bus = requireModule("lib/bus.lua")
 local ui = requireModule("app/setup_wizard_ui.lua")
 local art = requireModule("app/setup_wizard_art.lua")
@@ -206,7 +207,7 @@ local function new(wiz)
     return v ~= nil and v >= r.range.start and v <= r.range["end"]
   end
   local function rangeText(r)
-    return string.format(T.rangeFmt, auxChannel(r.auxChannelIndex) or (CONTROL_CHANNELS + r.auxChannelIndex + 1),
+    return i18nFormat.format(T.rangeFmt, auxChannel(r.auxChannelIndex) or (CONTROL_CHANNELS + r.auxChannelIndex + 1),
       r.range.start, r.range["end"])
   end
 

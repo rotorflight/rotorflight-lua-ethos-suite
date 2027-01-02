@@ -1007,7 +1007,7 @@ local function new(wiz)
   -- The centre card's status line.
   local function centreLine()
     if centreSampling then return T.centreSampling end
-    if centreHint then return string.format(T.centreHintFmt, centreHint, rcConfig.rc_center) end
+    if centreHint then return i18nFormat.format(T.centreHintFmt, centreHint, rcConfig.rc_center) end
     if centreStatus == "ok" then
       return string.format(centreApplied and T.centreSetFmt or T.centreSameFmt, centreValue)
     elseif centreStatus == "noSignal" then
@@ -1017,7 +1017,7 @@ local function new(wiz)
     elseif centreStatus == "trim" then
       return string.format(T.centreTrimFmt, FUNCTION_NAMES[centreAxis])
     elseif centreStatus == "range" then
-      return string.format(T.centreRangeFmt, centreValue, heli.CENTRE_MIN, heli.CENTRE_MAX)
+      return i18nFormat.format(T.centreRangeFmt, centreValue, heli.CENTRE_MIN, heli.CENTRE_MAX)
     elseif centreStatus == "writeFailed" then
       return T.centreWriteFailed
     end

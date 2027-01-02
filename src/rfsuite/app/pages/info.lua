@@ -14,6 +14,7 @@
 -- when it opens, so the screen Back returns to shows the saved level.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local i18nFormat = requireModule("lib/i18n_format.lua")
 local bus = requireModule("lib/bus.lua")
 local settingsPage = requireModule("app/settings_page.lua")
 local settingsStore = requireModule("lib/settings_store.lua")
@@ -117,7 +118,7 @@ function info.open(opts)
       local done, total = info.handshakeProgress(session)
       if done ~= lastDone then
         lastDone = done
-        write("handshake", string.format(HANDSHAKE_FMT, done, total))
+        write("handshake", i18nFormat.format(HANDSHAKE_FMT, done, total))
       end
       show("craft", session.craftName)
       show("firmware", session.rfVersion or session.fcVersion)
