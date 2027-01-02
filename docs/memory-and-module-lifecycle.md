@@ -155,7 +155,7 @@ A page file that several pages share (`beepers_page.lua`, `blackbox_edit_page.lu
 `settings_activelook_common.lua` and `_mode.lua`, `settings_audio_events_common.lua`,
 `diagnostics_common.lua`) goes the same way when its page is left (#2975). It stands in front of the
 codecs in its list, because `app/page_modules.lua` keeps a codec while a file that holds it is loaded.
-The next page that asks for it loads it again. Only from Ethos 26.2.2 on (`releaseShared()`): before that a retained
+A page that asks for it later loads it again. Only from Ethos 26.2.2 on (`releaseShared()`): before that a retained
 callback (§8) holds the file it was made in, and a visit could leave one more copy behind.
 
 ## 7. Clear caches in place, don't replace the table

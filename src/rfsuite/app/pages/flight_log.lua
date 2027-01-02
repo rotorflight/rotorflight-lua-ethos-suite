@@ -31,6 +31,7 @@ local flightLogReader = requireModule("lib/flight_log_reader.lua")
 local pageModules = requireModule("app/page_modules.lua")
 
 local RELEASE_KEYS = {"rfsuite.lib.flight_log_reader"}
+local SHARED_KEYS = {"rfsuite.app.diagnostics_common"}
 
 local T = {
   title = "@i18n(app.modules.flight_log.name)@",
@@ -246,7 +247,7 @@ local function open(opts)
     if disposed then return end
     disposed = true
     closeReaders()
-    pageModules.releaseShared({"rfsuite.app.diagnostics_common"})
+    pageModules.releaseShared(SHARED_KEYS)
     pageModules.release(RELEASE_KEYS)
     unsubscribeSession()
     settings, original = nil, nil

@@ -21,8 +21,8 @@
 --   3. No file under src/ calls collectgarbage("setpause") or
 --      ("setstepmul") without an explicit value. Claim 1 makes that a
 --      foot-gun, and it is the kind of line that comes back.
---   4. The forced full collects in src/ are exactly the teardown ones: three
---      ESC forward-programming dispose paths and Queue:clear(). The hot path
+--   4. The two ESC forward-programming files and Queue:clear() force one full
+--      collect each, at their teardown. The hot path
 --      Queue:_finish() must stay clean -- that behaviour is checked
 --      functionally by bin/msp_gc/verify_msp_disconnect.lua, so this is only
 --      the tripwire that the call sites do not move.
@@ -333,8 +333,8 @@ do
     "queue.lua's _finish() body calls collectgarbage()")
   check("Queue:clear() still forces one -- a real teardown",
     forcedCollectsIn(queue) == 1, forcedCollectsIn(queue))
-  check("the three ESC forward-programming dispose paths still force theirs",
-    forcedCollectsIn(fourway) == 1 and forcedCollectsIn(vendor) == 2,
+  check("the teardowns of the two ESC forward-programming files still force theirs",
+    forcedCollectsIn(fourway) == 1 and forcedCollectsIn(vendor) == 1,
     string.format("4way=%d vendor=%d", forcedCollectsIn(fourway), forcedCollectsIn(vendor)))
 end
 

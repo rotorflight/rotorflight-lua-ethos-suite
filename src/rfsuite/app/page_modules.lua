@@ -13,9 +13,10 @@
 --     upvalue. Dropping the key would not free it: the next visit parses a second
 --     copy beside the held one. A shared page file that is let go of with its page
 --     stands in front of the codecs in its list for that reason.
--- bin/page_modules/verify_page_modules.lua derives HELD_BY from the sources, for the
--- holders that no other file names for release, and fails when such an entry is missing
--- or when the holder of any entry no longer requires its key.
+-- bin/page_modules/verify_page_modules.lua derives from the sources which holders may
+-- still be loaded when a page releases what they hold, and fails when such an entry is
+-- missing, when a list names a codec before its holder, or when the holder of an entry no
+-- longer requires its key.
 
 if package.loaded["rfsuite.app.page_modules"] then
   return package.loaded["rfsuite.app.page_modules"]
@@ -25,14 +26,10 @@ local HELD_BY = {
   -- Installed by app/tool.lua when the tool opens.
   ["rfsuite.lib.msp_esc_sensor_config"] = "rfsuite.app.esc_protocol_guard",
   ["rfsuite.lib.msp_serial_config"] = "rfsuite.app.servo_bus_guard",
-  -- Shared page files, let go of with their page (their UNLOAD_PACKAGE_KEYS).
-  ["rfsuite.lib.msp_beeper_config"] = "rfsuite.app.pages.beepers_page",
-  ["rfsuite.lib.msp_blackbox_config"] = "rfsuite.app.pages.blackbox_edit_page",
+  -- Shared page files. They go with their page from Ethos 26.2.2 on, and stay before.
   ["rfsuite.lib.msp_feature_config"] = "rfsuite.app.pages.blackbox_edit_page",
   ["rfsuite.lib.msp_sdcard_summary"] = "rfsuite.app.pages.blackbox_edit_page",
   ["rfsuite.lib.msp_motor_config"] = "rfsuite.app.pages.esc_forward_4way",
-  ["rfsuite.lib.msp_4wif_esc_fwd_prog"] = "rfsuite.app.pages.esc_forward_vendor",
-  ["rfsuite.app.esc_error"] = "rfsuite.app.pages.esc_forward_vendor",
   -- Cached when app/pages/esc_forward_goosky.lua loads it through requireModule.
   ["rfsuite.lib.msp_esc_parameters_am32"] = "rfsuite.app.pages.esc_forward_am32",
   -- Cached by app/pages/esc_forward_vendor.lua, which loads it at file level.
@@ -71,7 +68,7 @@ end
 -- file it was made in, so a visit could leave one more copy behind. There it stays loaded.
 function page_modules.releaseShared(keys)
   local requireModule = package.loaded["rfsuite.lib.require"]
-  if requireModule("lib/ethos_version.lua").fieldCacheReleasable() then page_modules.release(keys) end
+  if requireModule("lib/ethos_version.lua").releasesClosedCallbacks() then page_modules.release(keys) end
 end
 
 page_modules.HELD_BY = HELD_BY

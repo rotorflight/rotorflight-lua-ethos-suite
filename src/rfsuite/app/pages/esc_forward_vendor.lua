@@ -157,40 +157,7 @@ function esc_forward_vendor.open(opts, config)
     })
   end
 
-  local function disposePreload()
-    if wrapperDisposed then return end
-    wrapperDisposed = true
-    disposed = true
-    stopWaitingForBoard()
-    releaseFblControl()
-    closeDialog(true)
-    pendingData = nil
-    pendingError = nil
-    local runtimeToDispose = runtime
-    runtime = nil
-    if runtimeToDispose then
-      runtimeToDispose:dispose()
-    end
-    if opts then
-      if opts.setEventHandler then opts.setEventHandler(nil) end
-      if opts.setWakeupHandler then opts.setWakeupHandler(nil) end
-      if opts.setPaintHandler then opts.setPaintHandler(nil) end
-      if opts.setCleanupHandler then opts.setCleanupHandler(nil) end
-    end
-    releaseFiles()
-    if unloadPackageKeys then
-      pageModules.release(unloadPackageKeys)
-      unloadPackageKeys = nil
-    end
-    mspModule = nil
-    fields = nil
-    config = nil
-    opts = nil
-    pageTitle = nil
-    goBack = nil
-    collectgarbage()
-  end
-
+  -- Every way out of the editor ends here. Once there is a runtime, it is its onDispose.
   local function releaseWrapperRefs()
     if wrapperDisposed then return end
     wrapperDisposed = true
@@ -227,7 +194,7 @@ function esc_forward_vendor.open(opts, config)
       return
     end
     local onBack = opts and opts.onBack
-    disposePreload()
+    releaseWrapperRefs()
     if onBack then onBack() end
   end
 
@@ -341,7 +308,7 @@ function esc_forward_vendor.open(opts, config)
         runtime = nil
         runtimeToDispose:dispose()
       else
-        disposePreload()
+        releaseWrapperRefs()
       end
     end)
   end
