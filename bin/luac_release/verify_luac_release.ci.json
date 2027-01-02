@@ -1,0 +1,7 @@
+{
+  "id": "luac-release",
+  "name": "A bytecode pass that has nothing left to do is let go of",
+  "step": "Check that a finished bytecode pass is let go of",
+  "script": "bin/luac_release/verify_luac_release.lua",
+  "rationale": "The background bytecode pass (#2977) holds the path of every source, and its two modules stay loaded\nwith it: about 50 kB on the PC, for as long as the task runs. Once it has nothing left to do,\ntasks/background.lua keeps its last state only, for the restart notice.\n\nThe harness runs the real background task, listing and pass against a card in memory and looks with\nweak references at what is still held: behind a pass that compiled nothing, behind one that compiled\nevery source, behind an arming in the middle, with a folder that cannot be listed, behind a\nrelease that the instruction limit ended, and behind an unload and a new start. What is compiled, the restart notice every five seconds and its figures are\nchecked along with it. The session is a stub."
+}

@@ -62,7 +62,8 @@ Greyed out until the flight controller answers. Read-only while the model is arm
   banner, and while they are selected the suite reads arm state and profiles
   from them instead of the individual sensors. They are only listed, and only
   included by the header *Default* button, when the flight controller runs
-  firmware with MSP API 12.10 or newer.
+  firmware with MSP API 12.10 or newer. The *Default* button gives the same set
+  whether or not the link is up when it is pressed.
 
 ## Related
 

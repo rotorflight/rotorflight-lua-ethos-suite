@@ -1,0 +1,7 @@
+{
+  "id": "audio-events-gate",
+  "name": "The voice announcements are loaded with the first connection",
+  "step": "Check that the voice announcements load on demand",
+  "script": "bin/audio_events_gate/verify_audio_events_gate.lua",
+  "rationale": "Issue #2976: tasks/audio_events.lua, about 65 kB, was loaded at every boot, and has nothing to say\nbefore the first connection. tasks/background.lua loads it then.\n\nThe harness drives the real background task and the real announcements with session snapshots and\nnotes the sound files. The cases are described at its head: no connection, an ordinary connect, a\nload that has to wait, fails once (in the load or in its start) or is ended by the instruction limit,\na tune save made while it waits, a link that goes first, a switch saved before the connection, a\nlink loss and a model switch behind it, and an unload. The\nsession is a stub but for one case, in which the real one has to ask for the announcements again behind\nan unload. Spoken numbers and vibrations are not looked at."
+}

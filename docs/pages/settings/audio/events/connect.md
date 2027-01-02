@@ -55,6 +55,13 @@ With *Pack not full* on, the *Margin* row becomes editable:
 - **SmartFuel start** is spoken on the first reading above zero, or after 8 seconds with the reading
   then taken. It waits while the flight controller is silent. It does not depend on the SmartFuel
   switch on the [Fuel](fuel.md) page, which governs the callouts after it.
+- **Loading** the voice announcements happens with the first connection, not at boot, so the first
+  callouts after a connect can come up to half a second sooner than before. While the load waits for
+  room under Ethos' instruction limit, or fails and is tried again 4 seconds later, nothing is said.
+  Once it is there, the callouts that are switched on follow for what has changed and still stands:
+  the armed state, a profile, and a flight controller status alert that has come up. A rescue, a
+  SmartFuel step or an arming that is over again by then is not announced. A tune save made in the
+  meantime is, unless the link goes first.
 - Changes are saved to the radio's settings store, not to the flight controller.
 
 ## Related
