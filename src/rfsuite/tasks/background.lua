@@ -581,14 +581,23 @@ local requireCapture = package.loaded["rfsuite.lib.require_capture"]
 local capturedKeys = {}
 local capturedSubscriptions = {}
 
+-- Whether this task's capture is on. captureOff() does nothing when it is not, so
+-- the restore after a cut-off never pops an entry another subsystem owns (#3017).
+local captureOpen = false
+
 local function captureOn()
+  captureOpen = true
   if requireCapture then requireCapture.set(capturedKeys) end
   if bus.capture then bus.capture(capturedSubscriptions) end
 end
 
 local function captureOff()
-  if requireCapture then requireCapture.set(nil) end
-  if bus.capture then bus.capture(nil) end
+  if not captureOpen then return end
+  -- Each release finds nothing more to remove when it is repeated, and the flag goes last: a stop in
+  -- between is finished by the next call, not taken for done (#3017).
+  if requireCapture then requireCapture.releaseCapture(capturedKeys) end
+  if bus.releaseCapture then bus.releaseCapture(capturedSubscriptions) end
+  captureOpen = false
 end
 
 -- The tool's "app.state": while it is open its pages may be using modules
@@ -739,16 +748,44 @@ local function runWakeup(now)
   settingsStore.loadStep()
 end
 
-local function taskWakeup()
-  local now = os.clock()
+-- Set when a tick ended with an error (the instruction limit among them). The code
+-- that puts the bus and the capture back may have been cut off, so the next tick
+-- restores them first (#3017). The flag stays set until that restore runs without
+-- a stop, and the key is the callback the cut happened in (bus.recoverAfterStop).
+local stoppedAtLimit = false
+local stoppedKey = nil
+
+local function restoreAfterStop()
+  local ok = pcall(bus.recoverAfterStop, stoppedKey)
+  local offOk = pcall(captureOff)
+  return ok and offOk
+end
+
+-- Everything the tick does, in one protected call: nothing here may raise past the
+-- restore in taskWakeup, because the limit can fire in any line of it.
+local function tickBody(now)
   suiteEntry.tick = now
   unloadStaleSuiteTasks(now)
-  -- The capture must end with the call, also when it raises: left on, it would
-  -- record what the tool and the dashboard load next as the task's.
   captureOn()
-  local ok, err = pcall(runWakeup, now)
-  captureOff()
+  runWakeup(now)
+end
+
+local function taskWakeup()
+  local now = os.clock()
+  if stoppedAtLimit and restoreAfterStop() then stoppedAtLimit = false end
+  local key = bus.callbackKey()
+  -- Flagged before the tick and cleared after it: a stop anywhere in the tick, in these
+  -- lines too, leaves the next tick its restore. A restore still pending keeps its key.
+  if not stoppedAtLimit then stoppedKey = key end
+  stoppedAtLimit = true
+  local ok, err = pcall(tickBody, now)
+  -- The capture must end with the tick, also when the tick raised: left on, it
+  -- would record what the tool and the dashboard load next as the task's. A stop
+  -- here leaves the flag set, so the next tick restores the capture.
+  local offOk, offErr = pcall(captureOff)
+  if ok and offOk then stoppedAtLimit = false end
   if not ok then error(err, 0) end
+  if not offOk then error(offErr, 0) end
 end
 
 local function taskEvent()

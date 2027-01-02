@@ -46,6 +46,9 @@
 --   simulatorResponse = {...},           -- reply bytes used in the Ethos simulator
 --   retryDelay = <seconds added to the 0.8s default>,
 --   maxRetries = <default 5>,
+--   noLateHold = true | nil,              -- a write whose answer is a bare acknowledgement: a late copy
+--                                         -- of it may be taken by the next request with its command,
+--                                         -- and that does no harm, so that request is not held back (#2964)
 --   validUntil = <os.clock() time after which it is not sent, or sent again: error "expired">,
 --   clearQueue = true,                    -- handled by tasks/background.lua before add()
 -- }
@@ -127,6 +130,10 @@ end
 local function holdLateAnswers(queue, msg, answered)
   if not msg or queue.retryCount == 0 then return end
   if answered and queue.retryCount == 1 then return end
+  -- A write answered by a bare acknowledgement (noLateHold): a late copy of it, taken by the
+  -- next write with the same command, changes nothing, and the hold would cost a full
+  -- reply window before that write goes out (#2964).
+  if msg.noLateHold then return end
   queue.quietUntil[msg.command] = os.clock() + DEFAULT_RETRY_DELAY + (msg.retryDelay or 0)
   queue.common.mspForgetRequest()
 end
