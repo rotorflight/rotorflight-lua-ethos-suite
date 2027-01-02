@@ -18,6 +18,8 @@
 --      the zero, and no running value reaches the link after Stop;
 --   5. requests the wizard queued before Stop (not motor traffic) go first, and each waits at
 --      most its own retry window. No running value reaches the link after Stop, even then.
+--   6. the running values keep coming up to Stop (the gap from the last one to Stop counts), and
+--      nothing that is not a zero goes out once the first zero has reached the link.
 -- The wiring of the Setup Wizard onto this module is read from its source (the shell is not run
 -- here): it holds no own motor state any more and uses the module for hold, wakeup and release.
 --
@@ -207,11 +209,24 @@ local function scenario(holdSource, opts)
       end
     end
   end
+  -- The refresh must run up to Stop: the FC lapses one second after the last write it got, so a
+  -- gap between that write and Stop counts as well as the gaps between the writes.
+  if lastRun then widest = math.max(widest, releaseAt - lastRun) else widest = math.huge end
+  -- Nothing that is not a zero may go out once the first zero has reached the link.
+  local runsAfterZero = 0
+  if zeroAt then
+    for _, s in ipairs(sent) do
+      if s.command == WRITE_COMMAND and runningValue(s.payload) ~= 0 and s.t > zeroAt + EPS then
+        runsAfterZero = runsAfterZero + 1
+      end
+    end
+  end
   return {
     zeroLatency = zeroAt and (zeroAt - releaseAt) or math.huge,
     runs = runs,
     widest = widest,
     runsAfterStop = runsAfterStop,
+    runsAfterZero = runsAfterZero,
     repeats = repeats,
     maxLive = maxLive,
   }
@@ -227,8 +242,14 @@ local function runChecks(holdSource)
     results.zero, string.format("zero after %.2f s", base.zeroLatency))
 
   results.refresh = base.runs >= 3 and base.widest <= OVERRIDE_DEADLINE + EPS
-  check("a running value is sent again inside the FC's one second, with every reply lost",
-    results.refresh, string.format("%d running writes, widest gap %.2f s", base.runs, base.widest))
+  check("a running value is sent again inside the FC's one second, up to Stop, with every reply lost",
+    results.refresh, string.format("%d running writes, widest gap up to Stop %.2f s",
+      base.runs, base.widest))
+
+  results.afterZero = base.runsAfterZero == 0 and base.runsAfterStop == 0
+  check("no running value goes out after the first zero, nor after Stop",
+    results.afterZero, string.format("%d after the zero, %d after Stop",
+      base.runsAfterZero, base.runsAfterStop))
 
   results.live = base.maxLive <= 1
   check("at most one running write is live in the queue at a time",
@@ -303,6 +324,16 @@ if SELF_TEST then
       name = "the cancel of the running write out (Stop)",
       pattern = "cancelRunning%(%)\n    sendOff",
       repl = "sendOff",
+    },
+    {
+      name = "the refresh out after 1.9 s of the clock",
+      pattern = "    if inFlight and now %- lastWriteAt < M%.GIVE_UP_S then return nil end",
+      repl = "    if now > 1.9 then return nil end\n    if inFlight and now - lastWriteAt < M.GIVE_UP_S then return nil end",
+    },
+    {
+      name = "the zero sends a running value when it gives up",
+      pattern = "local function sendOff%(index%)\n    local msg = build%(index, off%)",
+      repl = "local function sendOff(index)\n    local msg = build(index, off, nil, function() sendRunning(index, 300) end)",
     },
   }
   -- All of them out together: the running write is a plain repeated write again.
