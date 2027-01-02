@@ -26,7 +26,7 @@ accelerometer.
 | Arm (required) | Arms the motor. Next waits until Arm is on a switch. Use a switch you will not knock by accident. |
 | Rescue | Turns the helicopter upright and holds it level. Optional. |
 | Trainer | Limits how far the helicopter can tilt, to help while learning. Optional. |
-| Assign | Press, then flick the switch to the position that should turn the mode on. The wizard writes a mode range for that position. Times out after 15 s if no switch moves. |
+| Assign | Press, then flick the switch to the position that should turn the mode on. The wizard writes a mode range for that position, reaching a quarter of the travel back from it, so the middle position of a three-position switch does not turn the mode on. Times out after 15 s if no switch moves. |
 | Assign again, Remove, Cancel | Change or clear the switch of a mode while it is on its screen. |
 | Range (CH n, from - to µs) | The channel and pulse range the mode is set to. |
 

@@ -91,12 +91,13 @@ local CHANNEL_MIN, CHANNEL_MAX = 900, 2100
 local FLICK_PERIOD = 1.4
 local FLICK_ANGLE = 28
 
--- The Configurator's rangeForSwitch(): centred on where the switch landed,
--- half-way back to where it started, out to the end stop at an end; 25 us steps.
+-- Where the switch landed, a quarter of the throw back towards where it started, out to the
+-- end stop at an end; 25 us steps. The Configurator reaches half-way back, which puts the middle
+-- (1500 us) of a full throw in the range, so the mode was on in the middle too (#2950).
 local function rangeForSwitch(from, to)
-  local half = math.abs(to - from) / 2
-  local start = floor((to - half) / 25 + 0.5) * 25
-  local stop = floor((to + half) / 25 + 0.5) * 25
+  local reach = math.abs(to - from) / 4
+  local start = floor((to - reach) / 25 + 0.5) * 25
+  local stop = floor((to + reach) / 25 + 0.5) * 25
   if to > 1900 then stop = CHANNEL_MAX end
   if to < 1100 then start = CHANNEL_MIN end
   return {start = math.max(CHANNEL_MIN, start), ["end"] = math.min(CHANNEL_MAX, stop)}
