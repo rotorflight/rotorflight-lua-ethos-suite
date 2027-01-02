@@ -59,8 +59,9 @@ local BUS_FIELD_META = {
   mid = {min = 1000, max = 2000, default = 1500},
   min = {min = -500, max = -1, default = -500},
   max = {min = 1, max = 500, default = 500},
-  rneg = {min = 100, max = 1000, default = 500},
-  rpos = {min = 100, max = 1000, default = 500},
+  -- The scale fields are the serial config's: the firmware's range, from lib/msp_servo_config.lua.
+  rneg = servoConfig.FIELD_META.rneg,
+  rpos = servoConfig.FIELD_META.rpos,
   speed = {min = 0, max = 60000, default = 0, suffix = "ms"},
 }
 
