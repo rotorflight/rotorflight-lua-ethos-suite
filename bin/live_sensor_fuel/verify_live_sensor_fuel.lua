@@ -20,7 +20,9 @@
 --   3. the suite's own level, when there is one, is answered as before (86);
 --   4. without battery settings, the level is answered as sent (50), as before;
 --   5. a reserve of 0 leaves the level as sent;
---   6. no level from the flight controller is still no value.
+--   6. no level from the flight controller is still no value;
+--   7. with only the suite's own Smart Fuel sensor (appId 0x5FE1) present, its level (29, already
+--      reserved) is answered as it is, not reduced a second time.
 --
 -- --self-test takes the reserve out of the fallback and requires check 1 to go red.
 
@@ -94,11 +96,24 @@ H.print("Live sensors, fuel level with the reserve (#3078)")
 local live = loadLiveSensors(nil)
 runChecks(live)
 
+-- Check 7: only the suite's own Smart Fuel sensor resolves (the flight controller's 0x0600 is absent).
+local realGetSource = system.getSource
+system.getSource = function(candidate)
+  if candidate.appId == 0x5FE1 then return H.newSource() end
+  return nil
+end
+H.sensorValue = 29
+local ownOnly = loadLiveSensors(nil)
+local ownValue = ownOnly.read(widgetWith({consumptionWarningPercentage = 30}), "smartfuel")
+check("the suite's own Smart Fuel sensor (already reserved) is not reduced again", ownValue == 29, tostring(ownValue))
+system.getSource = realGetSource
+H.sensorValue = 50
+
 if SELF_TEST then
   H.print()
   H.print("--self-test: the reserve out of the fallback; check 1 must go red")
-  local mutant, n = SOURCE:gsub("if raw and warning then return reserveModule%(%)%.applyPercent%(raw, warning%), \"%%\" end",
-    "if raw and warning then return raw, \"%%\" end", 1)
+  local mutant, n = SOURCE:gsub("if warning then return reserveModule%(%)%.applyPercent%(fc, warning%), \"%%\" end",
+    "if warning then return fc, \"%%\" end", 1)
   check("self-test: the reserve splice applies", n == 1, "applied " .. n)
   local before = failures
   local mutantLive = loadLiveSensors(mutant)

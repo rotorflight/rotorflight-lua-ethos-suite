@@ -165,12 +165,14 @@ local function sensorValue(widget, name)
   if name == "smartfuel" or name == "fuel" then
     if widget.fuelPercent then return widget.fuelPercent, "%" end
     -- The flight controller's own level has the consumption reserve off (tasks/session.lua, updateFuel).
-    -- Until SmartFuel has a value, the fallback takes the reserve off too, once the battery settings
-    -- are there (#3078). Without them it stays the level as sent.
-    local raw = liveSensorValue(protocol, "smartfuel")
+    -- Until SmartFuel has a value, the fallback takes the reserve off that level too, once the battery
+    -- settings are there (#3078). Without them it stays the level as sent. The suite's own Smart Fuel
+    -- sensor (0x5FE1, the second candidate) already has the reserve, so it is answered as it is.
+    local fc = liveSensorValue(protocol, "smartfuel_fc")
+    if fc == nil then return liveSensorValue(protocol, "smartfuel"), "%" end
     local warning = widget.batteryConfig and tonumber(widget.batteryConfig.consumptionWarningPercentage)
-    if raw and warning then return reserveModule().applyPercent(raw, warning), "%" end
-    return raw, "%"
+    if warning then return reserveModule().applyPercent(fc, warning), "%" end
+    return fc, "%"
   end
   if name == "watts" then
     local voltage = tonumber(widget.voltage) or tonumber(liveSensorValue(protocol, "voltage"))
