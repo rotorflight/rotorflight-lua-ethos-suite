@@ -496,12 +496,30 @@ local function isFileMissing()
   return true
 end
 
+-- The settings file is there but was not read to its end (issue #2923). A save would write
+-- the defaults over it, so nothing is written until a load reads the file again. A missing file
+-- is not this, even with a staged copy beside it (isFileMissing's temp check): that copy must
+-- not block every later save.
+local keepFile = false
+
+-- Whether a read of the settings file that gave `data` and `err` leaves a file that is there.
+local function fileIsThere(data, err)
+  if data ~= nil then return err ~= nil end
+  local reader, openError, code = ini.open_reader(SETTINGS_PATH)
+  if reader then
+    ini.close_reader(reader)
+    return true
+  end
+  return not isMissing(code, openError)
+end
+
 -- The caller owns the result and may change it.
 function settings_store.load()
   if not cached then
     dropReader()
     safeMkdir(SETTINGS_DIR)
     local data, err = ini.load_ini_file(SETTINGS_PATH)
+    keepFile = fileIsThere(data, err)
     local settings = settings_store.withDefaults(data or {})
     -- A file that is there but could not be read, or only part of it, may hold a level the
     -- read did not reach (issue #2898). No file, or a whole file without a level, is Beginner.
@@ -548,6 +566,7 @@ function settings_store.loadStep()
   local data = reader.data
   reader = nil
   cached = settings_store.withDefaults(data)
+  keepFile = false
   return true
 end
 
@@ -605,6 +624,8 @@ end
 
 -- Writes a table that withDefaults() has already normalized.
 local function writeNormalized(normalized)
+  -- A file that is there but was not read is not written over (#2923).
+  if keepFile then return false end
   safeMkdir(SETTINGS_DIR)
   -- Read back rather than kept: the file turns "5" into 5.
   cached = nil

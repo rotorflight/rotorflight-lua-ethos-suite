@@ -1,0 +1,7 @@
+{
+  "id": "settings-unreadable",
+  "name": "A settings file that cannot be read is not overwritten with the defaults",
+  "step": "Check the settings.ini writes on a missing, refused and broken read",
+  "script": "bin/settings_unreadable/verify_settings_unreadable.lua",
+  "rationale": "Issue #2923 (settings.ini half): settings_store.load() answered the defaults for a settings file that could not be opened or read to its end. The settings pages then saved the whole file from those defaults, so one setting changed by the pilot wiped the rest.\n\nload() now records whether the file is there (ini.open_reader tells a missing file from one that is there, by the rule of isMissing: ENOENT, or no code and no message). While the file is there but was not read, writeNormalized() refuses, so commit() returns nil and save() returns false, and the settings page reports the failed save. A missing file with a staged copy beside it (atomic_write's temp file) is not this case, so it does not block later saves. A successful read or a completed slice read clears the refusal.\n\nThe harness drives the real lib/settings_store.lua with a recording INI stand-in: a missing file is written by commit; a refused open and a broken read write nothing, and commit returns nil and save returns false; once the file reads again, commit writes. --self-test takes the write guard out and requires the refused-write checks to go red."
+}

@@ -112,6 +112,11 @@ do
     if card[path] == nil then return nil end
     return deepcopy(card[path])
   end
+  -- A path the card does not hold is a missing file, as the reader reports it (#2923).
+  ini.open_reader = function(path)
+    if card[path] == nil then return nil, path .. ": No such file or directory", 2 end
+    return {data = {}}
+  end
   ini.save_ini_file = function(path, tbl)
     writes[#writes + 1] = {path = path, battery = tbl.battery}
     if refuseWrites then return false end
