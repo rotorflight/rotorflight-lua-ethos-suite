@@ -1,0 +1,7 @@
+{
+  "id": "flight-stats-refused",
+  "name": "A refused model write keeps the flight stats pending, counted once",
+  "step": "Check the flight stats flush against a refused write",
+  "script": "bin/flight_stats_refused/verify_flight_stats_refused.lua",
+  "rationale": "tasks/session.lua counts a flight into pendingFlightStats and flushes it into the\nmodel's preferences file on every wakeup. Before #2923 the flush added the flight to memory\nand cleared the pending stats whether or not the file was written, so a refused write\nlost the flight and left the in-memory count wrong.\n\nThe harness boots the real main.lua and background task, arms the model through the\narmflags sensor, and refuses the model file write on the real flush. It pins that a refused\nwrite keeps the flight pending and leaves the in-memory count alone, that the next accepted\nwrite adds it exactly once, and that later flushes do not count it again. Run against the\nstate before the fix, the refused-write checks fail (the flight is lost, the count moves to 2).\n\nA refused write waits FLIGHT_STATS_RETRY_S (5 s) before the next attempt, and is reported once per failure. A flight refused before a reconnect keeps its controller's UID, so the write after the reconnect counts it once (CodeRabbit review of #3072). The harness checks the deadline, the single report and the reconnect; removing the UID keep or the deadline turns those checks red.\n\nNo --self-test mode: the fail-before check was run by hand (session.lua from 05573103)."
+}

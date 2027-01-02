@@ -95,6 +95,29 @@ local function open(opts)
   -- field keeps the value read, including a roll limit that differs from pitch and a minimum
   -- that is not -max (#2792).
   local edited = {}
+  -- The firmware raises a total pitch limit below the collective limit plus 6 degrees when it
+  -- stores the settings (validateAndFixMixerConfig, flight/mixer.c: the larger of the collective's
+  -- maximum and minimum, plus min_cyclic 500 raw = 60 tenths). The page keeps that floor itself, so
+  -- the screen and the store agree. 0 stays off (#2956).
+  local TOTAL_OVER_COLLECTIVE_TENTHS = 60
+  -- The collective's most, tenths of a degree: the edited value once the pilot changed it, else the
+  -- stored maximum or minimum, whichever is larger (onLoaded).
+  local loadedCollectiveMost = 0
+  local function collectiveFloor()
+    local most = edited.collective_pitch_limit and (formData.collective_pitch_limit or 0) or loadedCollectiveMost
+    return most + TOTAL_OVER_COLLECTIVE_TENTHS
+  end
+  local function totalFloor(total)
+    total = total or 0
+    if total <= 0 then return total end
+    return math.max(total, collectiveFloor())
+  end
+  -- Nothing between 0 and the floor can be stored, so a step down from the floor turns the total
+  -- off. Without it the wheel stops at the floor and 0 cannot be reached on this page (CodeRabbit on #3053).
+  local function totalStep(current, value)
+    if current == collectiveFloor() and value < current then return 0 end
+    return value
+  end
   local directions = {}
   local inOverride = false
   local keeper = overrideKeeper.new(holdOverride)
@@ -134,6 +157,8 @@ local function open(opts)
       formData.geo_correction = (mixer.swash_geo_correction or 0) * 2
       formData.cyclic_pitch_limit = round(math.abs(u16ToS16(pitch.max_stabilized_pitch)) * 12 / 100)
       formData.collective_pitch_limit = round(math.abs(u16ToS16(collective.max_stabilized_collective)) * 12 / 100)
+      loadedCollectiveMost = round(math.max(math.abs(u16ToS16(collective.max_stabilized_collective)),
+        math.abs(u16ToS16(collective.min_stabilized_collective))) * 12 / 100)
       formData.swash_pitch_limit = round((mixer.swash_pitch_limit or 0) * 12 / 100)
       formData.swash_phase = mixer.swash_phase or 0
       formData.collective_tilt_correction_pos = mixer.collective_tilt_correction_pos or 0
@@ -147,8 +172,20 @@ local function open(opts)
       local mixer = rt.data.mixer
       if mixer then
         if edited.geo_correction then mixer.swash_geo_correction = round((formData.geo_correction or 0) / 2) end
+        -- A collective limit raised after the total was set moves the floor: the form takes the
+        -- floored value, so the screen shows what is stored (CodeRabbit on #3053). A save that touches
+        -- neither limit keeps the raw total as read (#2792).
+        if edited.swash_pitch_limit or edited.collective_pitch_limit then
+          local total = formData.swash_pitch_limit or 0
+          local floored = totalFloor(total)
+          if floored ~= total then
+            formData.swash_pitch_limit = floored
+            edited.swash_pitch_limit = true
+            if form.invalidate then form.invalidate() end
+          end
+        end
         if edited.swash_pitch_limit then
-          mixer.swash_pitch_limit = round((formData.swash_pitch_limit or 0) * 100 / 12)
+          mixer.swash_pitch_limit = round(totalFloor(formData.swash_pitch_limit) * 100 / 12)
         end
         if edited.swash_phase then mixer.swash_phase = formData.swash_phase or 0 end
         if edited.collective_tilt_correction_pos then
@@ -250,7 +287,8 @@ local function open(opts)
           local values = rt.data[source.key]
           bus.publish("msp.request", source.mspModule.buildWriteMessage(values))
         end
-        lastLiveDigest = current
+        -- beforeSave may have moved the total to the floor: the digest is taken after it
+        lastLiveDigest = digest(formData)
         lastLiveAt = now
       end
     end,
@@ -281,7 +319,12 @@ local function open(opts)
     local line = form.addLine(spec.label)
     local field = form.addNumberField(line, nil, spec.min, spec.max,
       function() return formData[key] or 0 end,
-      function(value) markDirty(); formData[key] = value; edited[key] = true end)
+      function(value)
+        markDirty()
+        if key == "swash_pitch_limit" then value = totalFloor(totalStep(formData.swash_pitch_limit or 0, value)) end
+        formData[key] = value
+        edited[key] = true
+      end)
     if spec.suffix then field:suffix(spec.suffix) end
     if spec.decimals then field:decimals(spec.decimals) end
     field:default(spec.default or 0)

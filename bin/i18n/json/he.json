@@ -1346,7 +1346,7 @@
           "max_length": 12,
           "needs_translation": true,
           "translation": "Rate Options",
-          "reverse_text": true
+          "reverse_text": false
         },
         "menu_advanced": {
           "english": "Advanced",
@@ -2324,7 +2324,7 @@
           "english": "Smart Fuel",
           "translation": "Smart Fuel",
           "needs_translation": false,
-          "reverse_text": true,
+          "reverse_text": false,
           "max_length": 10
         },
         "activelook_low_fuel_warning": {
@@ -5885,14 +5885,14 @@
           "english": "Telemetry Interval",
           "translation": "מרווח טלמטריה",
           "needs_translation": false,
-          "reverse_text": false,
+          "reverse_text": true,
           "max_length": 18
         },
         "srxl2_motor2_channel": {
           "english": "Motor 2 Channel",
           "translation": "ערוץ מנוע 2",
           "needs_translation": false,
-          "reverse_text": false,
+          "reverse_text": true,
           "max_length": 15
         }
       },
@@ -8635,350 +8635,350 @@
             "translation": "נמוך",
             "needs_translation": false,
             "max_length": 3,
-            "reverse_text": false
+            "reverse_text": true
           },
           "medium": {
             "english": "Medium",
             "translation": "בינוני",
             "needs_translation": false,
             "max_length": 6,
-            "reverse_text": false
+            "reverse_text": true
           },
           "high": {
             "english": "High",
             "translation": "גבוה",
             "needs_translation": false,
             "max_length": 4,
-            "reverse_text": false
+            "reverse_text": true
           },
           "medium_low": {
             "english": "Medium Low",
             "translation": "בינוני-נמוך",
             "needs_translation": false,
             "max_length": 10,
-            "reverse_text": false
+            "reverse_text": true
           },
           "medium_high": {
             "english": "Medium High",
             "translation": "בינוני-גבוה",
             "needs_translation": false,
             "max_length": 11,
-            "reverse_text": false
+            "reverse_text": true
           },
           "slow": {
             "english": "Slow",
             "translation": "איטי",
             "needs_translation": false,
             "max_length": 4,
-            "reverse_text": false
+            "reverse_text": true
           },
           "fast": {
             "english": "Fast",
             "translation": "מהיר",
             "needs_translation": false,
             "max_length": 4,
-            "reverse_text": false
+            "reverse_text": true
           },
           "very_slow": {
             "english": "Very Slow",
             "translation": "איטי מאוד",
             "needs_translation": false,
             "max_length": 9,
-            "reverse_text": false
+            "reverse_text": true
           },
           "soft": {
             "english": "Soft",
             "translation": "רך",
             "needs_translation": false,
             "max_length": 4,
-            "reverse_text": false
+            "reverse_text": true
           },
           "hard": {
             "english": "Hard",
             "translation": "קשיח",
             "needs_translation": false,
             "max_length": 4,
-            "reverse_text": false
+            "reverse_text": true
           },
           "enabled": {
             "english": "Enabled",
             "translation": "מופעל",
             "needs_translation": false,
             "max_length": 7,
-            "reverse_text": false
+            "reverse_text": true
           },
           "automatic": {
             "english": "Automatic",
             "translation": "אוטומטי",
             "needs_translation": false,
             "max_length": 9,
-            "reverse_text": false
+            "reverse_text": true
           },
           "always_on": {
             "english": "Always On",
             "translation": "תמיד פעיל",
             "needs_translation": false,
             "max_length": 9,
-            "reverse_text": false
+            "reverse_text": true
           },
           "always_off": {
             "english": "Always Off",
             "translation": "תמיד כבוי",
             "needs_translation": false,
             "max_length": 10,
-            "reverse_text": false
+            "reverse_text": true
           },
           "dynamic": {
             "english": "Dynamic",
             "translation": "דינמי",
             "needs_translation": false,
             "max_length": 7,
-            "reverse_text": false
+            "reverse_text": true
           },
           "not_during_startup": {
             "english": "Not during startup",
             "translation": "לא במהלך ההפעלה",
             "needs_translation": false,
             "max_length": 18,
-            "reverse_text": false
+            "reverse_text": true
           },
           "linear_thr": {
             "english": "Linear Thr",
             "translation": "גז ליניארי",
             "needs_translation": false,
             "max_length": 10,
-            "reverse_text": false
+            "reverse_text": true
           },
           "fixed_wing": {
             "english": "Fixed Wing",
             "translation": "כנף קבועה",
             "needs_translation": false,
             "max_length": 10,
-            "reverse_text": false
+            "reverse_text": true
           },
           "proportional": {
             "english": "Proportional",
             "translation": "פרופורציונלי",
             "needs_translation": false,
             "max_length": 12,
-            "reverse_text": false
+            "reverse_text": true
           },
           "airplane": {
             "english": "Airplane",
             "translation": "מטוס",
             "needs_translation": false,
             "max_length": 8,
-            "reverse_text": false
+            "reverse_text": true
           },
           "boat": {
             "english": "Boat",
             "translation": "סירה",
             "needs_translation": false,
             "max_length": 4,
-            "reverse_text": false
+            "reverse_text": true
           },
           "quad": {
             "english": "Quad",
             "translation": "קוואדקופטר",
             "needs_translation": false,
             "max_length": 4,
-            "reverse_text": false
+            "reverse_text": true
           },
           "glider": {
             "english": "Glider",
             "translation": "גליידר",
             "needs_translation": false,
             "max_length": 6,
-            "reverse_text": false
+            "reverse_text": true
           },
           "slowdown": {
             "english": "Slowdown",
             "translation": "האטה",
             "needs_translation": false,
             "max_length": 8,
-            "reverse_text": false
+            "reverse_text": true
           },
           "cutoff": {
             "english": "Cutoff",
             "translation": "ניתוק",
             "needs_translation": false,
             "max_length": 6,
-            "reverse_text": false
+            "reverse_text": true
           },
           "freewheel": {
             "english": "Freew.",
             "translation": "גלגול חופשי",
             "needs_translation": false,
             "max_length": 6,
-            "reverse_text": false
+            "reverse_text": true
           },
           "unused": {
             "english": "Unused",
             "translation": "לא בשימוש",
             "needs_translation": false,
             "max_length": 6,
-            "reverse_text": false
+            "reverse_text": true
           },
           "infinite": {
             "english": "Infinite",
             "translation": "אינסופי",
             "needs_translation": false,
             "max_length": 8,
-            "reverse_text": false
+            "reverse_text": true
           },
           "minutes_1": {
             "english": "1 minute",
             "translation": "דקה אחת",
             "needs_translation": false,
             "max_length": 8,
-            "reverse_text": false
+            "reverse_text": true
           },
           "minutes_2": {
             "english": "2 minutes",
             "translation": "2 דקות",
             "needs_translation": false,
             "max_length": 9,
-            "reverse_text": false
+            "reverse_text": true
           },
           "minutes_5": {
             "english": "5 minutes",
             "translation": "5 דקות",
             "needs_translation": false,
             "max_length": 9,
-            "reverse_text": false
+            "reverse_text": true
           },
           "minutes_10": {
             "english": "10 minutes",
             "translation": "10 דקות",
             "needs_translation": false,
             "max_length": 10,
-            "reverse_text": false
+            "reverse_text": true
           },
           "auto_norm": {
             "english": "Auto Norm",
             "translation": "אוטו רגיל",
             "needs_translation": false,
             "max_length": 9,
-            "reverse_text": false
+            "reverse_text": true
           },
           "auto_eff": {
             "english": "Auto Eff",
             "translation": "אוטו יעיל",
             "needs_translation": false,
             "max_length": 8,
-            "reverse_text": false
+            "reverse_text": true
           },
           "auto_power": {
             "english": "Auto Power",
             "translation": "אוטו הספק",
             "needs_translation": false,
             "max_length": 10,
-            "reverse_text": false
+            "reverse_text": true
           },
           "auto_extr": {
             "english": "Auto Extr",
             "translation": "אוטו קיצוני",
             "needs_translation": false,
             "max_length": 9,
-            "reverse_text": false
+            "reverse_text": true
           },
           "bidirectional_rev": {
             "english": "Bidirectional Rev",
             "translation": "דו-כיווני הפוך",
             "needs_translation": false,
             "max_length": 17,
-            "reverse_text": false
+            "reverse_text": true
           },
           "x13_less_protection": {
             "english": "13x (Less protection)",
             "translation": "13x (הגנה פחותה)",
             "needs_translation": false,
             "max_length": 21,
-            "reverse_text": false
+            "reverse_text": true
           },
           "red": {
             "english": "Red",
             "translation": "אדום",
             "needs_translation": false,
             "max_length": 3,
-            "reverse_text": false
+            "reverse_text": true
           },
           "yellow": {
             "english": "Yellow",
             "translation": "צהוב",
             "needs_translation": false,
             "max_length": 6,
-            "reverse_text": false
+            "reverse_text": true
           },
           "orange": {
             "english": "Orange",
             "translation": "כתום",
             "needs_translation": false,
             "max_length": 6,
-            "reverse_text": false
+            "reverse_text": true
           },
           "green": {
             "english": "Green",
             "translation": "ירוק",
             "needs_translation": false,
             "max_length": 5,
-            "reverse_text": false
+            "reverse_text": true
           },
           "jade_green": {
             "english": "Jade Green",
             "translation": "ירוק ירקן",
             "needs_translation": false,
             "max_length": 10,
-            "reverse_text": false
+            "reverse_text": true
           },
           "blue": {
             "english": "Blue",
             "translation": "כחול",
             "needs_translation": false,
             "max_length": 4,
-            "reverse_text": false
+            "reverse_text": true
           },
           "cyan": {
             "english": "Cyan",
             "translation": "ציאן",
             "needs_translation": false,
             "max_length": 4,
-            "reverse_text": false
+            "reverse_text": true
           },
           "purple": {
             "english": "Purple",
             "translation": "סגול",
             "needs_translation": false,
             "max_length": 6,
-            "reverse_text": false
+            "reverse_text": true
           },
           "pink": {
             "english": "Pink",
             "translation": "ורוד",
             "needs_translation": false,
             "max_length": 4,
-            "reverse_text": false
+            "reverse_text": true
           },
           "white": {
             "english": "White",
             "translation": "לבן",
             "needs_translation": false,
             "max_length": 5,
-            "reverse_text": false
+            "reverse_text": true
           },
           "selecting_fmt": {
             "english": "Selecting %s...",
             "translation": "בוחר %s...",
             "needs_translation": false,
             "max_length": 15,
-            "reverse_text": false
+            "reverse_text": true
           },
           "x1_more_protection": {
             "english": "1x (More protection)",
             "translation": "1x (הגנה רבה יותר)",
             "needs_translation": false,
             "max_length": 20,
-            "reverse_text": false
+            "reverse_text": true
           }
         }
       },
@@ -9663,7 +9663,7 @@
           "english": "Last flight not saved. Retry at the next disarm.",
           "translation": "הטיסה לא נשמרה. ניסיון חוזר בנטרול הבא.",
           "needs_translation": false,
-          "reverse_text": false,
+          "reverse_text": true,
           "max_length": 48
         },
         "other_profile_fmt": {
@@ -12263,7 +12263,7 @@
           "translation": "Auto",
           "needs_translation": false,
           "max_length": 4,
-          "reverse_text": true
+          "reverse_text": false
         },
         "pwr_sf_mode_off": {
           "english": "The radio estimates the remaining capacity itself.",
@@ -12382,28 +12382,28 @@
           "translation": "יציאות סרוו",
           "needs_translation": false,
           "max_length": 13,
-          "reverse_text": false
+          "reverse_text": true
         },
         "srv_out_text": {
           "english": "Bus servo output (FBUS or SBUS) is on. Bus: the servos on the bus channels. PWM: the servos on the servo ports. Bus needs those channels on source Mixer, the default for channels 1 to 8; the wizard does not check it.",
           "translation": "יציאת הסרוו דרך הבאס (FBUS או SBUS) פעילה. Bus: הסרוו בערוצי הבאס. PWM: הסרוו ביציאות ה-PWM. Bus דורש שערוצים אלה יהיו במקור Mixer, ברירת המחדל לערוצים 1 עד 8; האשף אינו בודק זאת.",
           "needs_translation": false,
           "max_length": 216,
-          "reverse_text": false
+          "reverse_text": true
         },
         "srv_out_row": {
           "english": "Servos on",
           "translation": "סרוו על",
           "needs_translation": false,
           "max_length": 9,
-          "reverse_text": false
+          "reverse_text": true
         },
         "srv_out_bus": {
           "english": "Bus",
           "translation": "באס",
           "needs_translation": false,
           "max_length": 3,
-          "reverse_text": false
+          "reverse_text": true
         },
         "srv_out_pwm": {
           "english": "PWM",
@@ -12417,7 +12417,7 @@
           "translation": "פחות יציאות PWM מסרוו: בחרו באס כדי להמשיך.",
           "needs_translation": false,
           "max_length": 51,
-          "reverse_text": false
+          "reverse_text": true
         },
         "srv_back_centre": {
           "english": "Back to centre",
@@ -14762,7 +14762,7 @@
         "english": "Off",
         "translation": "כבוי",
         "needs_translation": false,
-        "reverse_text": false,
+        "reverse_text": true,
         "max_length": 3
       }
     }
@@ -15704,7 +15704,7 @@
         "translation": "סוללה שנותרה",
         "needs_translation": false,
         "max_length": 17,
-        "reverse_text": false
+        "reverse_text": true
       }
     },
     "governor": {

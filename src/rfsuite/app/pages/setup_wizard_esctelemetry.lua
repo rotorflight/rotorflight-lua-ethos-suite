@@ -36,6 +36,7 @@
 -- Everything is written as it is set and kept for Discard. Leaving the step cancels a running trial.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local i18nFormat = requireModule("lib/i18n_format.lua")
 local ui = requireModule("app/setup_wizard_ui.lua")
 local art = requireModule("app/setup_wizard_art.lua")
 local power = requireModule("app/setup_wizard_power.lua")
@@ -428,7 +429,7 @@ local function new(wiz)
   end
 
   local function statusText()
-    if trial then return string.format(T.trying, trial.combo + 1, trialConfig.COMBINATIONS) end
+    if trial then return i18nFormat.format(T.trying, trial.combo + 1, trialConfig.COMBINATIONS) end
     return outcomes[wiz] or T.idle
   end
 

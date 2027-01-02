@@ -44,6 +44,7 @@
 -- still unplugged, as in the configurator.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local i18nFormat = requireModule("lib/i18n_format.lua")
 
 -- Modules the wizard shell loads at the top of this file. dispose() releases the
 -- ones this visit loaded (app/setup_wizard_ui.lua's unload(), through
@@ -65,6 +66,7 @@ local SHELL_MODULES = {
   -- Motor reads and the motor override, and the tracker that re-sends the timed
   -- overrides (lib/override_hold.lua).
   "rfsuite.lib.msp_motor", "rfsuite.lib.msp_motor_override", "rfsuite.lib.override_hold",
+  "rfsuite.lib.wizard_motor_hold",
   -- Receiver and arming checks.
   "rfsuite.lib.msp_rc_channels", "rfsuite.lib.msp_arming_hold",
   -- Board read, and the governor and feature reads and writes the wizard saves.
@@ -99,6 +101,7 @@ local mixerOverride = requireModule("lib/msp_mixer_override.lua")
 local overrideHold = requireModule("lib/override_hold.lua")
 local motorOverride = requireModule("lib/msp_motor_override.lua")
 local motorRead = requireModule("lib/msp_motor.lua")
+local motorHoldModule = requireModule("lib/wizard_motor_hold.lua")
 local rcChannels = requireModule("lib/msp_rc_channels.lua")
 local armingDisabled = requireModule("lib/msp_arming_hold.lua")
 local heli = requireModule("lib/setup_wizard_heli.lua")
@@ -183,9 +186,6 @@ local POLL_INTERVAL = {servo = 0.25, rc = 0.4, raw = 0.6, motor = 0.5}
 -- this is only a safety net; shorter than the queue's own retries (6 x 0.8 s
 -- by default) it stacked new reads behind the unanswered ones.
 local POLL_GIVE_UP = 3.0
-
--- A motor override lapses on the FC after 1 s: re-sent this often.
-local MOTOR_RESEND = 0.25
 
 -- Give-up bound for a restart, as app/page_runtime.lua's.
 local REBOOT_TIMEOUT_SECONDS = 20
@@ -354,8 +354,6 @@ local function open(opts)
   local function holdTimeout()
     return (wiz and wiz.apiAtLeast and wiz.apiAtLeast(10) or apiMinor >= 10) and overrideHold.TIMEOUT_MS or nil
   end
-  local heldMotor = nil    -- {index =, value =, untilAt =, sentAt =}
-
   local sessionHandler = nil
   local wiz
   local beginLoad
@@ -365,6 +363,13 @@ local function open(opts)
   -------------------------------------------------------------------------
 
   local function send(msg) bus.publish("msp.request", msg) end
+
+  -- The motor hold: a running value is sent once and refreshed from wakeup (#3049).
+  local motorHold = motorHoldModule.new({
+    build = motorOverride.buildWriteMessage,
+    send = send,
+    off = motorOverride.OVERRIDE_OFF,
+  })
 
   local function releaseAxes()
     for _, item in ipairs(holds:list("mixer")) do
@@ -384,10 +389,7 @@ local function open(opts)
   end
 
   local function releaseMotor()
-    if not heldMotor then return end
-    local index = heldMotor.index
-    heldMotor = nil
-    send(motorOverride.buildWriteMessage(index, motorOverride.OVERRIDE_OFF))
+    motorHold:release()
   end
 
   local function releaseAll()
@@ -578,14 +580,12 @@ local function open(opts)
   -- override 1 s after the last write.
   function wiz.holdMotor(index, value, seconds)
     if not canMove() then return false end
-    local now = os.clock()
-    heldMotor = {index = index, value = math.floor(value + 0.5), untilAt = now + (seconds or 5), sentAt = now}
-    send(motorOverride.buildWriteMessage(index, heldMotor.value))
+    motorHold:start(index, value, seconds)
     return true
   end
 
   wiz.releaseMotor = releaseMotor
-  function wiz.motorRunning() return heldMotor ~= nil end
+  function wiz.motorRunning() return motorHold:isHeld() end
 
   -- A bus slot (raw index 8 and up) is written raw (cmd 124), which takes the raw
   -- index; the packed write (cmd 212) would need the packed one. PWM stays packed.
@@ -757,7 +757,7 @@ local function open(opts)
   -- "Servo 2 (Left)". The number is the servo's own (a bus servo's `number`, see
   -- lib/setup_wizard_heli.lua's outputServos()), not the index it is held at.
   function wiz.servoName(s)
-    return string.format("@i18n(app.modules.setup_wizard.servo_role_fmt)@", s.number or (s.servo + 1),
+    return i18nFormat.format("@i18n(app.modules.setup_wizard.servo_role_fmt)@", s.number or (s.servo + 1),
       ROLE_NAMES[s.role] or s.role)
   end
 
@@ -921,6 +921,7 @@ local function open(opts)
     if disposed then return end
     jumpTarget = script
     if pending and loaded then
+      releaseMotor()
       pendingLeave = true
       return
     end
@@ -1337,7 +1338,9 @@ local function open(opts)
       return
     end
     if pending and loaded then
-      -- Opened from wakeup, as askLeave(): not from inside a button callback.
+      -- Opened from wakeup, as askLeave(): not from inside a button callback. The motor is
+      -- released first, as in goBack() (#3074).
+      releaseMotor()
       pendingSwitch = index
       return
     end
@@ -1355,6 +1358,9 @@ local function open(opts)
     if pending and loaded then
       -- Opened from wakeup: a dialog opened inside a button callback is a
       -- failure this suite has hit on hardware (app/pages/motor_override.lua).
+      -- A motor the step holds is released now: the question stays open until
+      -- the pilot answers, and a run behind it would go on to its timer (#3074).
+      releaseMotor()
       pendingLeave = true
       return
     end
@@ -1569,14 +1575,8 @@ local function open(opts)
       end
     end
 
-    if heldMotor then
-      if now >= heldMotor.untilAt or not canMove() then
-        releaseMotor()
-        if step and step.released then step.released() end
-      elseif now - heldMotor.sentAt >= MOTOR_RESEND then
-        heldMotor.sentAt = now
-        send(motorOverride.buildWriteMessage(heldMotor.index, heldMotor.value))
-      end
+    if motorHold:tick(canMove()) == "released" then
+      if step and step.released then step.released() end
     end
 
     if rebuildWanted then

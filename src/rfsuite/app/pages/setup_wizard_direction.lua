@@ -12,6 +12,7 @@
 -- back. The arrows at the bottom go on; on the last axis the way forward is Save and continue.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local i18nFormat = requireModule("lib/i18n_format.lua")
 local ui = requireModule("app/setup_wizard_ui.lua")
 local art = requireModule("app/setup_wizard_art.lua")
 local heli = requireModule("lib/setup_wizard_heli.lua")
@@ -149,7 +150,7 @@ local function new(wiz)
   local function buildCheck()
     local c = CHECKS[ci]
     local isReversed = reversed[ci] == true
-    scr:text(c.title, c.text .. " " .. T.q, nil, string.format(T.progress, ci, #CHECKS))
+    scr:text(c.title, c.text .. " " .. T.q, nil, i18nFormat.format(T.progress, ci, #CHECKS))
     scr:step(ci + 1, PAGES)
     scr:draw(drawCheck)
     local rows = {

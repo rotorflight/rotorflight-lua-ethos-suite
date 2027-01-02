@@ -1,0 +1,7 @@
+{
+  "id": "wizard-governor-discard",
+  "name": "Setup Wizard governor Discard puts back each profile's own headspeed",
+  "step": "Check the Governor headspeed Discard with two profiles changed",
+  "script": "bin/wizard_governor_discard/verify_wizard_governor_discard.lua",
+  "rationale": "Issue #3048: Discard on the Governor headspeed screen started one restore per changed profile at once. Each restore is a chain of its own (select, write, select the active profile again), so two chains interleaved on the FC: with profile 1 and profile 3 changed, profile 3 kept its changed headspeed (3300 instead of 3000), and the wrong values stayed in use until a restart. The Rates step serialised its chains per page (#3036), which does not cover a restore still in flight when the wizard moves on to another step. All wizard chains now run on one queue shared by every step (lib/setup_wizard_chain.lua).\n\nThe harness drives the real app/pages/setup_wizard_governor.lua with recording UI and art stubs, the real queue, and a simulated flight controller with three PID profiles that answers one request at a time, in order. It changes profile 1 twice and profile 3 once, runs the restores from the last change to the first as the shell's revert() does while a second step instance reads the profiles, and requires every profile to hold its own original headspeed and the FC to end on the active profile. --self-test takes the queue out of the governor's writes and requires the own-headspeed check to go red."
+}

@@ -325,12 +325,35 @@ def _sanitize_for_insertion(s: str) -> str:
     s = s.replace('"', r'\"')
     return s
 
+# Ethos draws a text from left to right as it stands, so a Hebrew line is stored in visual
+# order (#3010). Latin letters, digits and % form pieces that read left to right: a run such as
+# "HSI Offset", "22.5" or "90°" is one piece and keeps its inner order. Every other piece is
+# reversed, and the pieces are put in reverse order: "הפעל את Notch 1" is stored as
+# "Notch 1 תא לעפה" and drawn so that a Hebrew reader meets the word before the number.
+_TOKEN_PATTERN = r"%[0-9.]*[sdf]"
+_TOKEN = _re.compile(_TOKEN_PATTERN)
+# A printf token is a word of its run, so it stays with the text beside it: "12%" or "1/%d" is one
+# piece and keeps its order (a token alone is not cut out of the number or the Latin word).
+_LTR_WORD = r"(?:" + _TOKEN_PATTERN + r"|[0-9A-Za-z%°±])+"
+_LTR_RUN = _re.compile("(" + _LTR_WORD + r"(?:[ .,:/+_-]+" + _LTR_WORD + ")*)")
+
 def _reverse_keeping_format_tokens(line: str) -> str:
-    # A printf token stays intact: reversed, "%s" becomes "s%", which string.format rejects.
-    # Tokens also keep their place. Lua passes the arguments in source order, so moving a
-    # token would bind each value to the wrong label. Only the text between tokens is reversed.
-    parts = _re.split(r"(%[sdf])", line)
-    return "".join(part if _re.fullmatch(r"%[sdf]", part) else part[::-1] for part in parts)
+    # A printf token stays intact: reversed, "%s" would become "s%", which string.format rejects.
+    # With one token the order of the pieces does not matter, Lua has one argument to fill it.
+    # With two or more, the pieces change place, so each token is numbered with its argument
+    # position in the logical order ("%2$s" is the second argument): the Lua side formats such a
+    # text with rfsuite.lib.i18n_format, which fills the numbered tokens in the order they are drawn.
+    # Tokens are numbered before the pieces are turned, so each one keeps its place in its run.
+    parts = _LTR_RUN.split(line)
+    numbered = len(_TOKEN.findall(line)) > 1
+    if numbered:
+        count = iter(range(1, len(line)))
+        for i in range(1, len(parts), 2):
+            parts[i] = _TOKEN.sub(lambda m: "%%%d$%s" % (next(count), m.group()[1:]), parts[i])
+    out = []
+    for i, part in reversed(list(enumerate(parts))):
+        out.append(part if i % 2 else part[::-1])
+    return "".join(out)
 
 def _reverse_text_for_hebrew_display(s: str) -> str:
     # Reverse each logical line to compensate for environments that render RTL text backwards.

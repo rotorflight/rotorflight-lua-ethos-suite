@@ -1,0 +1,7 @@
+{
+  "id": "wizard-pitch-total-floor",
+  "name": "Setup Wizard total pitch limit is never stored below collective plus 6 degrees",
+  "step": "Check the total pitch limit floor in the Setup Wizard",
+  "script": "bin/wizard_pitch_total_floor/verify_wizard_pitch_total_floor.lua",
+  "rationale": "The firmware raises a total pitch limit that is below the collective limit plus 6 degrees when the settings are stored, and the screen did not show it. The Setup Wizard's total limit now takes that value itself, so the screen shows what the flight controller keeps.\n\nThe harness loads the real page with setLimit exported, and pins that a total of 15.0 with a 12.0 collective is stored as 18.0, that 20.0 is kept, that 0 stays off, and that 5.0 is stored at the floor.\n\n--self-test takes the floor out and requires the floor gate to go red."
+}

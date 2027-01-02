@@ -113,6 +113,8 @@ local stubs = {
 }
 
 package.loaded["rfsuite.lib.require"] = function(path)
+  -- The wizard's FC chains are the real module (lib/setup_wizard_chain.lua), shared by the steps.
+  if path == "lib/setup_wizard_chain.lua" then return assert(loadfile(ROOT .. "/src/rfsuite/lib/setup_wizard_chain.lua"))() end
   local s = stubs[path]
   if not s then error("unexpected require: " .. tostring(path)) end
   return s

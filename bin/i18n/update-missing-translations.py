@@ -1,9 +1,12 @@
+import importlib.util
 import json
 import re
 from collections import OrderedDict
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).parent / "json"
+RESOLVER = Path(__file__).resolve().parents[2] / ".vscode" / "scripts" / "resolve_i18n_tags.py"
+_RESOLVER = None
 
 def read_json(filepath):
     """Load JSON file with support for trailing commas."""
@@ -41,7 +44,13 @@ def ensure_needs_translation_false(data):
                 ensure_needs_translation_false(val)
 
 def _contains_hebrew_chars(s: str) -> bool:
-    return re.search(r"[\u0590-\u05FF]", s) is not None
+    """The resolver's own Hebrew test, so the generator and the build agree (#3010)."""
+    global _RESOLVER
+    if _RESOLVER is None:
+        spec = importlib.util.spec_from_file_location("resolve_i18n_tags", RESOLVER)
+        _RESOLVER = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_RESOLVER)
+    return _RESOLVER._contains_hebrew_chars(s)
 
 def _should_add_reverse_text(locale: str) -> bool:
     return True

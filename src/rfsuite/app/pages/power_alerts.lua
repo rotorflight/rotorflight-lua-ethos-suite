@@ -104,28 +104,38 @@ local function open(opts)
     if opts.onBack then opts.onBack() end
   end
 
+  -- The session's copy of the file's alerts. Its cache must hold what the file holds, or its next
+  -- save writes the old alerts back (#3066).
+  local function publishAlerts(values)
+    bus.publish("model.power_alerts.update", {
+      mcuId = mcuId,
+      alerts = copyAlerts(values),
+    })
+  end
+
   local function save(focusFn)
     if disposed or not loaded or not mcuId then return end
+    -- The file as it is now, not the copy read when the page opened: the session writes stats and
+    -- the craft name to the same file while the page is open, and the save writes the whole file.
+    prefs, prefsFile = modelPreferences.load(mcuId)
     prefs = modelPreferences.setPowerAlerts(prefs, alerts)
-    if not modelPreferences.save(prefsFile, prefs) then
-      -- A refused write keeps the page dirty and publishes nothing (#2545).
+    -- What the file will hold: model_preferences raises a critical level below the warning level,
+    -- and the page must not keep the typed value that is no longer on disk.
+    local stored = copyAlerts(modelPreferences.powerAlerts(prefs))
+    -- The session's copy takes the stored alerts before the file is written, so a save cut off at
+    -- the write does not leave the copy with the old ones (#3066). The alerts carry the flight time
+    -- too, so the session's copy needs no separate timer update, which would write the file again.
+    publishAlerts(stored)
+    local ok, saved = pcall(modelPreferences.save, prefsFile, prefs)
+    if not ok or not saved then
+      -- A refused or interrupted write leaves the file as it was: the copy goes back to the previous
+      -- alerts, and the page stays dirty (#2545).
+      publishAlerts(originalAlerts)
       settingsSave.reportFailure(focusFn)
       return
     end
-    -- Show what was stored: model_preferences raises a critical level below the warning
-    -- level, and the page must not keep the typed value that is no longer on disk.
-    alerts = copyAlerts(modelPreferences.powerAlerts(prefs))
+    alerts = copyAlerts(stored)
     originalAlerts = copyAlerts(alerts)
-    -- The full alert set goes first. The session's timer handler saves its cached preferences,
-    -- so it must already hold the new alerts; otherwise it writes the old ones back to the file.
-    bus.publish("model.power_alerts.update", {
-      mcuId = mcuId,
-      alerts = copyAlerts(alerts),
-    })
-    bus.publish("model.timer.update", {
-      mcuId = mcuId,
-      flighttime = alerts.flighttime,
-    })
     updateEnabled()
     if form.invalidate then form.invalidate() end
     if focusFn then focusFn() end

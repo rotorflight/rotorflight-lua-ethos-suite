@@ -1,0 +1,7 @@
+{
+  "id": "wizard-chain-stall",
+  "name": "A Setup Wizard chain that never replies does not hold the queue for good",
+  "step": "Check the chain queue gives up a stalled chain and drops its late reply",
+  "script": "bin/wizard_chain_stall/verify_wizard_chain_stall.lua",
+  "rationale": "Issue #3048 review: the Setup Wizard runs its FC chains one after another in one queue (lib/setup_wizard_chain.lua). A chain waits for its reply, and when Ethos ends a reply's callback at the instruction limit the chain does not go on, so the queue stood still for good: the Governor step did not load its profiles when it was opened again.\n\nThe queue now takes a chain as lost when it has not moved for 30 s and a new run() asks for its turn. Its done(false) runs, the next chain starts, and a late reply of the given-up chain is dropped, so it cannot interleave with the chain that follows.\n\nThe harness drives the real lib/setup_wizard_chain.lua with steps that hand back their replies by hand: a chain starts when the one before it has replied; a chain that moved within 30 s is not given up; a stalled chain is given up and the next one starts; a late reply runs nothing. --self-test takes the give-up out of run() and requires the stalled-chain check to go red."
+}
