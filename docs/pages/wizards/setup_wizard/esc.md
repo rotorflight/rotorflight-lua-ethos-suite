@@ -59,6 +59,8 @@ says. If it turns the wrong way, swap two motor wires or reverse it on the ESC.
   spin runs for 3 seconds, and Stop ends it early.
 - Leaving the step stops the motor. Back on the spin or calibration screen, and the step list, stop it
   at once, as Stop does, and do not wait for the 3 seconds or for the full-throttle hold to run out.
+- When the link loses answers, the stop still reaches the flight controller within about one second.
+  The motor does not run on for the answers that were lost.
 
 ## Related
 
