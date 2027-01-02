@@ -41,6 +41,11 @@ return {
     {category = CATEGORY_TELEMETRY_SENSOR, appId = 0x0600},
     {category = CATEGORY_TELEMETRY_SENSOR, appId = 0x5FE1},
   },
+  -- The flight controller's own level only (no 0x5FE1): that one is the suite's Smart Fuel
+  -- sensor, which already has the consumption reserve applied.
+  smartfuel_fc = {
+    {category = CATEGORY_TELEMETRY_SENSOR, appId = 0x0600},
+  },
   temp_esc = {
     {category = CATEGORY_TELEMETRY_SENSOR, appId = 0x0401},
     {category = CATEGORY_TELEMETRY_SENSOR, appId = 0x0418},
