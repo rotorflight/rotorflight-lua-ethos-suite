@@ -1,6 +1,7 @@
 -- Controls -> Blackbox -> Status page.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local i18nFormat = requireModule("lib/i18n_format.lua")
 local pageModules = requireModule("app/page_modules.lua")
 local bus = requireModule("lib/bus.lua")
 local closeKey = requireModule("app/close_key.lua")
@@ -69,7 +70,7 @@ local function open(opts)
   local function dataflashText()
     if not dataflash.supported then return "@i18n(app.modules.blackbox.not_supported)@" end
     if eraseInProgress or not dataflash.ready then return "@i18n(app.modules.blackbox.erasing_busy)@" end
-    return string.format("@i18n(app.modules.blackbox.used_fmt)@", formatSize(dataflash.used), formatSize(dataflash.total))
+    return i18nFormat.format("@i18n(app.modules.blackbox.used_fmt)@", formatSize(dataflash.used), formatSize(dataflash.total))
   end
 
   local function sdcardText()
@@ -83,7 +84,7 @@ local function open(opts)
     if sdcard.state == SDCARD_READY then
       local totalKB = sdcard.totalSizeKB or 0
       local usedKB = math.max(totalKB - (sdcard.freeSizeKB or 0), 0)
-      return string.format("@i18n(app.modules.blackbox.used_fmt)@", formatSize(usedKB * 1024), formatSize(totalKB * 1024))
+      return i18nFormat.format("@i18n(app.modules.blackbox.used_fmt)@", formatSize(usedKB * 1024), formatSize(totalKB * 1024))
     end
     return string.format("@i18n(app.modules.blackbox.unknown_state_fmt)@", sdcard.state or 0)
   end

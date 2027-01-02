@@ -15,6 +15,7 @@
 -- already set the servo and mixer directions): go to the Sensors step, and don't reverse anything for it.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local i18nFormat = requireModule("lib/i18n_format.lua")
 local ui = requireModule("app/setup_wizard_ui.lua")
 local art = requireModule("app/setup_wizard_art.lua")
 
@@ -88,7 +89,7 @@ local function new(wiz)
   local function buildCheck()
     local c = checks[ci]
     local isAgainst = against[ci] == true
-    scr:text(c.title, c.text, nil, string.format(T.progress, ci, #checks))
+    scr:text(c.title, c.text, nil, i18nFormat.format(T.progress, ci, #checks))
     scr:step(ci + 1, #checks + 1)
     scr:picture(layouts[ci])
     local rows = {

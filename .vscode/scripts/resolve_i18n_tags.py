@@ -325,27 +325,35 @@ def _sanitize_for_insertion(s: str) -> str:
     s = s.replace('"', r'\"')
     return s
 
-# Latin letters, digits and % are read left to right and keep their place (#3010). A text
-# that mixes them with Hebrew reads right only when just its Hebrew runs are reversed:
-# "10 דקות" is drawn as "10 תוקד", not as "01".
-_LTR_RUN = _re.compile(r"(%[sdf]|[0-9A-Za-z%]+)")
-
-def _reverse_hebrew_run(segment: str) -> str:
-    core = segment.strip(" ")
-    if not core:
-        return segment
-    # The spaces at the ends of the run keep their place.
-    lead = segment[: len(segment) - len(segment.lstrip(" "))]
-    trail = segment[len(segment.rstrip(" ")):]
-    return lead + core[::-1] + trail
+# Ethos draws a text from left to right as it stands, so a Hebrew line is stored in visual
+# order (#3010). Latin letters, digits and % form pieces that read left to right: a run such as
+# "HSI Offset", "22.5" or "90°" is one piece and keeps its inner order. Every other piece is
+# reversed, and the pieces are put in reverse order: "הפעל את Notch 1" is stored as
+# "Notch 1 תא לעפה" and drawn so that a Hebrew reader meets the word before the number.
+_TOKEN_PATTERN = r"%[0-9.]*[sdf]"
+_TOKEN = _re.compile(_TOKEN_PATTERN)
+# A word of the run may not start a printf token: "1/%d" is "1", "/" and the token "%d".
+_LTR_WORD = r"(?:(?!" + _TOKEN_PATTERN + r")[0-9A-Za-z%°±])+"
+_LTR_RUN = _re.compile("(" + _TOKEN_PATTERN + "|" + _LTR_WORD + r"(?:[ .,:/+_-]+" + _LTR_WORD + ")*)")
 
 def _reverse_keeping_format_tokens(line: str) -> str:
-    # A printf token stays intact: reversed, "%s" becomes "s%", which string.format rejects.
-    # Tokens also keep their place. Lua passes the arguments in source order, so moving a
-    # token would bind each value to the wrong label. Latin and digit runs keep their place too.
-    # Only the text between those runs is reversed: the odd parts of the split are the runs.
+    # A printf token stays intact: reversed, "%s" would become "s%", which string.format rejects.
+    # With one token the order of the pieces does not matter, Lua has one argument to fill it.
+    # With two or more, the pieces change place, so each token is numbered with its argument
+    # position ("%2$s" is the second argument): the Lua side formats such a text with
+    # rfsuite.lib.i18n_format, which fills the numbered tokens in the order they are drawn.
     parts = _LTR_RUN.split(line)
-    return "".join(part if i % 2 else _reverse_hebrew_run(part) for i, part in enumerate(parts))
+    numbered = len(_TOKEN.findall(line)) > 1
+    order = [i for i, part in enumerate(parts) if i % 2 and _TOKEN.fullmatch(part)]
+    out = []
+    for i, part in reversed(list(enumerate(parts))):
+        if i % 2:
+            if numbered and _TOKEN.fullmatch(part):
+                part = "%%%d$%s" % (order.index(i) + 1, part[1:])
+            out.append(part)
+        else:
+            out.append(part[::-1])
+    return "".join(out)
 
 def _reverse_text_for_hebrew_display(s: str) -> str:
     # Reverse each logical line to compensate for environments that render RTL text backwards.

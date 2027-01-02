@@ -47,6 +47,7 @@
 -- and registered with wiz.change() for Discard.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local i18nFormat = requireModule("lib/i18n_format.lua")
 local bus = requireModule("lib/bus.lua")
 local ui = requireModule("app/setup_wizard_ui.lua")
 local art = requireModule("app/setup_wizard_art.lua")
@@ -1440,7 +1441,7 @@ local function new(wiz)
       elseif elrsAction == "useModule" then
         question, answer = T.elrsConfirmModule, T.elrsUseModule
       else
-        question = string.format(T.elrsConfirmBoth, elrsChosenLabel("rate"), elrsChosenLabel("ratio"))
+        question = i18nFormat.format(T.elrsConfirmBoth, elrsChosenLabel("rate"), elrsChosenLabel("ratio"))
         answer = T.elrsSetBoth
       end
       scr:text(T.elrsTitle, question, T.elrsConfirmNote)
@@ -1504,7 +1505,7 @@ local function new(wiz)
     elseif screen == "detect" then
       local slot = heli.DETECT_ORDER[detectIndex]
       scr:text(FUNCTION_NAMES[slot], string.format(T.detectText, DETECT_HINTS[slot]), nil,
-        string.format(T.progress, detectIndex, #heli.DETECT_ORDER))
+        i18nFormat.format(T.progress, detectIndex, #heli.DETECT_ORDER))
       -- The detection is part of the channel order step, not a step of its own.
       scr:step(screenNo(3), screenCount())
       channelBars()

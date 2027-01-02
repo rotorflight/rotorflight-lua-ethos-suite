@@ -16,6 +16,7 @@
 -- Discard. Writes run one after another in the background task.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local i18nFormat = requireModule("lib/i18n_format.lua")
 local bus = requireModule("lib/bus.lua")
 local ui = requireModule("app/setup_wizard_ui.lua")
 local art = requireModule("app/setup_wizard_art.lua")
@@ -310,10 +311,10 @@ local function new(wiz)
     local ty = y + h - textH
     local typeName = t.rates_type == R.ROTORFLIGHT and T.typeRotorflight or T.typeActual
     local lines = {
-      string.format(T.cyclic, roll, t.rcExpo_1 or 0),
-      string.format(T.yaw, yaw, t.rcExpo_3 or 0),
+      i18nFormat.format(T.cyclic, roll, t.rcExpo_1 or 0),
+      i18nFormat.format(T.yaw, yaw, t.rcExpo_3 or 0),
       string.format(T.collective, R.collectiveFullStick(t)),
-      string.format(T.typeShape, typeName, t.rates_1 or 0),
+      i18nFormat.format(T.typeShape, typeName, t.rates_1 or 0),
     }
     lcd.color(colors.text)
     for i, line in ipairs(lines) do

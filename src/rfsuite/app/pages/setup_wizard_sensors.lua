@@ -23,6 +23,7 @@
 -- the auto-align command answers it with an error: the step says so.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local i18nFormat = requireModule("lib/i18n_format.lua")
 local bus = requireModule("lib/bus.lua")
 local ui = requireModule("app/setup_wizard_ui.lua")
 local art = requireModule("app/setup_wizard_art.lua")
@@ -244,7 +245,7 @@ local function new(wiz)
       local same = alignment and alignment.roll_degrees == reply.roll_degrees
         and alignment.pitch_degrees == reply.pitch_degrees and alignment.yaw_degrees == reply.yaw_degrees
       if not same then writeAlignment(reply) end
-      note = string.format(T.alignDone, reply.roll_degrees, reply.pitch_degrees, reply.yaw_degrees)
+      note = i18nFormat.format(T.alignDone, reply.roll_degrees, reply.pitch_degrees, reply.yaw_degrees)
     elseif s == S.REJECTED_ARMED then noteAccent = T.armed
     elseif s == S.REJECTED_UNCALIBRATED then noteAccent = T.uncalibrated
     elseif s == S.TIMEOUT then noteAccent = T.timeout

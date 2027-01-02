@@ -44,6 +44,7 @@
 -- still unplugged, as in the configurator.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local i18nFormat = requireModule("lib/i18n_format.lua")
 
 -- Modules the wizard shell loads at the top of this file. dispose() releases the
 -- ones this visit loaded (app/setup_wizard_ui.lua's unload(), through
@@ -757,7 +758,7 @@ local function open(opts)
   -- "Servo 2 (Left)". The number is the servo's own (a bus servo's `number`, see
   -- lib/setup_wizard_heli.lua's outputServos()), not the index it is held at.
   function wiz.servoName(s)
-    return string.format("@i18n(app.modules.setup_wizard.servo_role_fmt)@", s.number or (s.servo + 1),
+    return i18nFormat.format("@i18n(app.modules.setup_wizard.servo_role_fmt)@", s.number or (s.servo + 1),
       ROLE_NAMES[s.role] or s.role)
   end
 

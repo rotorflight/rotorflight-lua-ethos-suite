@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Hebrew texts in he.json are marked to be reversed for display (#3010).
 
-The rule: reverse_text is true exactly when the text has Hebrew letters. The resolver then
-reverses the Hebrew runs of the text only; Latin letters, digits and % keep their place, so a
-mixed text such as "10 דקות" is drawn as "10 תוקד" and not as "01". A flag that is not true or
-false is refused: the resolver would read it as unset and decide by the text itself.
+The rule: reverse_text is true exactly when the text has Hebrew letters. The resolver then turns
+the text into visual order: the pieces are put in reverse order and the Hebrew pieces reversed,
+while a Latin or digit run such as "22.5" stays whole. A mixed text such as "10 דקות" is drawn
+as "תוקד 10", so a Hebrew reader meets the word before the number. A text with two or more
+printf tokens numbers them by argument ("%2$s"). A flag that is not true or false is refused:
+the resolver would read it as unset and decide by the text itself.
 
 The Hebrew test and the reversal are the resolver's own (.vscode/scripts/resolve_i18n_tags.py),
 loaded from there, so the checker and the build cannot disagree about which texts are Hebrew.
@@ -18,12 +20,15 @@ Commands:
 import importlib.util
 import json
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 RESOLVER = os.path.join(REPO, ".vscode", "scripts", "resolve_i18n_tags.py")
 HE_JSON = os.path.join(HERE, "json", "he.json")
+TOKEN = re.compile(r"%[0-9.]*[sdf]")
+NUMBERED = re.compile(r"%(?:(\d+)\$)?[0-9.]*[sdf]")
 
 
 def load_resolver():
@@ -54,7 +59,26 @@ def problems(data, resolver):
             out.append("%s: Hebrew text marked not to reverse (reverse_text false)" % path)
         elif flag and not hebrew:
             out.append("%s: text without Hebrew letters marked to reverse (reverse_text true)" % path)
+        elif hebrew:
+            problem = numbering_problem(str(entry["translation"]), resolver)
+            if problem:
+                out.append("%s: %s" % (path, problem))
     return out
+
+
+def numbering_problem(text, resolver):
+    """A text with two or more printf tokens is reversed with numbered tokens (%2$s): every
+    token must be numbered once, with the numbers 1 to n, so Lua fills each argument."""
+    count = len(TOKEN.findall(text))
+    if count < 2:
+        return None
+    reversed_text = resolver._reverse_text_for_hebrew_display(text)
+    numbers = [m.group(1) for m in NUMBERED.finditer(reversed_text)]
+    if len(numbers) != count or None in numbers:
+        return "reversed text lost a token or a number: %r" % reversed_text
+    if sorted(int(n) for n in numbers) != list(range(1, count + 1)):
+        return "reversed text numbers its tokens wrongly: %r" % reversed_text
+    return None
 
 
 def self_test(resolver):
@@ -85,10 +109,14 @@ def self_test(resolver):
 
     # The reversal itself: Hebrew runs reversed, Latin and digits in place, format tokens kept.
     reversal = [
-        ("a mixed text keeps its digits in place", "10 דקות", "10 תוקד"),
-        ("a mixed text with Latin letters keeps them in place", "סוג LPF1", "גוס LPF1"),
+        ("a mixed text keeps its digits as one piece", "10 דקות", "תוקד 10"),
+        ("a mixed text with Latin letters puts the word last", "סוג LPF1", "LPF1 גוס"),
+        ("a Latin run with a dot is one piece", "נמוך 22.5°", "22.5° ךומנ"),
         ("a Latin text is not reversed", "Rate Options", "Rate Options"),
-        ("a printf token keeps its place", "%s נמוך", "%s ךומנ"),
+        ("a single printf token moves with its text", "%s נמוך", "ךומנ %s"),
+        ("two printf tokens are numbered by argument", "מצב %s מ-%s", "%2$s-מ %1$s בצמ"),
+        ("two tokens in a Hebrew-only line are numbered by argument", "שלב %d מתוך %d", "%2$d ךותמ %1$d בלש"),
+        ("a token inside a Latin run is still a token", "%s מותאם אישית [1/%d]", "]%2$d/1[ תישיא םאתומ %1$s"),
     ]
     for label, text, want in reversal:
         got = resolver._reverse_text_for_hebrew_display(text)
