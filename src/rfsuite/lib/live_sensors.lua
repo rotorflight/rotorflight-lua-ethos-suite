@@ -11,6 +11,16 @@ if package.loaded["rfsuite.lib.live_sensors"] then
   return package.loaded["rfsuite.lib.live_sensors"]
 end
 
+-- Loaded on the first fallback that needs it: most callers never read the fuel level.
+local smartfuel_reserve = nil
+local function reserveModule()
+  if not smartfuel_reserve then
+    local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+    smartfuel_reserve = requireModule("lib/smartfuel_reserve.lua")
+  end
+  return smartfuel_reserve
+end
+
 local live_sensors = {}
 
 local liveSourceCache = {}
@@ -152,7 +162,16 @@ local function sensorValue(widget, name)
   if name == "tailspeed" then return liveSensorValue(protocol, name), "rpm" end
   if name == "link" then return widget.linkQuality or liveSensorValue(protocol, name), "dB" end
   if name == "rssi" or name == "vfr" then return liveSensorValue(protocol, name), "%" end
-  if name == "smartfuel" or name == "fuel" then return widget.fuelPercent or liveSensorValue(protocol, "smartfuel"), "%" end
+  if name == "smartfuel" or name == "fuel" then
+    if widget.fuelPercent then return widget.fuelPercent, "%" end
+    -- The flight controller's own level has the consumption reserve off (tasks/session.lua, updateFuel).
+    -- Until SmartFuel has a value, the fallback takes the reserve off too, once the battery settings
+    -- are there (#3078). Without them it stays the level as sent.
+    local raw = liveSensorValue(protocol, "smartfuel")
+    local warning = widget.batteryConfig and tonumber(widget.batteryConfig.consumptionWarningPercentage)
+    if raw and warning then return reserveModule().applyPercent(raw, warning), "%" end
+    return raw, "%"
+  end
   if name == "watts" then
     local voltage = tonumber(widget.voltage) or tonumber(liveSensorValue(protocol, "voltage"))
     local current = tonumber(widget.current) or tonumber(liveSensorValue(protocol, "current"))
