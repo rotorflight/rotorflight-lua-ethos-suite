@@ -136,9 +136,9 @@ local appRunning = false
 -- Uncaptured: the widget's own lifetime owns these handlers, not an open tool
 -- session's capture (see lib/bus.lua's subscribe() and app/tool.lua's close()).
 bus.subscribe("app.state", function(state) appRunning = state and state.running == true end, true)
-local GESTURE_MIN_DY = 20
-local GESTURE_MAX_DX = 40
-local GESTURE_CONSUME_TIMEOUT = 0.75
+local GESTURE = {minDy = 20,
+  maxDx = 40,
+  consumeTimeout = 0.75,}
 local TOOLBAR_TIMEOUT = 10
 -- Master keeps inactive dashboard-state preloading disabled by default:
 -- it saves RAM and avoids loading a non-visible theme during startup.
@@ -809,9 +809,9 @@ end
 -- row keeps the input it was formatted from (row.key) and only rebuilds its
 -- text when that input changes, so an open panel allocates nothing while
 -- the values hold still.
-local INFO_GOOD = lcd.RGB(0, 170, 60, 1)
-local INFO_WARN = lcd.RGB(230, 150, 0, 1)
-local INFO_BAD = lcd.RGB(210, 40, 40, 1)
+local INFO_COLOR = {good = lcd.RGB(0, 170, 60, 1),
+  warn = lcd.RGB(230, 150, 0, 1),
+  bad = lcd.RGB(210, 40, 40, 1),}
 local INFO_TRANSPORT_NAMES = {sport = "S.Port", crsf = "CRSF", sim = "SIM"}
 -- Flight-mode bits (rotorflight-firmware fc/runtime_config.h), first match
 -- wins. Same order as the firmware's own CRSF flight-mode text
@@ -936,7 +936,7 @@ local function refreshControllerRows(widget, rows, reasons)
   local row = infoRow(rows, 1, "link", "@i18n(widgets.dashboard.info_link)@")
   if widget.connected ~= true then
     row.key = false
-    row.text, row.color = "@i18n(widgets.dashboard.info_not_connected)@", INFO_BAD
+    row.text, row.color = "@i18n(widgets.dashboard.info_not_connected)@", INFO_COLOR.bad
     rows.n = 1
     return
   end
@@ -987,7 +987,7 @@ local function refreshControllerRows(widget, rows, reasons)
     row.key = armKey
     for i = #reasons, 1, -1 do reasons[i] = nil end
     if armKey == -1 then
-      row.text, row.color = "@i18n(widgets.dashboard.info_armed)@", INFO_BAD
+      row.text, row.color = "@i18n(widgets.dashboard.info_armed)@", INFO_COLOR.bad
     elseif mask == nil then
       row.text, row.color = "-", nil
     else
@@ -996,9 +996,9 @@ local function refreshControllerRows(widget, rows, reasons)
       local blocking = armingFlags.blockingReasons(mask, count)
       for i = 1, #blocking do reasons[i] = blocking[i] end
       if #reasons == 0 then
-        row.text, row.color = "@i18n(widgets.dashboard.info_ready)@", INFO_GOOD
+        row.text, row.color = "@i18n(widgets.dashboard.info_ready)@", INFO_COLOR.good
       else
-        row.text, row.color = "@i18n(widgets.dashboard.info_blocked)@", INFO_WARN
+        row.text, row.color = "@i18n(widgets.dashboard.info_blocked)@", INFO_COLOR.warn
       end
     end
   end
@@ -1092,7 +1092,7 @@ local function drawInfoColumn(panel, rows, title, x, y, colW, maxY)
     else
       if y + panel.rowH > maxY then return end
       if row.reason then
-        lcd.color(INFO_WARN)
+        lcd.color(INFO_COLOR.warn)
         lcd.drawText(x + panel.gap, y, row.label)
       else
         lcd.color(colors.text)
@@ -1257,13 +1257,13 @@ end
 -- The erase is done when a summary read taken after it reports the flash ready, or the
 -- board reports no dataflash. The firmware acknowledges the erase before it runs, and the
 -- ready bit is false until the flash is idle, so one read is not enough (#2495 follow-up).
-local ERASE_RETRY_SECONDS = 0.5
+local ERASE = {retrySeconds = 0.5,
 -- A full chip erase takes 40 s typical and up to 200 s (W25Q128FV datasheet, see
 -- flash_w25q128fv.c:97). The timeout is counted from the erase acknowledgement, above
 -- that worst case, and only while the dashboard is awake to wait (see the wakeup).
-local ERASE_TIMEOUT_SECONDS = 240
-local ERASE_EXPECTED_SECONDS = 40
-local ERASE_MAX_TICK_SECONDS = 1
+  timeoutSeconds = 240,
+  expectedSeconds = 40,
+  maxTickSeconds = 1,}
 
 local function summaryHasBit(mask, bit)
   return (math.floor(tonumber(mask) or 0) & (1 << bit)) ~= 0
@@ -1272,7 +1272,7 @@ end
 -- One retry path for both outcomes that do not end the wait (not ready, or a failed read).
 local function scheduleEraseRetry(widget)
   widget.eraseReadPending = true
-  widget.eraseNextReadAt = clock() + ERASE_RETRY_SECONDS
+  widget.eraseNextReadAt = clock() + ERASE.retrySeconds
 end
 
 local function readBlackboxSummaryAfterErase(widget)
@@ -1583,7 +1583,7 @@ local function batteryPickerEvent(widget, category, value, x, y)
       picker.touchStartY = y
       picker.swiped = false
     elseif value == TOUCH_MOVE and y and picker.touchStartY and not picker.swiped then
-      if y - picker.touchStartY <= -GESTURE_MIN_DY then
+      if y - picker.touchStartY <= -GESTURE.minDy then
         picker.swiped = true
         closeBatteryPicker(widget)
         -- Swallow the rest of this gesture, so the slide does not open the
@@ -2182,17 +2182,17 @@ end
 -- popup: a pilot watching the dashboard (not the full-screen tool) gets
 -- no other indication the background task -- which owns the MSP link/
 -- session/telemetry this whole widget depends on -- has stopped running.
-local BG_TASK_STATUS_TIMEOUT = 3.0
+local BG_TASK = {statusTimeout = 3.0,
 -- See app/tool.lua's own TASK_ALERT_GRACE for the full reasoning; kept in
 -- sync with that same value.
-local BG_TASK_ALERT_GRACE = 10.0
+  alertGrace = 10.0,}
 
 local function isBackgroundTaskRunning(widget)
-  return widget.taskStatusAt ~= nil and (os.clock() - widget.taskStatusAt) <= BG_TASK_STATUS_TIMEOUT
+  return widget.taskStatusAt ~= nil and (os.clock() - widget.taskStatusAt) <= BG_TASK.statusTimeout
 end
 
 local function backgroundTaskGraceExpired(widget)
-  return widget.createdAt ~= nil and (os.clock() - widget.createdAt) >= BG_TASK_ALERT_GRACE
+  return widget.createdAt ~= nil and (os.clock() - widget.createdAt) >= BG_TASK.alertGrace
 end
 
 -- Priority order: background-task-down first (the more fundamental
@@ -2306,13 +2306,13 @@ end
 -- Focus frame: shows which widget receives the rotary and PAGE keys. paint()
 -- reads lcd.hasFocus(); event() invalidates on key input so the frame follows
 -- a focus change without waiting for an unrelated repaint.
-local FOCUS_FRAME = lcd.RGB(255, 170, 0, 1) -- yellow accent, as tune_advisor uses in dark mode
-local FOCUS_FRAME_T = 3
+local FOCUS = {frame = lcd.RGB(255, 170, 0, 1), -- yellow accent, as tune_advisor uses in dark mode
+  frameT = 3,}
 
 local function drawFocusFrame(w, h)
   if not (lcd.hasFocus and lcd.hasFocus()) then return end
-  local t = FOCUS_FRAME_T
-  lcd.color(FOCUS_FRAME)
+  local t = FOCUS.frameT
+  lcd.color(FOCUS.frame)
   lcd.drawFilledRectangle(0, 0, w, t)
   lcd.drawFilledRectangle(0, h - t, w, t)
   lcd.drawFilledRectangle(0, 0, t, h)
@@ -2448,7 +2448,7 @@ local function event(widget, category, value, x, y)
   if category == EVT_KEY then invalidateWidget(widget) end
   if widget.gestureConsumeUntilTouchEnd and category == EVT_TOUCH then
     local now = clock()
-    local staleConsume = widget.gestureConsumeStartedAt > 0 and (now - widget.gestureConsumeStartedAt) >= GESTURE_CONSUME_TIMEOUT
+    local staleConsume = widget.gestureConsumeStartedAt > 0 and (now - widget.gestureConsumeStartedAt) >= GESTURE.consumeTimeout
     if value == TOUCH_START or staleConsume then
       widget.gestureConsumeUntilTouchEnd = false
       widget.gestureActive = false
@@ -2566,8 +2566,8 @@ local function event(widget, category, value, x, y)
     if not widget.gestureTriggered then
       local dx = x - (widget.gestureStartX or x)
       local dy = y - (widget.gestureStartY or y)
-      if math.abs(dx) <= GESTURE_MAX_DX then
-        if dy <= -GESTURE_MIN_DY then
+      if math.abs(dx) <= GESTURE.maxDx then
+        if dy <= -GESTURE.minDy then
           widget.gestureTriggered = true
           widget.gestureConsumeUntilTouchEnd = true
           widget.gestureConsumeStartedAt = clock()
@@ -2579,7 +2579,7 @@ local function event(widget, category, value, x, y)
           consumeTouchEvents()
           invalidateWidget(widget)
           return true
-        elseif dy >= GESTURE_MIN_DY then
+        elseif dy >= GESTURE.minDy then
           widget.gestureTriggered = true
           widget.gestureConsumeUntilTouchEnd = true
           widget.gestureConsumeStartedAt = clock()
@@ -2790,8 +2790,8 @@ local function wakeup(widget)
     readBlackboxSummaryAfterErase(widget)
     local tick = now - (widget.eraseLastTick or now)
     widget.eraseLastTick = now
-    widget.eraseWaited = (widget.eraseWaited or 0) + math.min(math.max(tick, 0), ERASE_MAX_TICK_SECONDS)
-    local progress = math.min(95, math.floor((widget.eraseWaited / ERASE_EXPECTED_SECONDS) * 100))
+    widget.eraseWaited = (widget.eraseWaited or 0) + math.min(math.max(tick, 0), ERASE.maxTickSeconds)
+    local progress = math.min(95, math.floor((widget.eraseWaited / ERASE.expectedSeconds) * 100))
     if progress > (widget.eraseProgressValue or 0) then
       widget.eraseProgressValue = progress
       if widget.eraseDialog and widget.eraseDialog.value then
@@ -2800,7 +2800,7 @@ local function wakeup(widget)
     end
     if widget.eraseDone or widget.eraseError then
       finishErase(widget, widget.eraseError == true)
-    elseif widget.eraseWaited > ERASE_TIMEOUT_SECONDS then
+    elseif widget.eraseWaited > ERASE.timeoutSeconds then
       finishErase(widget, true)
     end
   end
@@ -2820,7 +2820,7 @@ local function wakeup(widget)
     end
   end
 
-  if widget.gestureConsumeUntilTouchEnd and widget.gestureConsumeStartedAt > 0 and (clock() - widget.gestureConsumeStartedAt) >= GESTURE_CONSUME_TIMEOUT then
+  if widget.gestureConsumeUntilTouchEnd and widget.gestureConsumeStartedAt > 0 and (clock() - widget.gestureConsumeStartedAt) >= GESTURE.consumeTimeout then
     widget.gestureConsumeUntilTouchEnd = false
     widget.gestureActive = false
     widget.gestureTriggered = false

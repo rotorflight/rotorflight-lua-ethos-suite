@@ -19,7 +19,7 @@ local clock = os.clock
 -- The travel of a sideways swipe, and how far a finger may move in a tap.
 local SWIPE_MIN_DX = 50
 local TAP_MAX_TRAVEL = 16
--- The dashboard's own swipes: GESTURE_MIN_DY and GESTURE_MAX_DX in widgets/dashboard.lua.
+-- The dashboard's own swipes: GESTURE.minDy and GESTURE.maxDx in widgets/dashboard.lua.
 local UPDOWN_MIN_DY = 20
 local UPDOWN_MAX_DX = 40
 -- A finger on the glass sends an event every 16 ms once it has moved.

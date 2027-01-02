@@ -619,8 +619,9 @@ end
 -- only ever replays. Each slice is a few thousand instructions.
 ---------------------------------------------------------------------------
 
-local PROJECT_STEP = 130   -- vertices per slice
-local SHADE_STEP = 70      -- faces per slice
+local STEP = {project = 130,   -- vertices per slice
+  shade = 70,      -- faces per slice
+}
 
 local DEFAULT_SPEC = {rotor = "cw"}
 
@@ -891,11 +892,11 @@ function heli3d.service()
     phase, cursor = 1, 1
   end
   if phase == 1 then
-    local to = min(vertexCount, cursor + PROJECT_STEP - 1)
+    local to = min(vertexCount, cursor + STEP.project - 1)
     projectVertices(cursor, to)
     if to >= vertexCount then phase, cursor = 2, 1 else cursor = to + 1 end
   elseif phase == 2 then
-    local to = min(faceCount, cursor + SHADE_STEP - 1)
+    local to = min(faceCount, cursor + STEP.shade - 1)
     shadeFaces(cursor, to)
     if to >= faceCount then phase = 3 else cursor = to + 1 end
   elseif phase == 3 then

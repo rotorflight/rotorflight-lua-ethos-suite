@@ -1,7 +1,7 @@
 {
   "id": "lua-syntax",
-  "name": "Every Lua file under src/ parses",
-  "step": "Compile every tracked src/**/*.lua without running it",
+  "name": "Every Lua file under src/ parses and keeps 10 free locals",
+  "step": "Compile every tracked src/**/*.lua and count its free local slots",
   "script": "bin/lua_syntax/verify_lua_syntax.lua",
-  "rationale": "Most harnesses load only the modules they test, so a file that no harness loads is never parsed in CI, and a\nbroken line in it only fails on the radio when its page opens. PR #2722 had one: a module held a literal \"\\r\\n\" as text,\ndid not parse, and every check was green.\n\nThe harness compiles every file `git ls-files` lists under src/ with load() in text mode, without running it, and\nnames each file that does not parse. Before the scan it checks itself: a chunk with the same kind of broken line must be\nrefused and a well-formed one accepted, on every run, so CI proves the job can go red."
+  "rationale": "Most harnesses load only the modules they test, so a file that no harness loads is never parsed in CI, and a\nbroken line in it only fails on the radio when its page opens. PR #2722 had one: a module held a literal \"\\r\\n\" as text,\ndid not parse, and every check was green.\n\nThe harness compiles every file `git ls-files` lists under src/ with load() in text mode, without running it, and\nnames each file that does not parse. Before the scan it checks itself: a chunk with the same kind of broken line must be\nrefused and a well-formed one accepted, on every run, so CI proves the job can go red.\n\nSince #3064 the job also counts each file's free local slots: Lua refuses more than 200 locals in one function, and the main chunk of a file is one. A file keeps at least 10 free, so a pull request that fits alone leaves room for a small change from another one; two pull requests that each keep 10 free can still overflow a file together, so the margin narrows that window without closing it. dashboard.lua had 2 and heli3d.lua 9; their constants are grouped into tables to make room. The self-check counts a file with 195 locals and expects 5 free."
 }
