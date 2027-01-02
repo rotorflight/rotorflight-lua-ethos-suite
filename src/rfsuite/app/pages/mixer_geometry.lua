@@ -197,6 +197,7 @@ local function open(opts)
     end,
     toolIcon = "app/gfx/nav/override.png",
     onTool = function(focusFn)
+      local wantDisable = inOverride == true
       form.openDialog({
         title = inOverride and "@i18n(app.modules.mixer.disable_swash_override)@"
           or "@i18n(app.modules.mixer.enable_swash_override)@",
@@ -204,23 +205,26 @@ local function open(opts)
           or "@i18n(app.modules.mixer.enable_swash_override_message)@",
         buttons = {
           {label = BTN_OK, action = function()
-            if inOverride then
-              keeper:stop()
-              queueOverride(mixerOverride.OVERRIDE_OFF)
-              inOverride = false
-            else
-              -- The live write below waits for the read; so must the override.
-              -- focusFn() runs on this path too: the form loses its focus when a
-              -- dialog closes (app/page_runtime.lua's own note on closeDialog),
-              -- so every outcome of this dialog has to hand focus back.
-              if not runtime.loaded then
-                if focusFn then focusFn() end
-                return true
+            -- Acts only while the override is still in the state the question asked for (#2934).
+            if wantDisable == (inOverride == true) then
+              if wantDisable then
+                keeper:stop()
+                queueOverride(mixerOverride.OVERRIDE_OFF)
+                inOverride = false
+              else
+                -- The live write below waits for the read; so must the override.
+                -- focusFn() runs on this path too: the form loses its focus when a
+                -- dialog closes (app/page_runtime.lua's own note on closeDialog),
+                -- so every outcome of this dialog has to hand focus back.
+                if not runtime.loaded then
+                  if focusFn then focusFn() end
+                  return true
+                end
+                keeper:start()
+                inOverride = true
+                lastLiveDigest = digest(formData)
+                lastLiveAt = os.clock()
               end
-              keeper:start()
-              inOverride = true
-              lastLiveDigest = digest(formData)
-              lastLiveAt = os.clock()
             end
             if focusFn then focusFn() end
             return true

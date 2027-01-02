@@ -1,0 +1,7 @@
+{
+  "id": "save-changed-value",
+  "name": "A value changed while a save runs is not part of the saved state",
+  "step": "Check the saved state after a change during a save",
+  "script": "bin/save_changed_value/verify_save_changed_value.lua",
+  "rationale": "Issue #2935: a page's save took its data as the saved state when it committed, so a value the pilot changed while the save ran was shown as saved and Save turned grey, although the FC had the old value. The harness drives the real page runtime with the MSP writes held back. It records the payload each write is built from, so the check compares what the FC received, not a copy the page made: one source, a change during the save, and the change must count as unsaved; a codec's outcome fields (moved, output) written by the write itself must not make a save without a pilot change look unsaved; and with two sources a value changed before its write is built is saved as the FC received it. A codec that leaves its read position in the values (AM32, Goosky, Bluejay) must not leave a saved page unsaved, and a change that the page data does not show yet (the mixer pages keep theirs apart until beforeSave) stays unsaved. Against the runtime of the first commit the saved state takes the value from the start of the save, and the page is shown as saved; the last two checks fail against the runtime before the fix."
+}

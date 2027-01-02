@@ -478,7 +478,18 @@ function render.wakeup(box)
     local getSensor = telemetry and telemetry.getSensor
     local voltage = getSensor and getSensor("voltage") or 0
     local cellCount = utils.getBatteryCellCount(0)
-    local consumed = getSensor and getSensor("smartconsumption") or 0
+    local mode = rfsuite.flightmode and rfsuite.flightmode.current or "preflight"
+    local holdLastValue = mode ~= "preflight" and mode ~= "armed"
+    -- nil when the flight controller sends no consumption: shown as a dash, not as 0 mAh (#3009).
+    -- In flight a momentary gap shows what this flight has sent so far, as the gauge holds its
+    -- value (#2534). Nothing is kept in the box: its figure would carry the last model's
+    -- consumption into the next flight, where this box is not drawn before the flight (#3031).
+    local consumedSent = getSensor and getSensor("smartconsumption")
+    if consumedSent == nil and holdLastValue and telemetry and telemetry.getSensorStats then
+      local flown = telemetry.getSensorStats("smartconsumption")
+      consumedSent = flown and flown.max
+    end
+    local consumed = consumedSent or 0
     local perCellVoltage = (cellCount > 0) and (voltage / cellCount) or 0
 
     local manualUnit = cfg.manualUnit
@@ -496,6 +507,10 @@ function render.wakeup(box)
 
     local displayValue
     if value ~= nil then displayValue = cfg.transformFn(value) end
+    -- A transform with no figure to show (nil, as a cell voltage without a cell count, #3011)
+    -- is no reading: the fill must not be drawn from the raw value, so the bar takes the
+    -- no-value path below.
+    if value ~= nil and displayValue == nil then value = nil end
 
     if cfg.hidevalue == true then displayValue = nil end
 
@@ -508,8 +523,6 @@ function render.wakeup(box)
     -- not discard the reading it had. The session's flight phase
     -- (lib/flight_stats.lua) turns a disconnect after take-off into "offline",
     -- so holding from "inflight" onwards also covers the link going away mid-flight.
-    local mode = rfsuite.flightmode and rfsuite.flightmode.current or "preflight"
-    local holdLastValue = mode ~= "preflight" and mode ~= "armed"
     if value ~= nil then
         c._lastValidValue = value
         c._lastValidDisplayValue = displayValue
@@ -586,9 +599,11 @@ function render.wakeup(box)
             lines._qPcV = qPcV
             lines._qCells = qCells
         end
-        local qConsumed = floor((consumed or 0) + 0.5)
+        -- The rounded integer is both the cache key and the text, so a float is never
+        -- handed to %d (#3031 review).
+        local qConsumed = consumedSent ~= nil and floor(consumed + 0.5) or false
         if lines._qConsumed ~= qConsumed then
-            lines.line2 = format("%d mah", consumed)
+            lines.line2 = qConsumed and format("%d mah", qConsumed) or "-"
             lines._qConsumed = qConsumed
         end
     elseif box._batteryLines then

@@ -5719,20 +5719,6 @@
           "reverse_text": false,
           "max_length": 30
         },
-        "motor_override_disable": {
-          "english": "Disable motor override",
-          "translation": "Motor-Override deaktivieren",
-          "needs_translation": false,
-          "reverse_text": false,
-          "max_length": 22
-        },
-        "motor_override_disable_msg": {
-          "english": "Return control of the motor to the flight controller.",
-          "translation": "Motorsteuerung an den Flugcontroller zurückgeben.",
-          "needs_translation": false,
-          "reverse_text": false,
-          "max_length": 53
-        },
         "motor_override_disconnected": {
           "english": "Link lost. Override released.",
           "translation": "Verbindung weg. Override aus.",
