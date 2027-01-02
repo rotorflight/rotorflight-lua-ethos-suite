@@ -124,7 +124,7 @@ def self_test(resolver):
         ("a single printf token moves with its text", "%s נמוך", "ךומנ %s"),
         ("two printf tokens are numbered by argument", "מצב %s מ-%s", "%2$s-מ %1$s בצמ"),
         ("two tokens in a Hebrew-only line are numbered by argument", "שלב %d מתוך %d", "%2$d ךותמ %1$d בלש"),
-        ("a token inside a Latin run is still a token", "%s מותאם אישית [1/%d]", "]%2$d/1[ תישיא םאתומ %1$s"),
+        ("a token inside a Latin run is still a token", "%s מותאם אישית [1/%d]", "]1/%2$d[ תישיא םאתומ %1$s"),
     ]
     for label, text, want in reversal:
         got = resolver._reverse_text_for_hebrew_display(text)

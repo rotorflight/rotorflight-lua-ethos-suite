@@ -332,27 +332,27 @@ def _sanitize_for_insertion(s: str) -> str:
 # "Notch 1 תא לעפה" and drawn so that a Hebrew reader meets the word before the number.
 _TOKEN_PATTERN = r"%[0-9.]*[sdf]"
 _TOKEN = _re.compile(_TOKEN_PATTERN)
-# A word of the run may not start a printf token: "1/%d" is "1", "/" and the token "%d".
-_LTR_WORD = r"(?:(?!" + _TOKEN_PATTERN + r")[0-9A-Za-z%°±])+"
-_LTR_RUN = _re.compile("(" + _TOKEN_PATTERN + "|" + _LTR_WORD + r"(?:[ .,:/+_-]+" + _LTR_WORD + ")*)")
+# A printf token is a word of its run, so it stays with the text beside it: "12%" or "1/%d" is one
+# piece and keeps its order (a token alone is not cut out of the number or the Latin word).
+_LTR_WORD = r"(?:" + _TOKEN_PATTERN + r"|[0-9A-Za-z%°±])+"
+_LTR_RUN = _re.compile("(" + _LTR_WORD + r"(?:[ .,:/+_-]+" + _LTR_WORD + ")*)")
 
 def _reverse_keeping_format_tokens(line: str) -> str:
     # A printf token stays intact: reversed, "%s" would become "s%", which string.format rejects.
     # With one token the order of the pieces does not matter, Lua has one argument to fill it.
     # With two or more, the pieces change place, so each token is numbered with its argument
-    # position ("%2$s" is the second argument): the Lua side formats such a text with
-    # rfsuite.lib.i18n_format, which fills the numbered tokens in the order they are drawn.
+    # position in the logical order ("%2$s" is the second argument): the Lua side formats such a
+    # text with rfsuite.lib.i18n_format, which fills the numbered tokens in the order they are drawn.
+    # Tokens are numbered before the pieces are turned, so each one keeps its place in its run.
     parts = _LTR_RUN.split(line)
     numbered = len(_TOKEN.findall(line)) > 1
-    order = [i for i, part in enumerate(parts) if i % 2 and _TOKEN.fullmatch(part)]
+    if numbered:
+        count = iter(range(1, len(line)))
+        for i in range(1, len(parts), 2):
+            parts[i] = _TOKEN.sub(lambda m: "%%%d$%s" % (next(count), m.group()[1:]), parts[i])
     out = []
     for i, part in reversed(list(enumerate(parts))):
-        if i % 2:
-            if numbered and _TOKEN.fullmatch(part):
-                part = "%%%d$%s" % (order.index(i) + 1, part[1:])
-            out.append(part)
-        else:
-            out.append(part[::-1])
+        out.append(part if i % 2 else part[::-1])
     return "".join(out)
 
 def _reverse_text_for_hebrew_display(s: str) -> str:
