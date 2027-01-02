@@ -4,15 +4,17 @@
 --     lua5.4 bin/load_stop/verify_load_stop.lua
 --
 -- Where Ethos ends a callback inside a module's body, lib/require.lua keeps that module's name as the one
--- that is being loaded. The next load of it can then be noted as loaded by itself, and isShared(), which
--- follows these notes, has to end all the same. The real tool, menu and page run on stubs for Ethos, and
--- a callback ends for good at 20000 instructions, as from Ethos 26.2 on:
+-- that is being loaded, and the next load can find itself, or a module that hangs on it, as its parent.
+-- isShared() follows the parents and has to end all the same. The real loader, tool, menu and page run on
+-- stubs for Ethos, and a callback ends for good at 20000 instructions, as from Ethos 26.2 on:
+--   tool   the opening of the tool is ended in app/menu_data.lua, and it is opened again: it closes, and
+--          its menu is let go of;
 --   page   the tap on Rates is ended in lib/msp_rc_tuning.lua, the next tap opens the page: Back leads to
 --          the menu, and the page's module is let go of;
---   tool   the opening of the tool is ended in app/menu_data.lua, and it is opened again: it closes, and
---          its menu is let go of.
--- Many modules loaded since can hang on such a note, so only the first look at it may be a long one, or
--- the close of a tool that has seen many pages is too long again.
+--   ring   a chain of modules, each loaded by the one before it, is ended in the last one and loaded
+--          again, once with one module and once with five: every walk ends, and the first one asked for by
+--          somebody else makes all of them shared;
+--   deep   a chain of 40 without a stop: the last one is shared with the first.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -122,23 +124,20 @@ ticks(20)
 callback(tool.create)
 ticks(20, true)
 local data = package.loaded["rfsuite.app.menu_data"]
-local function visible(entries)
-  local list = {}
-  for _, e in ipairs(entries) do if not e.visibleWhen or e.visibleWhen() == true then list[#list + 1] = e end end
-  return list
-end
 local function find(entries, trail)
-  for _, e in ipairs(visible(entries)) do
-    trail[#trail + 1] = {entries, e}
+  for _, e in ipairs(entries) do
+    trail[#trail + 1] = e
     if e.script == "app/pages/rates.lua" or e.menuId and find(data.MENUS[e.menuId].entries, trail) then return true end
     trail[#trail] = nil
   end
   return false
 end
-local function tap(step)
-  local list = visible(step[1])
-  for i, e in ipairs(list) do if e == step[2] then return callback(buttons[#buttons - #list + i].press) end end
-  error("not on the screen: " .. tostring(step[2].script or step[2].menuId))
+-- The tile is told by its label, and there has to be exactly one of it on the screen.
+local function tap(entry)
+  local tile, count = nil, 0
+  for _, b in ipairs(buttons) do if b.text == entry.title then tile, count = b, count + 1 end end
+  assert(count == 1, count .. " tiles on the screen: " .. entry.title)
+  return callback(tile.press)
 end
 local trail = {}
 assert(find(data.ROOT_ENTRIES, trail), "Rates is not in the menu")
@@ -153,12 +152,53 @@ err = callback(tool.event, {}, EVT_CLOSE, 0, 0, 0)
 ticks(3, true)
 check("Back leads to the menu", err == nil and #widgets == menu, tostring(err) .. ", " .. #widgets .. " of " .. menu .. " widgets")
 check("and the page's module is let go of", not loaded("lib.msp_rc_tuning"))
-if #widgets == menu then tap(trail[#trail]) ticks(60, true) end
-local isShared = package.loaded["rfsuite.lib.require_capture"].isShared
-local function look() return H.measure(isShared, "rfsuite.lib.msp_rc_tuning") end
-local firstLook, secondLook = look(), look()
-check("opened once more, only the first look at it is a long one", firstLook > 100 and secondLook < 30,
-  firstLook .. " and " .. secondLook .. " instructions")
+callback(tool.close, {})
+form.clear()
+
+-- ring and deep: modules made up here, chain/<name>/1.lua loads 2.lua and so on
+local capture, requireModule = package.loaded["rfsuite.lib.require_capture"], package.loaded["rfsuite.lib.require"]
+local realLoadfile = loadfile
+local last = {deep = 40, self = 1, ring = 5} -- by chain: its last module
+loadfile = function(path, ...)
+  local name, n = tostring(path):match("^chain/(%w+)/(%d+)%.lua$")
+  if not name then return realLoadfile(path, ...) end
+  n = tonumber(n)
+  return function()
+    if n < last[name] then requireModule(string.format("chain/%s/%d.lua", name, n + 1)) end
+    if stopIn == path then stopIn = nil burn() end
+    return {}
+  end
+end
+local function key(name, n) return string.format("rfsuite.chain.%s.%d", name, n) end
+local owned = {}
+local function load(name)
+  return callback(function() capture.set(owned) requireModule("chain/" .. name .. "/1.lua") end), callback(capture.releaseCapture, owned)
+end
+-- How many of the chain isShared() calls shared; nil and the error when one walk does not end.
+local function sharedOf(name)
+  local count = 0
+  for n = 1, last[name] do
+    local answer
+    local stopped = callback(function() answer = capture.isShared(key(name, n)) end)
+    if stopped then return nil, n .. ": " .. stopped end
+    if answer then count = count + 1 end
+  end
+  return count
+end
+-- deep first: behind a stop the name stays, and a chain loaded then would have that module as its parent.
+for _, name in ipairs({"deep", "self", "ring"}) do
+  local length = last[name]
+  if name ~= "deep" then
+    stopIn = string.format("chain/%s/%d.lua", name, length)
+    check(name .. ": a chain of " .. length .. " is ended in its last module", ended((load(name))))
+  end
+  local stopped = load(name)
+  local count, endless = sharedOf(name)
+  check(name .. ": loaded, and not shared", stopped == nil and count == 0, stopped or endless or count)
+  requireModule("chain/" .. name .. "/1.lua") -- somebody else, outside every capture
+  count, endless = sharedOf(name)
+  check(name .. ": the first asked for by somebody else, all " .. length .. " are shared", count == length, endless or count)
+end
 
 H.stop()
 H.print(string.format("%d checks, %d failed", checks, failures))

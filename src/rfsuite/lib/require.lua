@@ -199,18 +199,22 @@ local loadedOwner = {}
 local loadedValue = setmetatable({}, { __mode = "v" })
 local shared = {}
 
--- Where Ethos stops a callback in a module's body, its key stays in `loadingKey`, and the next load can
--- then be noted as loaded by itself, or two by each other (#3047). No load is nested anywhere near this
--- deep: a walk that gets this far is taken for such a ring, and is cut there.
-local MAX_NESTED_LOADS = 32
 local function isShared(key)
-  for _ = 1, MAX_NESTED_LOADS do
-    if not key then return false end
+  while key do
     if shared[key] then return true end
     key = loadedBy[key]
   end
-  if key then loadedBy[key] = false end
   return false
+end
+
+-- Notes which module loaded `key` (nil: its owner itself), but not one that is `key` itself or hangs on
+-- it: isShared() would not end on such a ring (#3047). That parent comes from a stop: where Ethos ends a
+-- callback in a module's body, that module's key stays in `loadingKey`. Another load that runs while this
+-- one is paused between the look and the note is not seen.
+local function noteLoadedBy(key, parent)
+  local above = parent
+  while above and above ~= key do above = loadedBy[above] end
+  loadedBy[key] = not above and parent or false
 end
 
 local function enterContext(list)
@@ -364,7 +368,7 @@ local function requireModule(path, cacheKey)
       active[#active + 1] = cacheKey
       loadedOwner[cacheKey] = active
     end
-    loadedBy[cacheKey] = outerKey or false
+    noteLoadedBy(cacheKey, outerKey)
   end
   loadedValue[cacheKey] = existing
   return existing
