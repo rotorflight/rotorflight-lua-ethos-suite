@@ -1,0 +1,7 @@
+{
+  "id": "battery-consumption-dash",
+  "name": "The battery bar shows a dash, not 0 mAh, when no consumption is sent",
+  "step": "Check the battery bar consumption line",
+  "script": "bin/battery_consumption_dash/verify_battery_consumption_dash.lua",
+  "rationale": "Issue #3009: the battery bar with battadv turned a consumption the flight controller does not send into 0 mah, which reads as an untouched pack. The session keeps nil in that case. The harness drives the real bar gauge with a fake telemetry source and checks that the second line is a dash when no consumption is sent, and the number when one is. Against master the dash check fails. The ring gauge is not covered by this harness."
+}
