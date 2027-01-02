@@ -129,6 +129,7 @@ local function loadSession(opts)
         setSmartfuelModelType = function() end,
         powerAlerts = function() return {} end,
         escCurrentLimit = function() return nil end,
+        clone = function(prefs) return {stats = prefs.stats} end,
         setStats = function(prefs, stats) prefs.stats = stats; return prefs end,
         setTimerTarget = function() end,
         smartfuelModelType = function() return 0 end,

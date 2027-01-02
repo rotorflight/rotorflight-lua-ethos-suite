@@ -1170,9 +1170,14 @@ local function setConnected(value, mspQueue, protocol)
     connectionEpoch = connectionEpoch + 1
     -- A disconnected connection cannot complete its old handshake later: its
     -- request queue is cleared below. Retain its events through that teardown,
-    -- but discard any still-unidentified bucket now that it is unresolvable.
+    -- but discard any still-unidentified bucket now that it is unresolvable. An identified bucket
+    -- is kept: its stats were refused a write and wait for the flush, which writes them to their
+    -- own model's file (a refused write must not lose the flight across a reconnect).
     for ownerEpoch in pairs(pendingFlightStats) do
-      if ownerEpoch < connectionEpoch then debugLog.print("[session] discarding flight stats from an unidentified connection") pendingFlightStats[ownerEpoch] = nil end
+      if ownerEpoch < connectionEpoch and flightOwnerMcuIdByConnectionEpoch[ownerEpoch] == nil then
+        debugLog.print("[session] discarding flight stats from an unidentified connection")
+        pendingFlightStats[ownerEpoch] = nil
+      end
     end
     -- The flight log follows the stats: a flight whose controller never identified itself is
     -- not written, since its line could only name the wrong craft or none.
@@ -1874,27 +1879,35 @@ local function updateFlightTimer(now)
       else
         ownerPreferences, ownerPreferencesFile = ensureModelPreferences().load(ownerMcuId)
       end
+      -- The stats go into a copy, and the copy is written. Nothing is applied in memory and nothing
+      -- is cleared until the write has gone through: a refused write keeps the pending stats, and
+      -- the next flush adds them once to the preferences that were left unchanged (no double count).
       local stats = ensureModelPreferences().stats(ownerPreferences)
       stats.flightcount = (tonumber(stats.flightcount) or 0) + pending.flightcount
       if pending.lastflighttime then
         stats.lastflighttime = pending.lastflighttime
         stats.totalflighttime = (tonumber(stats.totalflighttime) or 0) + pending.totalflighttime
       end
-      ownerPreferences = ensureModelPreferences().setStats(ownerPreferences, stats)
-      if ownerIsConnectedModel then
-        session.modelPreferences = ownerPreferences
-        saveModelPreferences()
+      local updated = ensureModelPreferences().setStats(ensureModelPreferences().clone(ownerPreferences), stats)
+      local written = ownerPreferencesFile ~= nil
+        and ensureModelPreferences().save(ownerPreferencesFile, updated) ~= false
+      if not written then
+        print("[session] flight stats not saved: the model preferences write was refused, kept for the next flush")
       else
-        ensureModelPreferences().save(ownerPreferencesFile, ownerPreferences)
-      end
-      pendingFlightStats[ownerEpoch] = nil
-      -- The UID also keys the flight-log rows still waiting for this connection's craft name
-      -- (see the drain above). Release it only when no such row is left.
-      if flightOwnerConnectionEpoch ~= ownerEpoch and pendingFlightLog[ownerEpoch] == nil then
-        flightOwnerMcuIdByConnectionEpoch[ownerEpoch] = nil
-      end
-      if pending.lastflighttime and session.connected == true and session.mcuId == ownerMcuId then
-        scheduleStatsSync(1)
+        if ownerIsConnectedModel then
+          session.modelPreferences = updated
+          updateModelSnapshots()
+          publish()
+        end
+        pendingFlightStats[ownerEpoch] = nil
+        -- The UID also keys the flight-log rows still waiting for this connection's craft name
+        -- (see the drain above). Release it only when no such row is left.
+        if flightOwnerConnectionEpoch ~= ownerEpoch and pendingFlightLog[ownerEpoch] == nil then
+          flightOwnerMcuIdByConnectionEpoch[ownerEpoch] = nil
+        end
+        if pending.lastflighttime and session.connected == true and session.mcuId == ownerMcuId then
+          scheduleStatsSync(1)
+        end
       end
     end
   end
