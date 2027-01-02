@@ -1,0 +1,7 @@
+{
+  "id": "setup-wizard-esctelemetry-link",
+  "name": "A lost link keeps the ESC telemetry step's readings",
+  "step": "Check the ESC telemetry step's transport subscription across a lost link",
+  "script": "bin/setup_wizard_esctelemetry_link/verify_setup_wizard_esctelemetry_link.lua",
+  "rationale": "The shell calls a step's released() when the link is lost or the model arms, and the step stays open. The ESC telemetry step ended itself there: released() set its left flag and dropped the session subscription that knows the transport. The wiring screen then showed -- for the voltage and the temperature until the step was opened again, and Save and continue needed a second press.\n\nreleased() now only stops a running trial. The subscription ends in leave(), which the shell calls when the step closes. This pins that a lost link keeps the subscription and the transport it knows, that the readings follow the session after the loss, and that leaving the step drops the subscription. With the old released() the link checks go red.\n\nPass --self-test to put back a released() that ends the subscription and require the link checks to go red."
+}
