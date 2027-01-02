@@ -116,11 +116,12 @@ end
 local FIELD = {cyclic_calibration = 1, collective_calibration = 2, geo_correction = 3, cyclic_pitch_limit = 4,
   collective_pitch_limit = 5, swash_pitch_limit = 6, swash_phase = 7}
 
-local function open(source)
+local function open(source, mutate)
   numberFields = {}
   local page = source and assert(load(source, "@" .. PAGE_PATH))() or dofile(PAGE_PATH)
   page.open({})
   runtime.data = rawData()
+  if mutate then mutate(runtime.data) end
   config.onLoaded()
 end
 
@@ -168,6 +169,55 @@ local function runChecks(source)
   ok, why = same(rawData(), runtime.data)
   check("a reload forgets the edits", ok, why)
 
+  -- Total limit floor (#2956): the firmware stores a total below the collective limit plus 6 degrees
+  -- as that floor, so the page keeps it. Raw = round(tenths * 100 / 12); 0 stays off.
+  local function storedTotal(typed, collective)
+    open(source)
+    numberFields[FIELD.collective_pitch_limit].set(collective)
+    numberFields[FIELD.swash_pitch_limit].set(typed)
+    config.beforeSave(runtime)
+    return runtime.data.mixer.swash_pitch_limit
+  end
+  local function raw(tenths) return math.floor(tenths * 100 / 12 + 0.5) end
+  local floorOk = true
+  local function floorCheck(label, got, want)
+    local ok2 = got == want
+    floorOk = floorOk and ok2
+    check(label, ok2, "stored " .. tostring(got) .. ", expected " .. tostring(want))
+  end
+  floorCheck("a total of 15.0 under a collective of 12.0 is stored as 18.0",
+    storedTotal(150, 120), raw(180))
+  floorCheck("a total of 20.0 under a collective of 12.0 is stored as typed",
+    storedTotal(200, 120), raw(200))
+  floorCheck("a total of 5.0 is stored at the floor", storedTotal(50, 120), raw(180))
+  floorCheck("a total of 0 stays off", storedTotal(0, 120), 0)
+
+  -- The total is set first, the collective raised afterwards: the floor moves, and the form shows
+  -- the value that is saved (CodeRabbit on #3053).
+  open(source)
+  numberFields[FIELD.swash_pitch_limit].set(150)        -- shown as 18.0 under 12.0
+  numberFields[FIELD.collective_pitch_limit].set(140)   -- the floor is now 20.0
+  config.beforeSave(runtime)
+  floorCheck("a collective raised after the total moves the shown total to the floor",
+    numberFields[FIELD.swash_pitch_limit].get(), 200)
+  floorCheck("and the saved total is the same 20.0", runtime.data.mixer.swash_pitch_limit, raw(200))
+
+  -- The floor follows the larger of the collective's maximum (12.0) and minimum (-14.4).
+  open(source, function(d) d.collective.min_stabilized_collective = u16(-1201) end)
+  numberFields[FIELD.swash_pitch_limit].set(150)
+  config.beforeSave(runtime)
+  floorCheck("the floor follows the collective minimum when it is larger",
+    runtime.data.mixer.swash_pitch_limit, raw(204))
+
+  -- One step down from the floor turns the total off: nothing between 0 and the floor can be stored.
+  open(source)
+  numberFields[FIELD.swash_pitch_limit].set(180)
+  numberFields[FIELD.swash_pitch_limit].set(170)
+  config.beforeSave(runtime)
+  floorCheck("a step down from the floor turns the total off", runtime.data.mixer.swash_pitch_limit, 0)
+  floorCheck("and the shown total is 0", numberFields[FIELD.swash_pitch_limit].get(), 0)
+  results.floor = floorOk
+
   return results
 end
 
@@ -186,6 +236,17 @@ if selfTest then
   failures = before
   check("self-test: an unchanged save goes red", results.unchanged == false)
   check("self-test: editing another field goes red", results.other == false)
+
+  print()
+  print("--self-test: without the total floor the floor checks must turn red")
+  local floorOff, fn = readFile(PAGE_PATH):gsub(
+    "return math%.max%(total, collectiveFloor%(%)%)",
+    "return total")
+  check("self-test: the floor splice applies", fn == 1, "applied " .. fn)
+  before = failures
+  local floorResults = runChecks(floorOff)
+  failures = before
+  check("self-test: the total floor goes red without the floor", floorResults.floor == false)
 end
 
 print(string.format("\n%d checks, %d failed", checks, failures))
