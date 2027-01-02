@@ -78,23 +78,10 @@ local function requireModule(name)
 end
 package.loaded["rfsuite.lib.require"] = requireModule
 
--- Which paths the stub filesystem claims to have. Kept explicit so a case can
--- make a file appear between two resolutions -- that is the only way to tell
--- a cleared negative memo from a retained one (case 8).
+-- Which paths the stub filesystem claims to have.
 local existingFiles = {}
 
--- Every bitmap the stub lcd has handed out, keyed by resolved path. `issued`
--- and `outstanding` are both weak and neither is ever read for the purpose of
--- keeping a bitmap alive: the stub mints a *fresh* handle on every decode, so
--- "the handle I got back is the same object" means "served from cache" and
--- anything else means "re-decoded". Holding a handle in a local is how a case
--- keeps one specific bitmap alive on purpose, and `outstanding` then reports
--- it as retained even after the suite has let go -- which is the honest
--- outcome for a reference the test itself owns.
-local issued = setmetatable({}, {__mode = "v"})
-local outstanding = setmetatable({}, {__mode = "v"})
-local loadBitmapCalls = 0
-
+-- Every load hands out a fresh handle, so a cache hit is the same object and a re-decode is not.
 lcd = setmetatable({
   RGB = function() return 0 end,
   getWindowSize = function() return 800, 480 end,
@@ -102,15 +89,8 @@ lcd = setmetatable({
   font = function() end,
   getTextSize = function() return 0, 0 end,
   loadBitmap = function(path)
-    loadBitmapCalls = loadBitmapCalls + 1
-    local bitmap = {path = path}
-    issued[path] = bitmap
-    outstanding[path] = bitmap
-    return bitmap
+    return {path = path}
   end,
--- Unknown members resolve to one shared no-op, not a fresh closure per access:
--- case 11 measures allocation on the draw path, and a stub that mints a
--- function every time lcd.drawBitmap is read would be what it measured.
 }, {__index = function(t, k) local fn = function() end; rawset(t, k, fn); return fn end})
 
 os.stat = function(path)
@@ -128,24 +108,8 @@ system = {
 model = {bitmap = function() return nil end}
 form = setmetatable({}, {__index = function() return function() end end})
 
-local function retainedBitmaps()
-  collectgarbage("collect")
-  collectgarbage("collect")
-  local n = 0
-  for _ in pairs(outstanding) do n = n + 1 end
-  return n
-end
-
-local function resetStubFilesystem()
-  for key in pairs(existingFiles) do existingFiles[key] = nil end
-  for key in pairs(issued) do issued[key] = nil end
-  for key in pairs(outstanding) do outstanding[key] = nil end
-  loadBitmapCalls = 0
-end
-
 local context = requireModule("widgets/dashboard/context.lua")
 local dashboardUtils = context.widgets.dashboard.utils
-local SELF_DIR = scriptDir()
 
 -- ---------------------------------------------------------------------------
 -- Cases. Files are written to the temp directory and seen through the stub's os.stat.
@@ -162,12 +126,14 @@ local function pngHeader(w, h, size)
 end
 
 local TMP = ((os.getenv("TEMP") or os.getenv("TMP") or "/tmp"):gsub("\\", "/"))
+local written = {}
 local function writeTemp(name, bytes)
   local path = TMP .. "/" .. name
   local f = assert(io.open(path, "wb"))
   f:write(bytes)
   f:close()
   existingFiles[path] = #bytes
+  written[#written + 1] = path
   return path
 end
 
@@ -204,13 +170,17 @@ local gotFull = dashboardUtils.loadImage(full)
 local gotFullAgain = dashboardUtils.loadImage(full)
 check("4. a width-0 picture is no picture", gotFull == nil, tostring(gotFull))
 check("4. and is not kept: the next load asks the simulator again", fullCalls == 2, "asked " .. fullCalls .. " times")
+-- 4b. With a normal picture as the next candidate, the width-0 one is passed over for it.
+local ok = writeTemp("rf3065_ok.png", pngHeader(64, 64, 128))
+local got = dashboardUtils.loadImage(ok)
+local nextCandidate = dashboardUtils.loadImage(full, ok)
+check("4b. a width-0 first candidate falls through to the next one", nextCandidate ~= nil and nextCandidate == got)
 lcd.loadBitmap = realLoadBitmap
 
 -- 5. A normal picture is loaded, and cached as before.
-local ok = writeTemp("rf3065_ok.png", pngHeader(64, 64, 128))
-local got = dashboardUtils.loadImage(ok)
 check("5. a normal picture is loaded", got ~= nil)
 check("5. and cached: the same handle comes back", dashboardUtils.loadImage(ok) == got)
 
+for _, path in ipairs(written) do os.remove(path) end
 print(string.format("%d checks, %d failed", checks, failures))
 os.exit(failures == 0 and 0 or 1)

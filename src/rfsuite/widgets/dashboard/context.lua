@@ -2109,7 +2109,8 @@ local function loadBitmap(path)
     bitmap = Bitmap.open(path)
   end
   -- The simulator hands back a picture of width 0, without an error, when its store is full (#3065).
-  -- That is no picture: it is not cached here, so the next candidate or a later call asks again.
+  -- That is no picture. It is not kept in imageBitmapCache, so the next candidate or a later loadImage()
+  -- call asks again. A caller that memoises its own miss (drawImageInRect's imageCache) keeps it until clearCaches.
   if bitmap and bitmap.width and bitmap:width() == 0 then return nil end
   return bitmap
 end
