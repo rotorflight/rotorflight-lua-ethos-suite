@@ -1158,8 +1158,9 @@ local function open(opts)
 
   -- onSaved runs once the EEPROM write is done (straight away when there is
   -- nothing to save); not at all if it fails.
+  -- A request made while one still waits (a step's write holds it) replaces that one: the latest choice wins.
   requestSave = function(onSaved)
-    if saving or not loaded or saveRequest then return end
+    if saving or not loaded then return end
     saveRequest = {onSaved = onSaved}
   end
 

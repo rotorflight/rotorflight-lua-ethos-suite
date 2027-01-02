@@ -15,7 +15,7 @@
 --      replaced by stand-ins. The replies are sent by this script, one at a time, as the queue would;
 --   2. the headspeed change: writing() is true until the chain has its last reply;
 --   3. the chain's order on the wire: select, write with the new headspeed, select the active one;
---   4. a refused write ends the chain, and writing() goes false;
+--   4. a refused write, or a write the codec cannot build, ends the chain, and writing() goes false;
 --   5. the shell (app/pages/setup_wizard.lua) holds a save request while the step writes. The shell
 --      is not run here, so this check reads its source.
 --
@@ -72,6 +72,7 @@ local function anyObject()
 end
 
 -- The MSP builders return the message; the script answers it later through msg.ok / msg.fail.
+local unencodable = false   -- set by check 4: the codec cannot build the write (a field is missing)
 local sent = {}   -- messages in the order the step sent them, not yet answered
 local order = {}  -- the kinds, in the order they were sent
 local function message(kind, fields)
@@ -84,6 +85,7 @@ local stubs = {
   ["lib/msp_governor_profile.lua"] = {
     buildReadMessage = function(ok, fail) return message("profileRead", {ok = ok, fail = fail}) end,
     buildWriteMessage = function(data, ok, fail)
+      if unencodable then return nil, "governor_gain" end
       local copy = {}
       for k, v in pairs(data) do copy[k] = v end
       return message("profileWrite", {data = copy, ok = ok, fail = fail})
@@ -109,6 +111,7 @@ local function newWiz()
     governorMode = function() return config.gov_mode end,
     governorConfig = function() return config end,
     send = function(msg)
+      if not msg then return end   -- a message the builder could not make is not sent
       sent[#sent + 1] = msg
       order[#order + 1] = msg.kind .. (msg.kind == "select" and (" " .. tostring(msg.index)) or "")
     end,
@@ -206,6 +209,15 @@ local function runChecks(source)
   answerNext("fail")      -- the write is refused
   results.failEnds = not writing(failing)
   check("a refused write ends the chain and the step stops writing", results.failEnds)
+
+  -- 4 (cont.): a write the codec cannot build sends nothing, so the chain must end there, not wait.
+  local unbuilt = runStep(source)
+  unencodable = true
+  setHeadspeed(unbuilt, 2600)
+  answerNext()            -- select; the write cannot be built after it
+  unencodable = false
+  results.unbuiltEnds = not writing(unbuilt)
+  check("a write that cannot be built ends the chain and the step stops writing", results.unbuiltEnds)
 
   return results
 end

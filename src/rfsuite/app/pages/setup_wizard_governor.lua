@@ -118,7 +118,9 @@ local function new(wiz)
 
   local function writeProfile(index, data)
     return function(next)
-      wiz.send(profileMsp.buildWriteMessage(data, function() next(true) end, function() next(false) end))
+      -- A profile the codec cannot encode (a field missing) sends nothing: the chain ends here, not hung.
+      local msg = profileMsp.buildWriteMessage(data, function() next(true) end, function() next(false) end)
+      if msg then wiz.send(msg) else next(false) end
     end
   end
 
