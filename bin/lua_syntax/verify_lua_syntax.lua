@@ -80,11 +80,14 @@ for path in list:lines() do
       f:close()
       files = files + 1
       local ok, err = parses(source, path)
-      if not ok then bad[#bad + 1] = err end
-      local free = freeLocalSlots(source)
-      if free < MIN_FREE_LOCALS then
-        bad[#bad + 1] = string.format("%s: %d free local slots, at least %d are kept (Lua allows 200 per function, #3064)",
-          path, free, MIN_FREE_LOCALS)
+      if not ok then
+        bad[#bad + 1] = err
+      else
+        local free = freeLocalSlots(source)
+        if free < MIN_FREE_LOCALS then
+          bad[#bad + 1] = string.format("%s: %d free local slots, at least %d are kept (Lua allows 200 per function, #3064)",
+            path, free, MIN_FREE_LOCALS)
+        end
       end
     end
   end
