@@ -921,6 +921,7 @@ local function open(opts)
     if disposed then return end
     jumpTarget = script
     if pending and loaded then
+      releaseMotor()
       pendingLeave = true
       return
     end
@@ -1337,7 +1338,9 @@ local function open(opts)
       return
     end
     if pending and loaded then
-      -- Opened from wakeup, as askLeave(): not from inside a button callback.
+      -- Opened from wakeup, as askLeave(): not from inside a button callback. The motor is
+      -- released first, as in goBack() (#3074).
+      releaseMotor()
       pendingSwitch = index
       return
     end
@@ -1355,6 +1358,9 @@ local function open(opts)
     if pending and loaded then
       -- Opened from wakeup: a dialog opened inside a button callback is a
       -- failure this suite has hit on hardware (app/pages/motor_override.lua).
+      -- A motor the step holds is released now: the question stays open until
+      -- the pilot answers, and a run behind it would go on to its timer (#3074).
+      releaseMotor()
       pendingLeave = true
       return
     end
