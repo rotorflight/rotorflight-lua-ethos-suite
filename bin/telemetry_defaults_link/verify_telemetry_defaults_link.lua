@@ -1,5 +1,5 @@
 -- Behaviour check for #3056: the Default button on Setup > Telemetry takes the same sensor set
--- whether or not the link is up when it is pressed.
+-- whether or not the link is up when it is pressed, and follows the board that answers.
 --
 -- Run it (from the repository root):
 --     lua5.4 bin/telemetry_defaults_link/verify_telemetry_defaults_link.lua
@@ -7,14 +7,16 @@
 --
 -- The defaults depend on the firmware's API minor. The live value is cleared when the link is
 -- lost, so the button used to count the firmware as too old and left out System Status and
--- System Config (ids 120 and 121). The page now keeps the value it was loaded with.
+-- System Config (ids 120 and 121). The page runtime now keeps the values the data was read with.
 --
--- Drives the real app/pages/telemetry.lua and its catalog. The page runtime is a stand-in: it
--- runs the page's own onLoaded() and keeps the live runtime, so a check can clear the live API
--- value the way a lost link does. The Default button is the OK action of the dialog the page
+-- Drives the real app/pages/telemetry.lua and its catalog. The page runtime is a stand-in that
+-- does what PageRuntime:loadData() does for the two values the Default button reads (the board
+-- and the API minor, both as the read was issued), and runs the page's onLoaded() on a later
+-- wakeup tick, as the real runtime does. A scenario can lose the link, or change the board,
+-- before that tick or after it. The Default button is the OK action of the dialog the page
 -- opens; the switches record which sensors are selected.
 --
--- --self-test puts back the live value for the button and requires the lost-link check to go red.
+-- --self-test puts back the live value for the button and requires the lost-link checks to go red.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -41,11 +43,15 @@ local function readFile(path)
 end
 
 -- ---------------------------------------------------------------------------
--- Stand-ins for the page runtime and the form.
+-- Boards, and stand-ins for the page runtime and the form.
 -- ---------------------------------------------------------------------------
+local BOARD_A = {mcuId = "board-A", apiVersionMinor = 10}  -- firmware 12.10
+local BOARD_B = {mcuId = "board-B", apiVersionMinor = 7}   -- firmware 12.07
+
 local preparedData = nil
 local runtimeConfig = nil
 local liveRuntime = nil
+local openBoard = BOARD_A   -- the board answering when the page opens
 
 local fakeRuntimeClass = {}
 fakeRuntimeClass.__index = fakeRuntimeClass
@@ -53,16 +59,31 @@ function fakeRuntimeClass:buildChrome() end
 function fakeRuntimeClass:registerField() end
 function fakeRuntimeClass:markDirty() end
 function fakeRuntimeClass:loadInitial()
+  -- The read is issued now, so the board and the API minor it belongs to are these. The
+  -- page's onLoaded() runs on a later wakeup tick, once the read has completed.
   self.data = preparedData
   self.loaded = true
-  runtimeConfig.onLoaded()
+  self.loadedMcuId = self.mcuId
+  self.loadedApiVersionMinor = self.apiVersionMinor
+  self.pendingOnLoaded = true
+end
+function fakeRuntimeClass:wakeup()
+  if self.pendingOnLoaded then
+    self.pendingOnLoaded = false
+    runtimeConfig.onLoaded()
+  end
 end
 function fakeRuntimeClass:dispose() end
 
 local pageRuntimeStub = {
   new = function(config)
     runtimeConfig = config
-    liveRuntime = setmetatable({controlRef = {}, apiVersionMinor = 10, data = {}}, fakeRuntimeClass)
+    liveRuntime = setmetatable({
+      controlRef = {},
+      mcuId = openBoard.mcuId,
+      apiVersionMinor = openBoard.apiVersionMinor,
+      data = {},
+    }, fakeRuntimeClass)
     liveRuntime.controlRef.runtime = liveRuntime   -- as the real runtime does
     return liveRuntime
   end,
@@ -115,17 +136,38 @@ for _, id in ipairs(SYSTEM_IDS) do
   assert(catalog.SENSOR_LIST[id], "sensor " .. id .. " is not in the catalog")
 end
 
--- Opens the page with the link up, optionally loses it, presses the Default button and
--- returns the selected sensors by name.
-local function pressDefaults(loseLinkFirst, pageSource)
+-- What a lost link does to the runtime: no board answers, and the live API minor is cleared.
+local function linkLost(rt)
+  rt.mcuId, rt.apiVersionMinor = nil, nil
+end
+
+-- Another board answers, as when the link comes back to a different flight controller.
+local function boardAnswers(board)
+  return function(rt)
+    rt.mcuId, rt.apiVersionMinor = board.mcuId, board.apiVersionMinor
+  end
+end
+
+local UP = {open = BOARD_A}
+local LOST_BEFORE_ON_LOADED = {open = BOARD_A, beforeOnLoaded = linkLost}
+local LOST_AFTER_ON_LOADED = {open = BOARD_A, afterOnLoaded = linkLost}
+local OTHER_BOARD = {open = BOARD_A, afterOnLoaded = boardAnswers(BOARD_B)}
+local READ_ON_BOARD_B = {open = BOARD_B}   -- the reference for OTHER_BOARD
+
+-- Opens the page as the scenario says, runs its steps around the page's onLoaded tick, presses
+-- the Default button and returns the selected sensors by name.
+local function pressDefaults(scenario, pageSource)
   resetForm()
   preparedData = {
     telemetry = {crsf_telemetry_mode = 0, slots = {}},
     rx = {serialrx_provider = 9},
   }
+  openBoard = scenario.open
   local page = pageSource and assert(load(pageSource, "@" .. PAGE_PATH))() or dofile(PAGE_PATH)
   page.open({})
-  if loseLinkFirst then liveRuntime.apiVersionMinor = nil end
+  if scenario.beforeOnLoaded then scenario.beforeOnLoaded(liveRuntime) end
+  liveRuntime:wakeup()
+  if scenario.afterOnLoaded then scenario.afterOnLoaded(liveRuntime) end
   -- The Tool button opens the defaults dialog; its OK button is the Default action.
   runtimeConfig.onTool(function() end)
   dialog.buttons[1].action()
@@ -163,16 +205,27 @@ end
 local function runChecks(pageSource)
   local results = {}
 
-  local up = pressDefaults(false, pageSource)
+  local up = pressDefaults(UP, pageSource)
   check("with the link up, the Default button selects System Status and System Config",
     systemSelected(up), "selected " .. countSelected(up))
 
-  local lost = pressDefaults(true, pageSource)
-  local same, name = sameSelection(up, lost)
-  results.same = same
-  check("with the link lost before the press, the same sensors are selected",
-    same and systemSelected(lost),
-    same and "System Status or System Config left out" or ("differs at " .. tostring(name)))
+  local function sameAsUp(label, scenario)
+    local selected = pressDefaults(scenario, pageSource)
+    local same, name = sameSelection(up, selected)
+    check(label, same and systemSelected(selected),
+      same and "System Status or System Config left out" or ("differs at " .. tostring(name)))
+    return same
+  end
+  results.lostBeforeOnLoaded = sameAsUp(
+    "with the link lost before the page's first wakeup, the same sensors are selected", LOST_BEFORE_ON_LOADED)
+  results.lostAfterOnLoaded = sameAsUp(
+    "with the link lost after the page loaded, the same sensors are selected", LOST_AFTER_ON_LOADED)
+
+  local reference = pressDefaults(READ_ON_BOARD_B, pageSource)
+  local other = pressDefaults(OTHER_BOARD, pageSource)
+  local same, name = sameSelection(reference, other)
+  check("when another flight controller answers, the Default button selects what that one sends",
+    same, "differs at " .. tostring(name))
   return results
 end
 
@@ -183,14 +236,17 @@ local selfTest = false
 for _, a in ipairs(arg or {}) do if a == "--self-test" then selfTest = true end end
 if selfTest then
   print()
-  print("--self-test: the button reads the live value again, and the lost-link check must go red")
+  print("--self-test: the button reads the live value again, and the lost-link checks must go red")
   local source = readFile(PAGE_PATH)
-  local mutated, n = source:gsub("loadedApiMinor or %(rt and rt%.apiVersionMinor%)", "rt and rt.apiVersionMinor")
+  local mutated, n = source:gsub("applyDefaultSelection%(selected, crsfMode, defaultsApiMinor%(rt%)%)",
+    "applyDefaultSelection(selected, crsfMode, rt and rt.apiVersionMinor)")
   check("self-test: the splice applies", n == 1, "applied " .. n)
-  local before = failures
+  -- The checks on the changed page are printed but not counted: only the self-test checks are.
+  local countedChecks, countedFailures = checks, failures
   local results = runChecks(mutated)
-  failures = before
-  check("self-test: the lost-link check goes red without the loaded value", results.same == false)
+  checks, failures = countedChecks, countedFailures
+  check("self-test: the lost-link check before the first wakeup goes red", results.lostBeforeOnLoaded == false)
+  check("self-test: the lost-link check after the page loaded goes red", results.lostAfterOnLoaded == false)
 end
 
 print(string.format("\n%d checks, %d failed", checks, failures))

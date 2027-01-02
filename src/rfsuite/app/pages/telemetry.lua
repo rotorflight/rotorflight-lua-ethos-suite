@@ -223,6 +223,17 @@ local function applyDefaultSelection(selected, crsfMode, apiVersionMinor)
   end
 end
 
+-- The API minor the Default button takes its sensor set from (#3056). A lost link clears the
+-- live value, so while no board answers, or the board answering is the one the page was read
+-- from, the value the data was read with is used. Another board answering uses its own live
+-- value: the sensors it can send are its own, not the ones of the board the page was read from.
+local function defaultsApiMinor(rt)
+  if not rt then return nil end
+  local otherBoard = rt.mcuId ~= nil and rt.mcuId ~= rt.loadedMcuId
+  if otherBoard or rt.loadedApiVersionMinor == nil then return rt.apiVersionMinor end
+  return rt.loadedApiVersionMinor
+end
+
 local function openTooManyDialog()
   form.openDialog({
     title = PAGE_TITLE,
@@ -243,10 +254,6 @@ local function open(opts)
   -- loading. Read into a local rather than read back off runtime.data, so
   -- beforeSave/collectSelected see the mode the *page* was built against.
   local crsfMode = nil
-  -- The firmware's API minor the page was loaded against. The Default button takes
-  -- its sensor set from it, so a lost link (which clears the live value) does not
-  -- leave out the sensors of a newer firmware (#3056).
-  local loadedApiMinor = nil
   -- Native-lock tags by sensor id, filled in while the rows are built and
   -- retexted once the FC's mode is known (see refreshNativeTags()).
   local nativeTags = {}
@@ -313,7 +320,6 @@ local function open(opts)
       -- sensors are ordinary switches (#2670).
       local crsfReceiver = tonumber(rx.serialrx_provider) == SERIALRX_CRSF
       crsfMode = crsfReceiver and telemetry.crsf_telemetry_mode or nil
-      loadedApiMinor = runtime.apiVersionMinor
       selectedFromSlots(telemetry.slots, selected)
       previousConflictState = {}
       refreshConflictFields()
@@ -374,7 +380,7 @@ local function open(opts)
           {label = BTN_OK, action = function()
             local rt = controlRef and controlRef.runtime
             if rt then rt:markDirty() end
-            applyDefaultSelection(selected, crsfMode, loadedApiMinor or (rt and rt.apiVersionMinor))
+            applyDefaultSelection(selected, crsfMode, defaultsApiMinor(rt))
             previousConflictState = {}
             refreshConflictFields()
             if form.invalidate then form.invalidate() end

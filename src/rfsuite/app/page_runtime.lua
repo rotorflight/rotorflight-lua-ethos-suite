@@ -476,6 +476,10 @@ function PageRuntime.new(config)
   -- over a lost link must not save its values to another board. self.mcuId is the
   -- board answering now.
   self.loadedMcuId = nil
+  -- The firmware's API minor the data was read with, captured with loadedMcuId when the
+  -- read was issued. self.apiVersionMinor is nil while the link is down, so a page that
+  -- acts on the data it holds (the telemetry Default button, #3056) reads this one.
+  self.loadedApiVersionMinor = nil
   -- A reload the board change asked for. Kept apart from pendingReload: the wakeup asks
   -- boardNeedsReload() again before it acts, so a board that answers again while a dialog
   -- delays the reload no longer triggers one.
@@ -860,6 +864,9 @@ function PageRuntime:loadData(focusFn)
   -- The same for the board (#2869): the reply belongs to the board that answered
   -- when the read was issued.
   local mcuAtReadStart = self.mcuId
+  -- The same for the firmware's API minor: it is cleared while the link is down, so the
+  -- value the data was read with is taken now (#3056).
+  local apiVersionAtReadStart = self.apiVersionMinor
 
   local self_ = self
 
@@ -890,6 +897,7 @@ function PageRuntime:loadData(focusFn)
         -- profileAtReadStart's own comment and loadedProfile's declaration.
         self_.loadedProfile = profileAtReadStart
         self_.loadedMcuId = mcuAtReadStart
+        self_.loadedApiVersionMinor = apiVersionAtReadStart
         for _, field in pairs(self_.fields) do
           field:enable(true)
         end
@@ -1867,6 +1875,7 @@ function PageRuntime:dispose()
   self.lastProfile = nil
   self.loadedProfile = nil
   self.loadedMcuId = nil
+  self.loadedApiVersionMinor = nil
   self.initialData = nil
   self.initialMcuId = nil
   self.pendingReload = false
