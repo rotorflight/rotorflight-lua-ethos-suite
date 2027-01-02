@@ -31,6 +31,10 @@ local BTN_OK_SHORT = "@i18n(app.btn_ok)@"
 
 local MAX_PROFILE_COUNT = 6
 
+-- Seconds after a write is accepted in which the session may still report the profile from before
+-- it (its telemetry lags). Within this window such a value does not move the page back (#3058).
+local SYNC_WINDOW = 10
+
 local function clampCount(value)
   value = tonumber(value or MAX_PROFILE_COUNT) or MAX_PROFILE_COUNT
   if value < 1 then return 1 end
@@ -69,6 +73,10 @@ local function open(opts)
   local fields = {}
   local isArmed = nil
   local sessionHandler = nil
+  -- The session's latest profile numbers (0-based), kept while the page is busy, and for each
+  -- profile a saved value the session may still report from before the save.
+  local seen = {}
+  local lagging = {}
 
   local function closeDialog(focusFn)
     if not dialog then return end
@@ -91,6 +99,34 @@ local function open(opts)
 
   local function isDirty()
     return current.pid ~= original.pid or current.rate ~= original.rate
+  end
+
+  -- Takes a value the session reports for a profile the pilot has not changed: the page follows
+  -- the transmitter (#3058). Returns true when the page moved.
+  local function follow(field, value)
+    if value == nil then return false end
+    local lag = lagging[field]
+    if lag then
+      if value == lag.value then
+        lagging[field] = nil
+      elseif os.clock() < lag.untilClock then
+        return false
+      else
+        lagging[field] = nil
+      end
+    end
+    if current[field] ~= original[field] then return false end
+    local count = field == "pid" and status.pid_profile_count or status.control_rate_profile_count
+    local clamped = clampIndex(value, count)
+    if clamped == current[field] then return false end
+    current[field], original[field] = clamped, clamped
+    needsRender = true
+    return true
+  end
+
+  local function followSeen()
+    local moved = follow("pid", seen.pid)
+    return follow("rate", seen.rate) or moved
   end
 
   local function updateEnabled()
@@ -178,6 +214,7 @@ local function open(opts)
       if disposed then return end
       busy = false
       closeDialog()
+      followSeen()
       updateEnabled()
       showSaveFailed(focusFn)
     end
@@ -185,13 +222,17 @@ local function open(opts)
       if disposed then return end
       local step = changed[i]
       if not step then
-        for _, c in ipairs(changed) do original[c.field] = current[c.field] end
         busy = false
         closeDialog(focusFn)
+        followSeen()
         updateEnabled()
         return
       end
       bus.publish("msp.request", selectProfile.buildWriteMessage(step.value, function()
+        -- Recorded as the flight controller's at once: a refusal of the next write does not
+        -- leave this one to be written again (#3077).
+        original[step.field] = current[step.field]
+        lagging[step.field] = {value = current[step.field], untilClock = os.clock() + SYNC_WINDOW}
         writeAt(i + 1)
       end, fail))
     end
@@ -286,23 +327,16 @@ local function open(opts)
   sessionHandler = function(update)
     if disposed then return end
     isArmed = update and update.isArmed
-    -- A profile the pilot has not changed follows the flight controller: the transmitter may
-    -- switch it while the page is open (#3058). A profile the pilot has changed stays his choice
-    -- until Save. The session's profile numbers are 1-based, the page's are 0-based.
-    if update and loaded and not busy and status then
+    -- The session's profile numbers are 1-based, the page's are 0-based. The latest values are
+    -- kept while the page is busy, so a switch made during a save is followed once it is done.
+    if update then
       local pid = tonumber(update.pidProfile)
-      if pid and current.pid == original.pid then
-        local value = clampIndex(pid - 1, status.pid_profile_count)
-        if value ~= current.pid then needsRender = true end
-        current.pid, original.pid = value, value
-      end
+      if pid then seen.pid = pid - 1 end
       local rate = tonumber(update.rateProfile)
-      if rate and current.rate == original.rate then
-        local value = clampIndex(rate - 1, status.control_rate_profile_count)
-        if value ~= current.rate then needsRender = true end
-        current.rate, original.rate = value, value
-      end
-      updateEnabled()
+      if rate then seen.rate = rate - 1 end
+    end
+    if update and loaded and not busy then
+      if followSeen() then updateEnabled() end
     end
   end
   bus.subscribe("session.update", sessionHandler)
@@ -318,7 +352,8 @@ local function open(opts)
   end
   if opts.setWakeupHandler then
     opts.setWakeupHandler(function()
-      if needsRender then
+      -- A page with a dialog open (the leave question, a save in progress) renders once it closes.
+      if needsRender and dialog == nil then
         needsRender = false
         renderPage()
       else

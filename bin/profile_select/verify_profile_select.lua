@@ -1,5 +1,6 @@
--- Behaviour check for #2498: the Select Profile page reports a refused profile
--- write and keeps the Save button lit (issue #2498).
+-- Behaviour check for the Select Profile page: a refused profile write is reported and keeps the
+-- Save button lit (#2498); only the profile the pilot changed is written (#3058); and the page
+-- follows the transmitter for the profile the pilot has not changed, without undoing a save (#3077).
 --
 -- Run it:
 --     lua5.4 bin/profile_select/verify_profile_select.lua
@@ -9,11 +10,11 @@
 --     lib/msp_select_profile.lua and lib/mspcodec.lua. The status read, the progress
 --     dialog and the header are stubs. The FC's answer to each write is given by the
 --     scenario: processReply() on success, errorHandler() on refusal.
---   * A refused rate write, or a refused PID write after the rate write was accepted,
---     must show the save-failed dialog. Before the fix both branches closed the
---     progress dialog and went quiet.
---   * After a refusal the Save button stays lit and a second attempt publishes a new
---     write. An accepted save shows no dialog and darkens the button.
+--   * os.clock is a clock the scenario moves on, for the window in which a saved profile may
+--     still come back from the session with its old value.
+--   * A refused rate write, or a refused PID write after the rate write was accepted, must
+--     show the save-failed dialog. After a refusal the Save button stays lit.
+--   * A write the FC accepted is not written again after a later refusal.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -80,19 +81,28 @@ end
 -- Stubs
 -- ---------------------------------------------------------------------------
 
+-- The page's clock: a window is over once the scenario moves this on.
+local clock = 0
+os.clock = function() return clock end
+
 lcd = anything()
 system = anything()
 
 local dialogs = {}
 local choiceSetters = {}
+local clears = 0
 form = anything()
-form.clear = function() end
+form.clear = function() clears = clears + 1 end
 form.addLine = function() return anything() end
 form.addChoiceField = function(_, _, _, getter, setter)
   choiceSetters[#choiceSetters + 1] = {get = getter, set = setter}
   return anything()
 end
-form.openDialog = function(opts) dialogs[#dialogs + 1] = opts end
+-- The real form returns the dialog's handle; the page keeps it while the question is open.
+form.openDialog = function(opts)
+  dialogs[#dialogs + 1] = opts
+  return {value = function() end, close = function() end}
+end
 
 local headerOpts = nil
 local saveEnabledCalls = {}
@@ -197,12 +207,27 @@ check("a refused PID write keeps the Save button lit", lastSaveEnabled() == true
       tostring(lastSaveEnabled()))
 
 -- ---------------------------------------------------------------------------
--- 3. An accepted save: no failure dialog, the button goes dark
+-- 3. An accepted rate write is not written again after a refused PID write (#3077)
 -- ---------------------------------------------------------------------------
 
+print("accepted rate write, refused PID write, second attempt")
+open()
+choose(1)                                     -- rate profile 0 -> 1
+choiceSetters[1].set(1)                       -- PID profile 0 -> 1
+pressSave()
+writes[#writes].processReply()                -- the rate write is accepted
+writes[#writes].errorHandler()                -- the PID write is refused
+local base3 = #writes
+pressSave()
+local again = #writes - base3
+check("the second attempt writes only the PID profile the FC refused",
+      again == 1 and writes[#writes].payload[1] == 1,
+      "writes=" .. again .. " last=" .. tostring(writes[#writes] and writes[#writes].payload and writes[#writes].payload[1]))
+
 -- ---------------------------------------------------------------------------
--- 2b. A rate profile switched on the transmitter while the page is open is not written back (#3058)
+-- 4. The profile the pilot changed is written, and only that one (#3058)
 -- ---------------------------------------------------------------------------
+
 print("profile switched on the transmitter")
 open()
 local base = #writes                          -- the status read is not a write
@@ -227,13 +252,70 @@ check("a rate profile the pilot changed is still written as he chose it",
       written2 == 1 and writes[#writes].payload[1] == 128 + 2,
       "writes=" .. written2 .. " last=" .. tostring(writes[#writes].payload and writes[#writes].payload[1]))
 writes[#writes].processReply()
+check("no other profile is written after the pilot's rate profile is accepted",
+      #writes - base2 == 1, "writes=" .. (#writes - base2))
+
+-- ---------------------------------------------------------------------------
+-- 5. Telemetry that still shows the profile from before a save does not move the page back (#3077)
+-- ---------------------------------------------------------------------------
+
+print("telemetry still shows the profile from before the save")
+open()
+clock = 100
+choiceSetters[1].set(1)                       -- PID profile 0 -> 1
+pressSave()
+writes[#writes].processReply()                -- accepted
+bus.publish("session.update", {pidProfile = 1, rateProfile = 1})   -- the session still shows PID profile 0
+check("a session value from before the save does not move the page back", choiceSetters[1].get() == 1,
+      "PID shown " .. tostring(choiceSetters[1].get()))
+bus.publish("session.update", {pidProfile = 2, rateProfile = 1})   -- the session catches up
+check("the session catching up keeps the saved profile", choiceSetters[1].get() == 1,
+      "PID shown " .. tostring(choiceSetters[1].get()))
+clock = 200                                   -- past the window
+bus.publish("session.update", {pidProfile = 1, rateProfile = 1})   -- the transmitter switches back to 0
+check("after the window the page follows the transmitter again", choiceSetters[1].get() == 0,
+      "PID shown " .. tostring(choiceSetters[1].get()))
+
+-- ---------------------------------------------------------------------------
+-- 6. A transmitter switch during the save is followed once the save is done (#3077)
+-- ---------------------------------------------------------------------------
+
+print("the transmitter switches during the save")
+open()
+choose(1)                                     -- rate profile 0 -> 1; only the rate is written
+pressSave()
+bus.publish("session.update", {pidProfile = 3, rateProfile = 2})   -- during the save: PID profile moves to 3
+writes[#writes].processReply()
+check("after the save the untouched PID profile follows the transmitter", choiceSetters[1].get() == 2,
+      "PID shown " .. tostring(choiceSetters[1].get()))
+
+-- ---------------------------------------------------------------------------
+-- 7. A transmitter switch while the leave question is open does not rebuild the page (#3077)
+-- ---------------------------------------------------------------------------
+
+print("a transmitter switch while the leave question is open")
+open()
+choose(1)                                     -- the pilot changed the rate profile
+local rendersBefore = clears
+headerOpts.onBack()                           -- Back with unsaved changes: the question opens
+local question = dialogs[#dialogs]
+bus.publish("session.update", {pidProfile = 2, rateProfile = 1})   -- the transmitter moves the PID profile
+wakeupHandler()
+check("the page is not rebuilt under the open question", clears == rendersBefore,
+      "rebuilt " .. (clears - rendersBefore) .. " time(s)")
+question.buttons[#question.buttons].action()  -- Stay: the question closes
+wakeupHandler()
+check("once the question is closed the page is rebuilt", clears > rendersBefore)
+
+-- ---------------------------------------------------------------------------
+-- 8. An accepted save: no failure dialog, the button goes dark
+-- ---------------------------------------------------------------------------
 
 print("accepted save")
 open()
 choose(1)
 pressSave()
 writes[#writes].processReply()                -- rate accepted
-writes[#writes].processReply()                -- PID accepted
 check("an accepted save shows no failure dialog", not failureDialogOpened())
 check("an accepted save darkens the Save button", lastSaveEnabled() == false,
       tostring(lastSaveEnabled()))
