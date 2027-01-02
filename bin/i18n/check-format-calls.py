@@ -10,7 +10,8 @@ with i18n_format.format, never with string.format.
 The check finds the Lua side of each such key: a tag "@i18n(key)@" bound to a name (a local, or a
 field of a table, such as `actFFmt = "@i18n(...)@"`), and a string.format call whose first argument
 is that name. It is a text check on the source, so it sees the binding and the call in the same
-file. A format string that is passed through another variable is not followed.
+file. The first argument may be a choice between tags (`k > 1 and T.a or T.b`) or sit on a line of
+its own. A format string that is passed through another variable is not followed.
 
 Commands:
 
@@ -31,7 +32,10 @@ SOURCE_DIR = os.path.join(REPO, "src", "rfsuite")
 # A printf placeholder, and not a literal percent sign ("%%").
 PLACEHOLDER = re.compile(r"%(?!%)[-+ #0]*\d*(?:\.\d+)?[sdf]")
 TAG_BINDING = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*\"@i18n\(([A-Za-z0-9_.]+)\)@\"")
-STRING_FORMAT = re.compile(r"string\.format\(\s*(?:[A-Za-z_][A-Za-z0-9_]*\.)*([A-Za-z_][A-Za-z0-9_]*)\s*[,)]")
+# The first argument of a string.format call, up to its first comma (it may span lines).
+STRING_FORMAT = re.compile(r"\bstring\.format\(([^,)]*)")
+STRING_LITERAL = re.compile(r'"[^"\n]*"')
+IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
 def placeholders(text):
@@ -57,11 +61,13 @@ def problems_in(source, keys, name="<source>"):
         if key in keys:
             bound[var] = key
     out = []
-    for lineno, line in enumerate(source.split("\n"), 1):
-        for var in STRING_FORMAT.findall(line):
-            if var in bound:
-                out.append("%s:%d: string.format formats %s, a text with two or more placeholders (use i18n_format.format)"
-                            % (name, lineno, bound[var]))
+    for call in STRING_FORMAT.finditer(source):
+        first = STRING_LITERAL.sub('""', call.group(1))
+        hit = sorted({bound[word] for word in IDENTIFIER.findall(first) if word in bound})
+        if hit:
+            lineno = source.count("\n", 0, call.start()) + 1
+            out.append("%s:%d: string.format formats %s, a text with two or more placeholders (use i18n_format.format)"
+                       % (name, lineno, ", ".join(hit)))
     return out
 
 
@@ -85,16 +91,20 @@ def check(keys, root):
 SELF_TEST_KEYS = {"app.fixture_two_fmt"}
 SELF_TEST_BAD = 'local FIXTURE = "@i18n(app.fixture_two_fmt)@"\nprint(string.format(FIXTURE, 1, 2))\n'
 SELF_TEST_GOOD = 'local FIXTURE = "@i18n(app.fixture_two_fmt)@"\nprint(i18nFormat.format(FIXTURE, 1, 2))\n'
+SELF_TEST_CHOICE = 'local FIXTURE = "@i18n(app.fixture_two_fmt)@"\nlocal OTHER = "x"\nprint(string.format(pick and FIXTURE or OTHER, 1, 2))\n'
+SELF_TEST_SPLIT = 'local FIXTURE = "@i18n(app.fixture_two_fmt)@"\nprint(string.format(\n  FIXTURE, 1, 2))\n'
 
 
 def self_test():
     bad = problems_in(SELF_TEST_BAD, SELF_TEST_KEYS, "fixture")
+    choice = problems_in(SELF_TEST_CHOICE, SELF_TEST_KEYS, "fixture")
+    split = problems_in(SELF_TEST_SPLIT, SELF_TEST_KEYS, "fixture")
     good = problems_in(SELF_TEST_GOOD, SELF_TEST_KEYS, "fixture")
-    ok = len(bad) == 1 and not good
+    ok = len(bad) == 1 and len(choice) == 1 and len(split) == 1 and not good
     if ok:
-        print("ALL CHECKS PASSED (self-test: string.format on a two-placeholder tag is caught)")
+        print("ALL CHECKS PASSED (self-test: string.format on a two-placeholder tag is caught, also in a choice or a split call)")
         return 0
-    print("SELF-TEST FAILED: bad=%r good=%r" % (bad, good))
+    print("SELF-TEST FAILED: bad=%r choice=%r split=%r good=%r" % (bad, choice, split, good))
     return 1
 
 

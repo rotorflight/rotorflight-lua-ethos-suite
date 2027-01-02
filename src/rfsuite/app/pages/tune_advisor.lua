@@ -384,7 +384,7 @@ local function rateActions(src, name, k, act, change, axis)
   local roles = LINEAR_ROLES[src.ratesType]
   if not roles then
     local pct = round(math.abs(k - 1) * 100)
-    act(string.format(k > 1 and T.actRatePctUpFmt or T.actRatePctDownFmt, name, pct))
+    act(i18nFormat.format(k > 1 and T.actRatePctUpFmt or T.actRatePctDownFmt, name, pct))
     return
   end
   for _, role in ipairs(roles) do
