@@ -145,16 +145,25 @@ function model_preferences.pathFor(mcuId)
   return MODELS_DIR .. "/" .. sanitizeId(mcuId) .. ".ini"
 end
 
+-- The tables load() handed out for a file that is there but was not read (#2923). Their owner
+-- keeps them, and a later read of the file can succeed while they are still in use: a save of
+-- such a table would then write the defaults over what the session never read. So a table from
+-- an unread file stays refused, and so does each table derived from it by withDefaults (the
+-- setters of this module). Weak keys: a table that is no longer used is collected.
+local refusedSnapshots = setmetatable({}, {__mode = "k"})
+
 function model_preferences.withDefaults(prefs)
-  return normalize(ini.merge_ini_tables(prefs or {}, DEFAULTS))
+  local normalized = normalize(ini.merge_ini_tables(prefs or {}, DEFAULTS))
+  if prefs and refusedSnapshots[prefs] then refusedSnapshots[normalized] = true end
+  return normalized
 end
 
 -- A model file that is there but could not be read this session (#2923). The defaults are used
 -- for the session, and nothing is written over the file: neither the migration on load nor a
 -- save from the session, which keeps the same table. Only a missing file gets the defaults
 -- written. The rule is ini.is_missing, the one settings_store.lua uses: ENOENT (errno 2, or 44 with
--- the message on the Ethos simulator), and a platform that returns no code at all is taken at its
--- word.
+-- the message on the Ethos simulator). A failed open with neither a code nor a message is missing
+-- too; "Permission denied" without a code is not.
 local unreadable = {}
 
 local isMissing = ini.is_missing
@@ -188,6 +197,7 @@ function model_preferences.load(mcuId)
     existing.craft.name = unquoteName(existing.craft.name)
   end
   local prefs = model_preferences.withDefaults(existing)
+  if readFailed then refusedSnapshots[prefs] = true end
   local changed = not ini.ini_tables_equal(existing, DEFAULTS)
   local legacy = nil
   if existing.battery == nil or existing.battery.bec_alert == nil or existing.esc_temp == nil then
@@ -208,8 +218,9 @@ function model_preferences.load(mcuId)
 end
 
 function model_preferences.save(path, prefs)
-  -- A file that could not be read is not written over (#2923).
-  if unreadable[path] then return false end
+  -- A file that could not be read is not written over (#2923). The path's mark goes with the next
+  -- successful read of the path; a table from the refused read keeps its own mark.
+  if unreadable[path] or refusedSnapshots[prefs] then return false end
   safeMkdir(ROOT_DIR)
   safeMkdir(MODELS_DIR)
   return ini.save_ini_file(path, toDisk(model_preferences.withDefaults(prefs)))

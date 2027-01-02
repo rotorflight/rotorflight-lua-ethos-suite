@@ -50,7 +50,7 @@ end
 -- ---------------------------------------------------------------------------
 -- The stand-ins: the reader and writer of settings.ini.
 -- ---------------------------------------------------------------------------
-local state = "missing"        -- "missing" | "denied" | "ok" | "readerror"
+local state = "missing"        -- "missing" | "denied" | "denied_nocode" | "ok" | "readerror"
 local card = {}                -- the settings table the reader returns when the file reads
 local writes = 0
 
@@ -61,7 +61,7 @@ end
 local realIni = assert(loadfile(SRC .. "/lib/ini.lua"))()
 local ini = setmetatable({
   load_ini_file = function()
-    if state == "missing" or state == "denied" then return nil end
+    if state == "missing" or state == "denied" or state == "denied_nocode" then return nil end
     if state == "readerror" then
       return {general = {flightcount = 3}}, "I/O error"
     end
@@ -73,6 +73,9 @@ local ini = setmetatable({
       return nil, "SCRIPTS:/rfsuite.user/settings.ini: No such file or directory", 2
     elseif state == "denied" then
       return nil, "SCRIPTS:/rfsuite.user/settings.ini: Permission denied", 13
+    elseif state == "denied_nocode" then
+      -- A platform that fails the open without a code: the message alone says what happened.
+      return nil, "SCRIPTS:/rfsuite.user/settings.ini: Permission denied", nil
     end
     return {data = {}}
   end,
@@ -141,6 +144,15 @@ local function runChecks(source)
   check("and save refuses to write it", results.deniedSave,
     "save returned " .. tostring(saved) .. ", writes " .. writes)
 
+  -- 2b. A refused open with no code: a message that says permission denied is not missing.
+  state = "denied_nocode"
+  mod = freshModule(source)
+  s = changedSettings(mod)
+  committed = mod.commit(s)
+  results.deniedNoCode = committed == nil and writes == 0
+  check("a settings file refused without a code is not taken as missing", results.deniedNoCode,
+    "commit returned " .. tostring(committed) .. ", writes " .. writes)
+
   -- 3. A file whose read breaks off: commit and save refuse, nothing is written.
   state = "readerror"
   mod = freshModule(source)
@@ -154,15 +166,38 @@ local function runChecks(source)
   check("and save refuses to write it after a broken read", results.readErrorSave,
     "save returned " .. tostring(saved) .. ", writes " .. writes)
 
-  -- 4. Once the file reads again, commit writes.
+  -- 4. Once the file reads again, the same module commits as usual. It is not reset: the
+  -- recovery is the module's own, as the settings pages see it.
   state = "ok"
   card = {general = {user_level = "beginner"}}
-  mod = freshModule(source)
   s = changedSettings(mod)
   committed = mod.commit(s)
   results.recovered = committed ~= nil and writes == 1
   check("once the file reads again, commit writes", results.recovered,
     "commit " .. tostring(committed ~= nil) .. ", writes " .. writes)
+
+  -- 5. A settings table from the refused read is not committed after another read succeeds: a
+  -- page keeps the defaults it was given and the background task reads the file again. A fresh
+  -- table from the successful read still commits.
+  state = "denied"
+  mod = freshModule(source)
+  local retained = mod.load()
+  state = "ok"
+  card = {general = {user_level = "expert"}}
+  local fresh = mod.load()
+  local before = writes
+  committed = mod.commit(retained)
+  results.retainedStaysRefused = committed == nil and writes == before
+  check("a table from the refused read is not committed after another read succeeds",
+    results.retainedStaysRefused, "commit returned " .. tostring(committed) .. ", writes "
+      .. (writes - before))
+  saved = mod.save(retained)
+  check("and save refuses it too", saved == false and writes == before,
+    "save returned " .. tostring(saved) .. ", writes " .. (writes - before))
+  committed = mod.commit(fresh)
+  results.freshCommits = committed ~= nil and writes == before + 1
+  check("while a table from the successful read commits", results.freshCommits,
+    "commit " .. tostring(committed ~= nil) .. ", writes " .. (writes - before))
 
   return results
 end
@@ -178,12 +213,21 @@ if selfTest then
   local source = readFile(MODULE_PATH)
   local noGuard, n = source:gsub("  if keepFile then return false end", "")
   check("self-test: the guard splice applies", n == 1, "applied " .. n)
+  -- The table mark refuses a commit of the defaults too, so the guard out means the mark out.
+  local noGuardNoMark, n3 = noGuard:gsub("  if refusedSnapshots%[settings%] then return nil end", "")
+  check("self-test: the table-mark splice applies", n3 == 1, "applied " .. tostring(n3))
   local before = failures
-  local results = runChecks(noGuard)
+  local results = runChecks(noGuardNoMark)
   failures = before
   check("self-test: the refused-write checks go red without the guard",
     results.denied == false or results.deniedSave == false or results.readError == false
       or results.readErrorSave == false)
+  local noMark = source:gsub("  if refusedSnapshots%[settings%] then return nil end", "")
+  local beforeMark = failures
+  local marked = runChecks(noMark)
+  failures = beforeMark
+  check("self-test: the race check goes red without the table mark alone",
+    marked.retainedStaysRefused == false)
 end
 
 print(string.format("\n%d checks, %d failed", checks, failures))

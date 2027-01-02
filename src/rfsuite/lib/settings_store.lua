@@ -463,16 +463,15 @@ end
 -- Whether the radio has no settings file at all (issue #2898), asked only once
 -- the file could not be opened. A failed open is not proof of that: a busy card
 -- fails too, and a pilot with a stored level must not drop to Beginner, nor have
--- his next save write it. So the file must be missing -- ENOENT; a platform that
--- returns no code is taken at its word -- and no staged save may have survived
+-- his next save write it. So the file must be missing -- ENOENT, or a failed open
+-- with neither a code nor a message -- and no staged save may have survived
 -- either: atomicWrite.commit removes the live file before its second rename, so a
 -- power loss there leaves only settings.ini.tmp behind.
 -- ENOENT is errno 2 in most C libraries, the test startupGlassesEnabled() below
 -- makes. The Ethos simulator, a WebAssembly build, numbers it 44 and reports the
 -- same message, so the message counts too.
--- The rule lives in lib/ini.lua, shared with lib/model_preferences.lua. A platform that
--- returns no code at all is taken at its word for the settings level (see load); the startup
--- glasses gate does not take it (see startupGlassesEnabled).
+-- The rule lives in lib/ini.lua, shared with lib/model_preferences.lua. The settings level
+-- (see load) uses it; the startup glasses gate takes only ENOENT (see startupGlassesEnabled).
 local isNoSuchFile = ini.is_no_such_file
 local isMissing = ini.is_missing
 
@@ -496,6 +495,13 @@ end
 -- is not this, even with a staged copy beside it (isFileMissing's temp check): that copy must
 -- not block every later save.
 local keepFile = false
+
+-- The tables load() handed out while keepFile was set: defaults for a file that is there but was
+-- not read. A page keeps such a table. A later read that succeeds clears keepFile, and a commit of
+-- that table would then write the defaults over the settings the page never read (#2923). So a
+-- table from an unread file stays refused: its owner reloads the file to get a table it may save.
+-- Weak keys: a table that is no longer used is collected.
+local refusedSnapshots = setmetatable({}, {__mode = "k"})
 
 -- Whether a read of the settings file that gave `data` and `err` leaves a file that is there.
 local function fileIsThere(data, err)
@@ -524,7 +530,10 @@ function settings_store.load()
       settings.general.user_level = UNREAD_USER_LEVEL
     end
     -- No file, or only part of it: good enough for now, not to be kept.
-    if not data or err then return settings end
+    if not data or err then
+      if keepFile then refusedSnapshots[settings] = true end
+      return settings
+    end
     cached = settings
   end
   return tableClone.nested(cached)
@@ -636,6 +645,7 @@ local function writeNormalized(normalized)
 end
 
 function settings_store.save(settings)
+  if refusedSnapshots[settings] then return false end
   return writeNormalized(settings_store.withDefaults(settings))
 end
 
@@ -644,6 +654,7 @@ end
 -- file cannot be written. Normalizing again for each copy ran a Save past the instruction
 -- limit of its callback.
 function settings_store.commit(settings)
+  if refusedSnapshots[settings] then return nil end
   local normalized = settings_store.withDefaults(settings)
   if not writeNormalized(normalized) then return nil end
   return normalized, tableClone.nested(normalized)

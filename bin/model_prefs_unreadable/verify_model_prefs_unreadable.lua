@@ -51,7 +51,7 @@ end
 -- The stand-ins.
 -- ---------------------------------------------------------------------------
 local MODEL_PREFIX = "SCRIPTS:/rfsuite.user/models/"
-local state = "missing"        -- "missing" | "denied" | "ok" | "readerror"
+local state = "missing"        -- "missing" | "denied" | "denied_nocode" | "ok" | "readerror"
 local storedData = {}          -- what the INI reader returns when the file reads
 local writes = {}              -- every save_ini_file call: {path=, data=}
 
@@ -64,7 +64,7 @@ local ini = setmetatable({
   -- As the real reader: nil when the file cannot be opened, the rows read so far and the error
   -- when a read breaks off.
   load_ini_file = function(path)
-    if state == "missing" or state == "denied" then return nil end
+    if state == "missing" or state == "denied" or state == "denied_nocode" then return nil end
     if state == "readerror" then
       return {general = {flightcount = 3}}, "I/O error"
     end
@@ -76,6 +76,9 @@ local ini = setmetatable({
       return nil, path .. ": No such file or directory", 2
     elseif state == "denied" then
       return nil, path .. ": Permission denied", 13
+    elseif state == "denied_nocode" then
+      -- A platform that fails the open without a code: the message alone says what happened.
+      return nil, path .. ": Permission denied", nil
     end
     return {data = {}}
   end,
@@ -139,6 +142,17 @@ local function runChecks(source)
   check("and save refuses to write it", results.deniedSave,
     "save returned " .. tostring(saved) .. ", writes " .. writtenTo(path))
 
+  -- 2b. A refused open with no code: a message that says permission denied is not missing.
+  state = "denied_nocode"
+  mod = freshModule(source)
+  prefs, path = mod.load("m1")
+  results.deniedNoCode = writtenTo(path) == 0
+  check("a refused open without a code is not taken as missing", results.deniedNoCode,
+    "writes " .. writtenTo(path))
+  saved = mod.save(path, prefs)
+  check("and save refuses to write it", saved == false and writtenTo(path) == 0,
+    "save returned " .. tostring(saved) .. ", writes " .. writtenTo(path))
+
   -- 3. A file whose read breaks off: load writes nothing, save refuses.
   state = "readerror"
   mod = freshModule(source)
@@ -151,16 +165,40 @@ local function runChecks(source)
   check("and save refuses to write it after a broken read", results.readErrorSave,
     "save returned " .. tostring(saved) .. ", writes " .. writtenTo(path))
 
-  -- 4. Once the file reads again, load and save write as usual.
+  -- 4. Once the file reads again, the same module loads and saves as usual. It is not reset: the
+  -- recovery is the module's own, as the session sees it.
   state = "ok"
   storedData = {general = {flightcount = 7}}
-  mod = freshModule(source)
   prefs, path = mod.load("m1")
   local before = writtenTo(path)
   saved = mod.save(path, prefs)
   results.recovered = saved == true and writtenTo(path) == before + 1
   check("once the file reads again, save writes", results.recovered,
     "save returned " .. tostring(saved) .. ", writes " .. writtenTo(path))
+
+  -- 5. A table from the refused read is not saved after another reader's read succeeds: the
+  -- session keeps its table while the stats page reads the file again. A table derived from it
+  -- by a setter is refused too; a table from the successful read still saves.
+  state = "denied"
+  mod = freshModule(source)
+  local retained, retainedPath = mod.load("m1")
+  state = "ok"
+  local fresh = mod.load("m1")
+  before = writtenTo(retainedPath)
+  saved = mod.save(retainedPath, retained)
+  results.retainedStaysRefused = saved == false and writtenTo(retainedPath) == before
+  check("a table from the refused read is not saved after another read succeeds",
+    results.retainedStaysRefused, "save returned " .. tostring(saved) .. ", writes "
+      .. (writtenTo(retainedPath) - before))
+  local derived = mod.setStats(retained, {flightcount = 1})
+  saved = mod.save(retainedPath, derived)
+  results.derivedStaysRefused = saved == false and writtenTo(retainedPath) == before
+  check("nor a table a setter derived from it", results.derivedStaysRefused,
+    "save returned " .. tostring(saved) .. ", writes " .. (writtenTo(retainedPath) - before))
+  saved = mod.save(retainedPath, fresh)
+  results.freshSaves = saved == true and writtenTo(retainedPath) == before + 1
+  check("while a table from the successful read saves", results.freshSaves,
+    "save returned " .. tostring(saved))
 
   return results
 end
@@ -176,10 +214,10 @@ if selfTest then
   local source = readFile(PAGE_PATH)
   local noLoadGuard, n1 = source:gsub("if changed and not readFailed then", "if changed then")
   check("self-test: the load guard splice applies", n1 == 1, "applied " .. n1)
-  local noSaveGuard, n2 = source:gsub("  if unreadable%[path%] then return false end", "")
+  local noSaveGuard, n2 = source:gsub("  if unreadable%[path%] or refusedSnapshots%[prefs%] then return false end", "")
   check("self-test: the save guard splice applies", n2 == 1, "applied " .. n2)
   local both1 = source:gsub("if changed and not readFailed then", "if changed then")
-  local both, n3 = both1:gsub("  if unreadable%[path%] then return false end", "")
+  local both, n3 = both1:gsub("  if unreadable%[path%] or refusedSnapshots%[prefs%] then return false end", "")
   check("self-test: both splices apply", n3 == 1, "applied " .. tostring(n3))
   local before = failures
   local results = runChecks(both)
@@ -187,6 +225,13 @@ if selfTest then
   check("self-test: the refused-write checks go red without the guards",
     results.denied == false or results.deniedSave == false or results.readError == false
       or results.readErrorSave == false)
+  local noMark, n4 = source:gsub(" or refusedSnapshots%[prefs%] then", " then")
+  check("self-test: the table-mark splice applies", n4 == 1, "applied " .. tostring(n4))
+  local beforeMark = failures
+  local marked = runChecks(noMark)
+  failures = beforeMark
+  check("self-test: the race checks go red without the table mark",
+    marked.retainedStaysRefused == false or marked.derivedStaysRefused == false)
 end
 
 print(string.format("\n%d checks, %d failed", checks, failures))
