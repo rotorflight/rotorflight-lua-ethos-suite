@@ -2102,9 +2102,17 @@ end
 local function loadBitmap(path)
   path = normalizeImagePath(path)
   if not path then return nil end
-  if lcd.loadBitmap then return lcd.loadBitmap(path) end
-  if Bitmap and Bitmap.open then return Bitmap.open(path) end
-  return nil
+  local bitmap = nil
+  if lcd.loadBitmap then
+    bitmap = lcd.loadBitmap(path)
+  elseif Bitmap and Bitmap.open then
+    bitmap = Bitmap.open(path)
+  end
+  -- The simulator hands back a picture of width 0, without an error, when its store is full (#3065).
+  -- That is no picture. It is not kept in imageBitmapCache, so the next candidate or a later loadImage()
+  -- call asks again. A caller that memoises its own miss (drawImageInRect's imageCache) keeps it until clearCaches.
+  if bitmap and bitmap.width and bitmap:width() == 0 then return nil end
+  return bitmap
 end
 
 -- Least-recently-used eviction for imageBitmapCache. Deliberately not a
@@ -2205,13 +2213,32 @@ end
 -- built-in default below.
 local DEFAULT_MAX_IMAGE_BYTES = 250 * 1024
 
+-- The memory a PNG takes once loaded: two bytes a pixel, whatever the file size (#3065). Its width
+-- and height stand in the IHDR chunk, bytes 17 to 24 of the file, so only the header is read.
+-- Nil for a file that is not a PNG.
+local PNG_SIGNATURE = "\137PNG\13\10\26\10"
+local function pngMemoryBytes(path)
+  local file = io.open(path, "rb")
+  if not file then return nil end
+  local head = file:read(24)
+  file:close()
+  if not head or #head < 24 or head:sub(1, 8) ~= PNG_SIGNATURE then return nil end
+  local b = {string.byte(head, 17, 24)}
+  local width = ((b[1] * 256 + b[2]) * 256 + b[3]) * 256 + b[4]
+  local height = ((b[5] * 256 + b[6]) * 256 + b[7]) * 256 + b[8]
+  return width * height * 2
+end
+
 function context.utils.isImageTooLarge(path, maxBytes)
   path = normalizeImagePath(path)
   if not path or not os or not os.stat then return false end
+  local limit = tonumber(maxBytes) or DEFAULT_MAX_IMAGE_BYTES
+  local memory = pngMemoryBytes(path)
+  if memory then return memory > limit end
   local info = os.stat(path)
   local size = info and tonumber(info.size)
   if not size then return false end
-  return size > (tonumber(maxBytes) or DEFAULT_MAX_IMAGE_BYTES)
+  return size > limit
 end
 
 -- Bit 0 (ARMED) is the only bit that reflects current arm state -- bits 1

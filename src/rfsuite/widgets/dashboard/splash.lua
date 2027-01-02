@@ -29,7 +29,10 @@ end
 local function logo(widget, dark)
   if widget.loadingLogo == nil or widget.loadingLogoDark ~= dark then
     local path = dark and LOGO_LIGHT or LOGO_DARK
-    widget.loadingLogo = (lcd.loadBitmap and lcd.loadBitmap(path)) or false
+    local picture = (lcd.loadBitmap and lcd.loadBitmap(path)) or nil
+    -- A picture of width 0 is the simulator's full store, not a logo (#3065).
+    if picture and picture:width() == 0 then picture = nil end
+    widget.loadingLogo = picture or false
     widget.loadingLogoDark = dark
   end
   return widget.loadingLogo or nil
