@@ -126,6 +126,7 @@ SCRIPT_TO_DOC_PATH = {
     "app/pages/rescue.lua": "flight_tuning/advanced/rescue.md",
     "app/pages/rates_advanced.lua": "flight_tuning/advanced/rates_advanced/advanced.md",
     "app/pages/rates_cyclic.lua": "flight_tuning/advanced/rates_advanced/cyclic_behaviour.md",
+    "app/pages/rates_collective.lua": "flight_tuning/advanced/rates_advanced/collective_curve.md",
     "app/pages/rates_type.lua": "flight_tuning/advanced/rates_advanced/table.md",
 
     # Configuration -> Setup
