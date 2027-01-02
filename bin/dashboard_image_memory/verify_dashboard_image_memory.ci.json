@@ -1,0 +1,7 @@
+{
+  "id": "dashboard-image-memory",
+  "name": "A model photo is judged by the memory it takes, and a width-0 picture is not kept",
+  "step": "Check the dashboard's picture size rule and its width-0 handling",
+  "script": "bin/dashboard_image_memory/verify_dashboard_image_memory.lua",
+  "rationale": "context.utils.isImageTooLarge() compared the file size with 250 kB. A picture takes two bytes a pixel in memory, whatever its file size: a 1600 x 960 picture with plain areas passed with a 6 kB file, and a 400 x 240 picture with much detail was refused at 281 kB. The check now takes the width and height from the PNG header (bytes 17 to 24) and judges the memory; other files keep the file size rule.\n\nThe simulator hands back a picture of width 0 when its store is full, with no error. loadBitmap() kept it, so the model photo was not loaded and the next candidate was not tried. loadBitmap() now gives no picture for width 0, and does not cache it.\n\nPinned: a 1600 x 960 PNG is too large in a 64-byte file, a 400 x 240 PNG is not too large in a 281 kB file, a file that is not a PNG is still judged by its size, a width-0 load gives no picture and is asked again, and a normal picture is loaded and cached.\n\nOn the tree before the fix, checks 1, 2 and 4 fail."
+}
