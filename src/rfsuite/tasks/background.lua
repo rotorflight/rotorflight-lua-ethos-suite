@@ -296,6 +296,18 @@ local function onSessionUpdate(snapshot)
     bootFacts().seenArmed = true
   end
 end
+-- Lets go of modules that the task has loaded. One that the tool or the dashboard has asked for since
+-- stays: loaded again, there would be two of it.
+local requireCapture = package.loaded["rfsuite.lib.require_capture"]
+local function releaseCaptured(keys)
+  for i = 1, #keys do
+    local key = keys[i]
+    if not requireCapture.isShared(key) then
+      package.loaded[key] = nil
+      requireCapture.forget(key)
+    end
+  end
+end
 -- The pass reports to the dashboard over "luac.progress": after every compile, and every five
 -- seconds while a restart is still needed, so a dashboard opened later gets the notice too.
 local luacLastPublish = -math.huge
@@ -326,12 +338,9 @@ local luacListing = nil
 -- read, and then it never starts. Only this is needed from then on, for the restart notice. The pass
 -- with the paths of every source and the two modules are let go of: about 50 kB on the PC.
 local luacFinal = nil
+local LUAC_KEYS = {"rfsuite.lib.luac_precompile", "rfsuite.lib.luac_pass"}
 local function releaseLuacPass()
-  local capture = package.loaded["rfsuite.lib.require_capture"]
-  for _, key in ipairs({"rfsuite.lib.luac_precompile", "rfsuite.lib.luac_pass"}) do
-    package.loaded[key] = nil
-    if capture then capture.forget(key) end
-  end
+  if requireCapture then releaseCaptured(LUAC_KEYS) end
   luacListing = nil
   luacPass = nil -- last: where Ethos' instruction limit ends this, the next wakeup does it again
 end
@@ -354,11 +363,13 @@ local function runLuacPass()
   local settled = result ~= nil and result ~= "compiled" and result ~= "done" and luacShowingProgress
   if result == "compiled" then luacShowingProgress = true end
   if settled or result == "done" then luacShowingProgress = false end
-  if result == "compiled" or result == "done" or settled or (bootFacts().restartNeeded and os.clock() - luacLastPublish >= 5) then
-    publishLuacProgress(luacProgress(result))
-  end
-  if luacPass.isDone() or result == "deferred" then
-    luacFinal = luacProgress(result)
+  local over = luacPass.isDone() or result == "deferred" -- nothing left to do
+  local due = result == "compiled" or result == "done" or settled or (bootFacts().restartNeeded and os.clock() - luacLastPublish >= 5)
+  if not (over or due) then return end
+  local state = luacProgress(result)
+  if due then publishLuacProgress(state) end
+  if over then
+    luacFinal = state
     releaseLuacPass()
   end
 end
@@ -602,7 +613,6 @@ local lastSweepAt = nil
 -- subscriptions made there (topic, handler, owning module), recorded by
 -- lib/require.lua and lib/bus.lua while the task runs. A module another
 -- subsystem loaded first is not in them.
-local requireCapture = package.loaded["rfsuite.lib.require_capture"]
 local capturedKeys = {}
 local capturedSubscriptions = {}
 
@@ -674,13 +684,7 @@ local function unloadTask()
     end
   end
   for i = #capturedSubscriptions, 1, -1 do capturedSubscriptions[i] = nil end
-  for i = 1, #capturedKeys do
-    local key = capturedKeys[i]
-    if not requireCapture.isShared(key) then
-      package.loaded[key] = nil
-      requireCapture.forget(key)
-    end
-  end
+  releaseCaptured(capturedKeys)
   for i = #capturedKeys, 1, -1 do capturedKeys[i] = nil end
   -- A shared handler kept below must not keep pointing at these lists: the
   -- next start fills the same tables again.

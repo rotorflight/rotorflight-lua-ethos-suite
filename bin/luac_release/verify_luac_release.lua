@@ -14,6 +14,7 @@
 --   unread     the folder cannot be listed: nothing is compiled or stored, and the pass is gone too;
 --   cut        Ethos' instruction limit ends the callback in the middle of the release: the next
 --              wakeup does the rest;
+--   shared     somebody else asks for lib/luac_pass.lua behind the task: it stays, and asked for again it is the same;
 --   unload     the task is unloaded behind a pass that compiled, and started again: a new pass runs,
 --              is gone as well, and the restart notice is still there.
 
@@ -35,7 +36,7 @@ if not CASE then
   local first = -1
   while arg[first - 1] ~= nil do first = first - 1 end
   local script = debug.getinfo(1, "S").source:sub(2)
-  local cases = {"fresh", "compile", "armed", "unread", "cut", "unload"}
+  local cases = {"fresh", "compile", "armed", "unread", "cut", "shared", "unload"}
   local failures = 0
   for _, case in ipairs(cases) do
     local command = table.concat({shellQuote(arg[first] or "lua5.4"), shellQuote(script), case}, " ")
@@ -75,7 +76,7 @@ system.listFiles = function(path)
   for n = 1, FILES do names[n] = "a_source_with_a_usual_name_" .. n .. ".lua" end
   return names
 end
-if CASE == "fresh" or CASE == "cut" then
+if CASE == "fresh" or CASE == "cut" or CASE == "shared" then
   card[USER .. "luac_identity.txt"] = "bytecode-pass-1\n"
   for n = 1, FOLDERS do
     for f = 1, FILES do card[SUITE .. "/" .. folder(n) .. "/a_source_with_a_usual_name_" .. f .. ".luac"] = "\27Lua" end
@@ -227,6 +228,15 @@ elseif CASE == "cut" then
   raised = nil
   check("and the rest is gone all the same", held() == "", held())
   check("the last state was said once", #states == 1 and states[1].processed == TOTAL, #states .. " states")
+elseif CASE == "shared" then
+  session(false)
+  seconds(5)
+  -- Outside the task's callbacks, as the tool or the dashboard would.
+  local requireModule = package.loaded["rfsuite.lib.require"]
+  local module = requireModule("lib/luac_pass.lua")
+  seconds(60)
+  check("the pass and its own module are gone, the shared one stays", held() == "luac_pass", held())
+  check("asked for again it is the same module", requireModule("lib/luac_pass.lua") == module)
 elseif CASE == "unread" then
   session(false)
   seconds(30)
