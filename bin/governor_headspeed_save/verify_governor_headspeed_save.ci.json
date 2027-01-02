@@ -1,0 +1,7 @@
+{
+  "id": "governor-headspeed-save",
+  "name": "A Save waits for a governor headspeed write to reach the FC",
+  "step": "Check the Save hold behind a governor headspeed write",
+  "script": "bin/governor_headspeed_save/verify_governor_headspeed_save.lua",
+  "rationale": "A headspeed change on the Setup Wizard's Governor headspeed screen reaches the flight controller as a chain: select the profile, write it, select the active one again. The shell's Save sends the EEPROM write after the staged commits, so a Save that started during the chain stored the old headspeed, and the wizard showed nothing (#3075). The governor step reports the chain as writing(), and the shell holds a save request while the step writes. A chain that cannot be built (a codec reporting a missing field) sends nothing and must end at once, or the hold would wait forever. The harness drives the real governor step one reply at a time and reads the shell's hold from its source; --self-test requires the checks to go red without writing() and without the hold."
+}

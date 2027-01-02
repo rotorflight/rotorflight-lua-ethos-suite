@@ -100,7 +100,9 @@ local function new(wiz)
 
   local function writeProfile(index, data)
     return function(next)
-      wiz.send(profileMsp.buildWriteMessage(data, function() next(true) end, function() next(false) end))
+      -- A profile the codec cannot encode (a field missing) sends nothing: the chain ends here, not hung.
+      local msg = profileMsp.buildWriteMessage(data, function() next(true) end, function() next(false) end)
+      if msg then wiz.send(msg) else next(false) end
     end
   end
 
@@ -275,6 +277,10 @@ local function new(wiz)
   function self.paint() scr:paint() end
 
   function self.released() scr:refresh() end
+
+  -- Whether a headspeed write is still on its way to the FC (select, write, select). The shell
+  -- holds the save until it is through: an EEPROM write sent in between stores the old value (#3075).
+  function self.writing() return busy end
 
   return self
 end

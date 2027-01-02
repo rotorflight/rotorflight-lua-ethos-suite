@@ -1158,8 +1158,9 @@ local function open(opts)
 
   -- onSaved runs once the EEPROM write is done (straight away when there is
   -- nothing to save); not at all if it fails.
+  -- A request made while one still waits (a step's write holds it) replaces that one: the latest choice wins.
   requestSave = function(onSaved)
-    if saving or not loaded or saveRequest then return end
+    if saving or not loaded then return end
     saveRequest = {onSaved = onSaved}
   end
 
@@ -1541,7 +1542,9 @@ local function open(opts)
       return
     end
 
-    if saveRequest then
+    -- A save waits while the step still writes to the FC: the EEPROM write must come after the
+    -- step's own writes, or a change that is still on its way is stored as the old value (#3075).
+    if saveRequest and not (step and step.writing and step.writing()) then
       local request = saveRequest
       saveRequest = nil
       startSave(request.onSaved)
