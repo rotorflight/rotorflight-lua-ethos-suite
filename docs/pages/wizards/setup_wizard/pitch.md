@@ -48,7 +48,7 @@ model is armed. The step needs a swashplate type to be set first.
 | Calibrate | Scales the mixer so that 9 degrees on the gauge is 9 degrees in the flight controller. It then reads "Calibrated. Measure again to check." |
 | Cyclic limit | The most blade pitch the cyclic sticks can command: 0 to 20 degrees. |
 | Collective limit | The most blade pitch the collective stick can command: 0 to 20 degrees. |
-| Total limit | The most blade pitch cyclic and collective together may reach: 0 to 36 degrees, or 0 for off. A value is kept at least the collective limit plus 6 degrees, since the flight controller raises a lower one when it saves; a value between 0 and that floor is stored at the floor. |
+| Total limit | The most blade pitch cyclic and collective together may reach: 0 to 36 degrees, or 0 for off. A value is kept at least the collective limit plus 6 degrees, since the flight controller raises a lower one when it saves; a value between 0 and that floor is stored at the floor. The floor uses the larger of the collective's maximum and minimum. *Off* sets 0. |
 | Collective at full stick | The blade pitch the collective stick gives at full stick, for this rate profile: 0 to 31.9 degrees. About 12 degrees is usual for 3D, less for sport flying. |
 
 ## Notes

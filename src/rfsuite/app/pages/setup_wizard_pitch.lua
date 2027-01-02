@@ -66,6 +66,7 @@ local T = {
   limTotalText = "@i18n(app.modules.setup_wizard.pit_lim_total_text)@",
   limit = "@i18n(app.modules.setup_wizard.pit_limit)@",
   suggest = "@i18n(app.modules.setup_wizard.pit_suggest_fmt)@",
+  off = "@i18n(app.modules.rescue.tbl_off)@",
   fullTitle = "@i18n(app.modules.setup_wizard.pit_full_title)@",
   fullText = "@i18n(app.modules.setup_wizard.pit_full_text)@",
   actualNote = "@i18n(app.modules.setup_wizard.rates_actual_note)@",
@@ -396,12 +397,13 @@ local function new(wiz)
   end
 
   -- The firmware raises a total limit below the collective limit plus 6 degrees when it stores the
-  -- settings (validateAndFixMixerConfig, flight/mixer.c). The page takes that value itself, so the
-  -- screen shows what is stored. 0 stays off (#2956).
+  -- settings (validateAndFixMixerConfig, flight/mixer.c: the larger of the collective's maximum and
+  -- minimum). The page takes that value itself, so the screen shows what is stored. 0 stays off (#2956).
   local TOTAL_OVER_COLLECTIVE_TENTHS = 60
   local function totalFloorTenths()
     local coll = wiz.inputs.collective
-    return heli.round(heli.limitDegrees(coll and coll.max or 0) * 10) + TOTAL_OVER_COLLECTIVE_TENTHS
+    local most = coll and math.max(math.abs(coll.max or 0), math.abs(coll.min or 0)) or 0
+    return heli.round(heli.limitDegrees(most) * 10) + TOTAL_OVER_COLLECTIVE_TENTHS
   end
 
   local function setLimit(name, tenths)
@@ -557,6 +559,13 @@ local function new(wiz)
     if suggest then
       rows[#rows + 1] = {answer = string.format(T.suggest, suggest / 10), press = function()
         setLimit(name, suggest)
+        wiz.rebuild()
+      end}
+    end
+    -- Off: with the floor the wheel cannot get from the floor to 0, so the total needs its own row (#2956).
+    if total then
+      rows[#rows + 1] = {answer = T.off, press = function()
+        setLimit(name, 0)
         wiz.rebuild()
       end}
     end

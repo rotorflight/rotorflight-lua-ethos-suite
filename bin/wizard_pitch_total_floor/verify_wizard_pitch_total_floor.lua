@@ -72,10 +72,11 @@ package.loaded["rfsuite.lib.require"] = function(path)
 end
 
 -- The wizard: the collective limit, and the mixer the total limit is written into.
-local function newWizard(collectiveDegrees)
+local function newWizard(collectiveDegrees, collectiveMinDegrees)
   local written = {}
   local wiz = {
-    inputs = {collective = {max = realHeli.limitRaw(collectiveDegrees)}},
+    inputs = {collective = {max = realHeli.limitRaw(collectiveDegrees),
+      min = collectiveMinDegrees and -realHeli.limitRaw(collectiveMinDegrees) or nil}},
     mixConfig = function() return {swash_pitch_limit = 0} end,
     editMix = function(fn)
       local m = {}
@@ -92,14 +93,14 @@ local function newWizard(collectiveDegrees)
 end
 
 --- Load a copy of the page with setLimit exported as SET_LIMIT, and return it.
-local function loadSetLimit(source)
+local function loadSetLimit(source, collectiveMinDegrees)
   local mark = "\n  function self.build()"
   local at = source:find(mark, 1, true)
   assert(at, "cannot find self.build() in the page")
   local copy = source:sub(1, at) .. "\n  SET_LIMIT = setLimit" .. source:sub(at + 1)
   SET_LIMIT = nil
   local module = assert(load(copy, "@setup_wizard_pitch.lua", "t"))()
-  local wiz, written = newWizard(12)
+  local wiz, written = newWizard(12, collectiveMinDegrees)
   module.new(wiz)
   return SET_LIMIT, written
 end
@@ -130,6 +131,13 @@ setLimit("lim_total", 50)  -- 5.0 degrees typed
 check("a total of 5.0 is stored at the floor, not as typed",
   math.abs(totalDegrees(written) - 18.0) < 0.05,
   "stored " .. tostring(totalDegrees(written)))
+
+-- The floor follows the larger of the collective's maximum (12.0) and minimum (-15.0): 15.0 + 6.
+local setLimitMin, writtenMin = loadSetLimit(pageSource, 15)
+setLimitMin("lim_total", 150)
+check("the floor follows the collective minimum when it is larger (15.0 under -15.0 gives 21.0)",
+  math.abs(totalDegrees(writtenMin) - 21.0) < 0.05,
+  "stored " .. tostring(totalDegrees(writtenMin)))
 
 if SELF_TEST then
   -- The floor taken out of the copy.
