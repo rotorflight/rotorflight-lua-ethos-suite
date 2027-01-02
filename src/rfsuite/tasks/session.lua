@@ -269,6 +269,8 @@ local flightOwnerMcuIdByConnectionEpoch = {}
 -- them until that same connection confirms its MCU ID instead of dropping or
 -- attributing them to whichever controller happens to be connected later.
 local pendingFlightStats = {}
+-- Seconds a refused flight-stats write waits before the next attempt.
+local FLIGHT_STATS_RETRY_S = 5
 -- Flight log lines wait for the same confirmation, keyed by the owning connection: a line written
 -- before its owner's UID is known would carry an empty or the wrong model (#2345).
 local pendingFlightLog = {}
@@ -1190,8 +1192,12 @@ local function setConnected(value, mspQueue, protocol)
     for ownerEpoch in pairs(flightCraftNameByConnectionEpoch) do
       if ownerEpoch < connectionEpoch then flightCraftNameByConnectionEpoch[ownerEpoch] = nil end
     end
+    -- The UID of a connection stays while its pending stats wait for their write: the drain needs it
+    -- to write them, and without it the next reconnect discards them as unidentified (#2923 review).
     for ownerEpoch in pairs(flightOwnerMcuIdByConnectionEpoch) do
-      if ownerEpoch < connectionEpoch then flightOwnerMcuIdByConnectionEpoch[ownerEpoch] = nil end
+      if ownerEpoch < connectionEpoch and pendingFlightStats[ownerEpoch] == nil then
+        flightOwnerMcuIdByConnectionEpoch[ownerEpoch] = nil
+      end
     end
   end
   -- Published like every other state change: a page that waits for the link (the setup wizard's
@@ -1871,7 +1877,9 @@ local function updateFlightTimer(now)
   end
   for ownerEpoch, pending in pairs(pendingFlightStats) do
     local ownerMcuId = flightOwnerMcuIdByConnectionEpoch[ownerEpoch]
-    if ownerMcuId then
+    -- A refused write waits for its deadline: otherwise every tick loads, copies and writes again,
+    -- for as long as the card refuses (#2923 review).
+    if ownerMcuId and (pending.retryAt == nil or os.clock() >= pending.retryAt) then
       local ownerPreferences, ownerPreferencesFile
       local ownerIsConnectedModel = session.modelPreferencesMcuId == ownerMcuId
       if ownerIsConnectedModel then
@@ -1892,7 +1900,11 @@ local function updateFlightTimer(now)
       local written = ownerPreferencesFile ~= nil
         and ensureModelPreferences().save(ownerPreferencesFile, updated) ~= false
       if not written then
-        print("[session] flight stats not saved: the model preferences write was refused, kept for the next flush")
+        pending.retryAt = os.clock() + FLIGHT_STATS_RETRY_S
+        if not pending.reported then
+          pending.reported = true
+          print("[session] flight stats not saved: the model preferences write was refused, kept for the next flush")
+        end
       else
         if ownerIsConnectedModel then
           session.modelPreferences = updated

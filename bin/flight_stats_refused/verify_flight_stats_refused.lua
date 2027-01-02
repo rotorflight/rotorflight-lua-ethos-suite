@@ -167,13 +167,54 @@ check("the refusal is reported", H.watched("flight stats not saved") >= 1,
 -- 3. The next accepted write adds the pending flight once, not twice.
 -- ---------------------------------------------------------------------------
 refuse = false
-for _ = 1, 10 do H.advance(0.05); task.wakeup() end
+-- The refused write waits for its retry deadline (FLIGHT_STATS_RETRY_S, 5 s) before it is tried again.
+for _ = 1, 120 do H.advance(0.05); task.wakeup() end
 check("the next accepted write adds the flight once", statsCount() == before + 1,
   "count " .. statsCount() .. ", expected " .. (before + 1))
 check("and clears the pending flight", pendingCount() == 0, "pending " .. pendingCount())
 for _ = 1, 40 do H.advance(0.05); task.wakeup() end
 check("later flushes do not count it again", statsCount() == before + 1,
   "count " .. statsCount() .. ", expected " .. (before + 1))
+
+-- ---------------------------------------------------------------------------
+-- 4. A flight refused before a reconnect is still written after it (#2923 review).
+--    The UID of its connection must survive the reconnect, or the flight is discarded.
+-- ---------------------------------------------------------------------------
+local uidByEpoch = assert(upvalueFrom(sessionModule, "flightOwnerMcuIdByConnectionEpoch"),
+  "flightOwnerMcuIdByConnectionEpoch not reachable")
+local beforeReconnect = statsCount()
+refuse = true
+flyOnce()
+for _ = 1, 5 do H.advance(0.05); task.wakeup() end
+check("a flight is refused again before the reconnect", pendingCount() == 1, "pending " .. pendingCount())
+-- A refused write waits for its deadline: five seconds of ticks give at most two attempts, and the
+-- refusal is reported once for this failure (not on every attempt).
+local refusedAtStart, reportedAtStart = refused, H.watched("flight stats not saved")
+for _ = 1, 100 do H.advance(0.05); task.wakeup() end
+local attempts = refused - refusedAtStart
+check("a refused write is retried only at its deadline", attempts >= 1 and attempts <= 2,
+  "attempts in 5 s: " .. attempts)
+check("and the refusal is reported once", H.watched("flight stats not saved") - reportedAtStart == 0
+  and reportedAtStart >= 1, "reports in 5 s: " .. (H.watched("flight stats not saved") - reportedAtStart))
+H.linkUp = false
+for _ = 1, 20 do H.advance(0.05); task.wakeup() end
+H.linkUp = true
+for _ = 1, 20 do H.advance(0.05); task.wakeup() end
+local keptUid = false
+for _, uid in pairs(uidByEpoch) do if uid == MCU_ID then keptUid = true end end
+check("the UID of the pending flight survives the reconnect", keptUid and pendingCount() == 1,
+  "pending " .. pendingCount() .. ", uid kept " .. tostring(keptUid))
+-- The reconnect identifies the controller again, as the start did: its preferences are loaded.
+state.handshake.mcuId = true
+state.mcuId = MCU_ID
+state.modelPreferences, state.modelPreferencesFile = modelPreferences.load(MCU_ID)
+state.modelPreferencesMcuId = MCU_ID
+beforeReconnect = statsCount()
+refuse = false
+for _ = 1, 120 do H.advance(0.05); task.wakeup() end
+check("the write after the reconnect counts the flight once", statsCount() == beforeReconnect + 1,
+  "count " .. statsCount() .. ", expected " .. (beforeReconnect + 1) .. ", pending " .. pendingCount())
+check("and nothing stays pending", pendingCount() == 0, "pending " .. pendingCount())
 
 H.print(string.format("%s: %d checks, %d failure(s)", failures == 0 and "PASSED" or "FAILED", checks, failures))
 os.exit(failures == 0 and 0 or 1)
