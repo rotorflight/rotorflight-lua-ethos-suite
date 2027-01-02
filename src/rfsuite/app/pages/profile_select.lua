@@ -169,29 +169,33 @@ local function open(opts)
     busy = true
     updateEnabled()
     showProgress(MSG_SAVING_TITLE, MSG_SAVING_BODY)
-    bus.publish("msp.request", selectProfile.buildWriteMessage(current.rate + 128, function()
-      if disposed then return end
-      bus.publish("msp.request", selectProfile.buildWriteMessage(current.pid, function()
-        if disposed then return end
-        original.pid = current.pid
-        original.rate = current.rate
-        busy = false
-        closeDialog(focusFn)
-        updateEnabled()
-      end, function()
-        if disposed then return end
-        busy = false
-        closeDialog()
-        updateEnabled()
-        showSaveFailed(focusFn)
-      end))
-    end, function()
+    -- Only the profile the pilot changed is written. The other one may have been switched on the
+    -- transmitter meanwhile, and writing it back would switch it again (#3058).
+    local changed = {}
+    if current.rate ~= original.rate then changed[#changed + 1] = {field = "rate", value = current.rate + 128} end
+    if current.pid ~= original.pid then changed[#changed + 1] = {field = "pid", value = current.pid} end
+    local function fail()
       if disposed then return end
       busy = false
       closeDialog()
       updateEnabled()
       showSaveFailed(focusFn)
-    end))
+    end
+    local function writeAt(i)
+      if disposed then return end
+      local step = changed[i]
+      if not step then
+        for _, c in ipairs(changed) do original[c.field] = current[c.field] end
+        busy = false
+        closeDialog(focusFn)
+        updateEnabled()
+        return
+      end
+      bus.publish("msp.request", selectProfile.buildWriteMessage(step.value, function()
+        writeAt(i + 1)
+      end, fail))
+    end
+    writeAt(1)
   end
 
   local function confirmSave(focusFn)
@@ -282,6 +286,24 @@ local function open(opts)
   sessionHandler = function(update)
     if disposed then return end
     isArmed = update and update.isArmed
+    -- A profile the pilot has not changed follows the flight controller: the transmitter may
+    -- switch it while the page is open (#3058). A profile the pilot has changed stays his choice
+    -- until Save. The session's profile numbers are 1-based, the page's are 0-based.
+    if update and loaded and not busy and status then
+      local pid = tonumber(update.pidProfile)
+      if pid and current.pid == original.pid then
+        local value = clampIndex(pid - 1, status.pid_profile_count)
+        if value ~= current.pid then needsRender = true end
+        current.pid, original.pid = value, value
+      end
+      local rate = tonumber(update.rateProfile)
+      if rate and current.rate == original.rate then
+        local value = clampIndex(rate - 1, status.control_rate_profile_count)
+        if value ~= current.rate then needsRender = true end
+        current.rate, original.rate = value, value
+      end
+      updateEnabled()
+    end
   end
   bus.subscribe("session.update", sessionHandler)
 

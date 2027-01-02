@@ -186,6 +186,7 @@ check("after a refusal a second attempt is written again", #writes > before,
 
 print("refused PID write")
 open()
+choiceSetters[1].set(1)                       -- the PID profile changes too: only changed profiles are written (#3058)
 choose(2)
 pressSave()
 writes[#writes].processReply()                -- rate write accepted
@@ -198,6 +199,34 @@ check("a refused PID write keeps the Save button lit", lastSaveEnabled() == true
 -- ---------------------------------------------------------------------------
 -- 3. An accepted save: no failure dialog, the button goes dark
 -- ---------------------------------------------------------------------------
+
+-- ---------------------------------------------------------------------------
+-- 2b. A rate profile switched on the transmitter while the page is open is not written back (#3058)
+-- ---------------------------------------------------------------------------
+print("profile switched on the transmitter")
+open()
+local base = #writes                          -- the status read is not a write
+bus.publish("session.update", {pidProfile = 1, rateProfile = 3})   -- the transmitter moved the rate profile to 3
+choiceSetters[1].set(1)                       -- the pilot chooses PID profile 2
+pressSave()
+local written = #writes - base
+check("only the changed PID profile is written", written == 1 and writes[#writes].payload[1] == 1,
+      "writes=" .. written .. " last=" .. tostring(writes[#writes].payload and writes[#writes].payload[1]))
+writes[#writes].processReply()
+check("after the save the page follows the transmitter's rate profile", choiceSetters[2].get() == 2,
+      "rate shown " .. tostring(choiceSetters[2].get()))
+
+print("profile the pilot changed stays his choice")
+open()
+local base2 = #writes
+choose(2)                                     -- the pilot chooses rate profile 3
+bus.publish("session.update", {pidProfile = 1, rateProfile = 1})   -- the transmitter moves it to 1
+pressSave()
+local written2 = #writes - base2
+check("a rate profile the pilot changed is still written as he chose it",
+      written2 == 1 and writes[#writes].payload[1] == 128 + 2,
+      "writes=" .. written2 .. " last=" .. tostring(writes[#writes].payload and writes[#writes].payload[1]))
+writes[#writes].processReply()
 
 print("accepted save")
 open()
