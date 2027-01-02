@@ -1,0 +1,7 @@
+{
+  "id": "wizard-profile-read",
+  "name": "The wizard's full-stick rows show each rate profile's own collective",
+  "step": "Check the profile reads in the wizard full-stick page",
+  "script": "bin/wizard_profile_read/verify_wizard_profile_read.lua",
+  "rationale": "Issue #2995: the reading loop of the Setup Wizard's Blade pitch and Rates steps selected a rate profile only when it was not the active one. After the loop the FC stood on the profile read before, so the active profile's values were its neighbour's, and a change there wrote those into it. The harness drives the real Blade pitch page with three Rotorflight profiles, the middle one active, and checks that each row shows its own collective. Against the unfixed page the active row shows 6.0 deg instead of 12.0 deg."
+}

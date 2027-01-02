@@ -1,0 +1,7 @@
+{
+  "id": "setup-wizard-modes-range",
+  "name": "A mode switch's range reaches a quarter of the travel",
+  "step": "Check that a switch learned at one end of its travel is off in the middle",
+  "script": "bin/setup_wizard_modes_range/verify_setup_wizard_modes_range.lua",
+  "rationale": "Issue #2950: the setup wizard stored a mode range that reached half the throw back from where the switch landed. On a full throw from 1000 to 2000 us that range holds the middle (1500 us), so a three-position switch turned the mode on in its middle position.\n\nThe harness loads a copy of the real page with rangeForSwitch() exported and checks, for a full throw in both directions, that the middle is off, that the end the switch landed on is on, that the ranges are in 25 us steps with the outer end stop kept, and that a switch learned in the middle is on there.\n\n--self-test runs the same checks on a copy with the half-throw reach put back, and requires the two middle checks to go red. The gate is therefore shown to be able to fail, not only to pass."
+}

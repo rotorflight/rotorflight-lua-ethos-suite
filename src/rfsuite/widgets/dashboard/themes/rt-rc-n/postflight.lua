@@ -16,7 +16,6 @@ local utils = rfsuite.widgets.dashboard.utils
 local headeropts = utils.getHeaderOptions()
 local colorMode = utils.themeColors()
 
-local maxVoltageToCellVoltage = utils.maxVoltageToCellVoltage
 
 local theme_section = "system/rt-rc-n"
 
@@ -78,7 +77,7 @@ local function buildBoxes(W)
         {col = 2, row = 2, type = "text", subtype = "stats", stattype = "max", source = "link", opts.font, title = "@i18n(widgets.dashboard.link_max)@", valuepaddingtop = opts.valuepaddingtop, titlepos = "bottom", bgcolor = colorMode.bgcolor, transform = "floor", textcolor = colorMode.textcolor, titlecolor = colorMode.titlecolor},
         {col = 2, row = 3, type = "text", subtype = "stats", source = "rpm", opts.font, title = "@i18n(widgets.dashboard.rpm_max)@", unit = " rpm", valuepaddingtop = opts.valuepaddingtop, titlepos = "bottom", bgcolor = colorMode.bgcolor, transform = "floor", textcolor = colorMode.textcolor, titlecolor = colorMode.titlecolor},
         {col = 3, row = 1, type = "text", subtype = "telemetry", source = "bec_voltage", opts.font, title = "@i18n(widgets.dashboard.voltage)@", valuepaddingtop = opts.valuepaddingtop, titlepos = "bottom", bgcolor = colorMode.bgcolor, unit = "V", textcolor = colorMode.textcolor, titlecolor = colorMode.titlecolor},
-        {col = 3, row = 2, type = "text", subtype = "stats", stattype = "min", source = "bec_voltage", opts.font, title = "@i18n(widgets.dashboard.min_volts_cell)@", valuepaddingtop = opts.valuepaddingtop, titlepos = "bottom", bgcolor = colorMode.bgcolor, unit = "V", transform = function(v) return maxVoltageToCellVoltage(v) end, textcolor = colorMode.textcolor, titlecolor = colorMode.titlecolor},
+        {col = 3, row = 2, type = "text", subtype = "stats", stattype = "min", source = "bec_voltage", opts.font, title = "@i18n(widgets.dashboard.min_volts_cell)@", valuepaddingtop = opts.valuepaddingtop, titlepos = "bottom", bgcolor = colorMode.bgcolor, unit = "V", textcolor = colorMode.textcolor, titlecolor = colorMode.titlecolor},
         {col = 3, row = 3, type = "text", subtype = "stats", source = "throttle_percent", opts.font, title = "@i18n(widgets.dashboard.throttle_max)@", valuepaddingtop = opts.valuepaddingtop, titlepos = "bottom", bgcolor = colorMode.bgcolor, transform = "floor", textcolor = colorMode.textcolor, titlecolor = colorMode.titlecolor}
 
     }

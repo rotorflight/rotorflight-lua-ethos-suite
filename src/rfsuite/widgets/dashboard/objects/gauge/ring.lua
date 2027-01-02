@@ -170,13 +170,25 @@ function render.wakeup(box)
     local percent = 0
     local mahUnit = ""
     local fuel = 0
-    local consumption = 0
 
     if ringbatt and telemetry and telemetry.getSensor then
         fuel = telemetry.getSensor("fuel") or 0
-        consumption = telemetry.getSensor("consumption") or 0
+        local consumptionSent = telemetry.getSensor("consumption")
+        -- In flight a momentary gap shows what this flight has sent so far, as the bar does (#2534).
+        -- Nothing is kept in the box: it would carry the last model's figure into the next flight
+        -- (#3031). Before flight, or when none was ever sent, it is a dash, not 0mah (#3009).
+        local mode = rfsuite.flightmode and rfsuite.flightmode.current or "preflight"
+        local holdLastValue = mode ~= "preflight" and mode ~= "armed"
+        if consumptionSent == nil and holdLastValue and telemetry.getSensorStats then
+            local flown = telemetry.getSensorStats("consumption")
+            consumptionSent = flown and flown.max
+        end
         percent = max(0, min(1, fuel / 100))
-        mahUnit = format("%dmah", floor(consumption + 0.5))
+        if consumptionSent == nil then
+            mahUnit = "-"
+        else
+            mahUnit = format("%dmah", floor(consumptionSent + 0.5))
+        end
 
         local override = getParam(box, "ringbattsubtext")
         if override == "" or override == false then

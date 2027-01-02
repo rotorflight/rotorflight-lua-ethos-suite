@@ -1780,6 +1780,7 @@ local function create()
     needsPaint = true,
     dashboardEverPainted = false,
     dashboardPaintRetryPending = false,
+    dashboardPaintStarted = false,
     dashboardPaintRetryIndex = nil,
     dashboardInstructionBudgetRetryLogged = false,
     themeReloadPending = false,
@@ -2321,8 +2322,7 @@ end
 -- Ethos can call any handler with no widget: when create() failed, and at times during a
 -- script reload (FrSkyRC/ETHOS-Feedback-Community#6526). paint(), event(), wakeup() and
 -- close() do nothing then.
-local function paint(widget)
-  if widget == nil then return end
+local function paintFrame(widget)
   sampleStackFromPaint()
   widget.themeNoticeShown = false
   local w, h = lcd.getWindowSize()
@@ -2396,6 +2396,30 @@ local function paint(widget)
   drawArmedWarning(widget, w, h)
   drawFooterAlert(widget, w, h)
   if themeContract then themeContract.paintDone(widget) end
+end
+
+-- The flag covers all of paintFrame(), not only engine.paint(): on Ethos 26.2 the
+-- instruction limit can stop the frame anywhere in it, also after pcall() caught it. The flag is
+-- cleared only where the frame is over, and never on the line behind the pcall: from bytecode
+-- without debug information that line still runs after a stop at the entry of a function, and
+-- the flag would be gone with the retry not noted (#3000, the review's bytecode finding). Then
+-- wakeup() finds the flag still set and asks for the next frame. A budget error caught here asks
+-- for the frame too; any other error is passed on, with the flag cleared, so that a fault does
+-- not repeat on every wakeup.
+local function paint(widget)
+  if widget == nil then return end
+  widget.dashboardPaintStarted = true
+  local ok, err = pcall(paintFrame, widget)
+  if not ok then
+    if isInstructionBudgetError(err) then
+      widget.dashboardPaintRetryPending = true
+      requestPaint(widget)
+      return
+    end
+    widget.dashboardPaintStarted = false
+    error(err, 0)
+  end
+  widget.dashboardPaintStarted = false
 end
 
 local function consumeTouchEvents()
@@ -2705,6 +2729,12 @@ local function wakeup(widget)
     end
   end
 
+  -- A frame that the limit stopped on Ethos 26.2 did not get to note its retry; the
+  -- flag it set before the frame shows that it stopped (#3000).
+  if widget.dashboardPaintStarted == true then
+    widget.dashboardPaintStarted = false
+    widget.dashboardPaintRetryPending = true
+  end
   if themeContract then themeContract.wakeup(widget, dashboardContext, stateDefs, setDashboardPreferences, themeNoticeDue, replaceLayout) end
 
   local forcePaintRetry = widget.dashboardPaintRetryPending == true

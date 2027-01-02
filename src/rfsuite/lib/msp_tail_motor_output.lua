@@ -190,5 +190,10 @@ function msp_tail_motor_output.buildWriteMessage(values, onWritten, onError)
   end, onError)
 end
 
+-- The fields a write sets in its values table to report the FC's answer (see buildWriteMessage).
+-- They are the write's outcome, not a value the pilot set, so a save keeps them out of the
+-- comparison of the saved state (app/page_runtime.lua, #2935).
+msp_tail_motor_output.OUTCOME_FIELDS = {"moved", "output", "refused"}
+
 package.loaded["rfsuite.lib.msp_tail_motor_output"] = msp_tail_motor_output
 return msp_tail_motor_output

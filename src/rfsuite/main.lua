@@ -163,6 +163,8 @@ local function init()
   -- switch is not offered (no registration API, or ETHOS before 26.2.0) nothing restricts the
   -- Rotorflight ActiveLook toggle on the settings page, so the widget loads as before. An
   -- unreadable preference loads it too (glassesWanted is true).
+  -- When it is left out, a stub that draws nothing takes its key: a model keeps the widget on its
+  -- glasses screen after the switches go off, and Ethos reports an unregistered key as missing.
   local glassesMenuOffered = type(system.registerGlasses) == "function"
     and requireModule("lib/ethos_version.lua").atLeast({26, 2, 0})
   if system.registerGlassesWidget and (glassesWanted ~= false or not glassesMenuOffered) then
@@ -171,6 +173,16 @@ local function init()
     activelook_widget.init()
     mark("activelook_widget load+init", t0)
   elseif system.registerGlassesWidget then
+    -- Same key and name as widgetDef in widgets/activelook.lua.
+    local function noop() end
+    system.registerGlassesWidget({
+      key = "rfalk",
+      name = "Rotorflight ActiveLook",
+      create = function() return {} end,
+      build = noop,
+      wakeup = noop,
+      close = noop,
+    })
     print("[boot] activelook widget not loaded: glasses are not switched on")
   end
 

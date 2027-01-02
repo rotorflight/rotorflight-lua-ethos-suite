@@ -155,6 +155,9 @@ env.package.loaded["rfsuite.lib.require"] = function(path)
   end}
 end
 
+-- The definitions main.lua's stub registered in the last startupCase().
+local stubs = {}
+
 -- `failure` is a fault main.init reports (warning, widget kept), except a missing file
 -- reported as errno 44, which is a normal "no preference" start. `version` is the Ethos
 -- version; the ETHOS Glasses menu switch exists from 26.2.0 with the registration API.
@@ -172,7 +175,9 @@ local function startupCase(label, api, text, shouldRegister, widgetApi, failure,
       registrations = registrations + 1
     end
   end
-  if widgetApi then env.system.registerGlassesWidget = function() end end
+  stubs = {}
+  -- widgets/activelook.lua is a recorder here, so only main.lua's stub reaches this.
+  if widgetApi then env.system.registerGlassesWidget = function(def) stubs[#stubs + 1] = def end end
   local beforeOpen, beforeRead, beforeClose = opens, reads, closes
   local main = assert(loadfile(root .. "main.lua", "t", env))()
   check(label .. ": no read at chunk load", opens == beforeOpen and readerCalls == 0)
@@ -197,6 +202,9 @@ local function startupCase(label, api, text, shouldRegister, widgetApi, failure,
   -- An unreadable preference loads it too.
   local widgetWanted = (not api) or (not menuOffered) or shouldRegister or reported or enabledOn
   check(label .. ": widget loaded only when wanted", widgetCalls == (widgetApi and widgetWanted and 2 or 0))
+  -- Left out, its key must still be registered, or Ethos reports the widget missing on every
+  -- model that has it on a glasses screen.
+  check(label .. ": stub registered only when the widget is left out", #stubs == (widgetApi and not widgetWanted and 2 or 0))
 end
 
 for _, widgetApi in ipairs({false, true}) do
@@ -218,6 +226,27 @@ for _, widgetApi in ipairs({false, true}) do
   startupCase("menu off, suite switch on", true, "[activelook]\nregister_glasses=false\nenabled=true\n", false, widgetApi, nil, nil, true)
   startupCase("menu off, suite switch off", true, "[activelook]\nregister_glasses=false\nenabled=false\n", false, widgetApi, nil, nil, false)
   startupCase("no menu key, suite switch on", true, "[activelook]\nenabled=true\n", false, widgetApi, nil, nil, true)
+end
+-- The stub stands in for the real widget: same key and name, and every callback is callable.
+do
+  startupCase("stub", true, "[activelook]\nenabled=false\n", false, true)
+  local stub, real = stubs[1], nil
+  env.system.registerGlassesWidget = function(def) real = def end
+  env.package.loaded["rfsuite.lib.require"] = requireModule
+  requireModule("widgets/activelook.lua").init()
+  check("stub has the real widget's key and name", stub.key == real.key and stub.name == real.name)
+  for name, value in pairs(real) do
+    check("stub has the field " .. name, type(stub[name]) == type(value))
+  end
+  -- It draws nothing: any use of the drawing APIs is an error.
+  local noDrawing = setmetatable({}, {__index = function(_, name) error("the stub used the drawing function " .. name) end})
+  env.glasses, env.lcd = noDrawing, noDrawing
+  local widget = stub.create()
+  check("stub create returns a widget", type(widget) == "table")
+  stub.build(widget)
+  stub.wakeup(widget)
+  stub.close(widget)
+  env.glasses, env.lcd = nil, nil
 end
 fault = nil
 -- Independent standard-Lua check with an actual file handle, without the mock.
