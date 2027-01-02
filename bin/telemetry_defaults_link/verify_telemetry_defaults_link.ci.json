@@ -1,0 +1,7 @@
+{
+  "id": "telemetry-defaults-link",
+  "name": "Telemetry Default button selects the same sensors with the link up or lost",
+  "step": "Check the Setup > Telemetry Default button against a lost link",
+  "script": "bin/telemetry_defaults_link/verify_telemetry_defaults_link.lua",
+  "rationale": "Issue #3056: the Default button takes its sensor set from the firmware's API minor. A lost link clears the live value, so the button counted the firmware as too old and left out System Status and System Config (ids 120 and 121): 15 sensors written instead of 17. The page now keeps the API minor it was loaded with, and the button uses that value (the EdgeTX suite has the same fix).\n\nThe harness drives the real app/pages/telemetry.lua and its catalog. It opens the page with the link up, then clears the live API value the way a lost link does, presses the Default button (the OK action of the dialog the Tool button opens) and requires the same selection as with the link up, including System Status and System Config. --self-test puts the live value back into the button and requires the lost-link check to go red."
+}
