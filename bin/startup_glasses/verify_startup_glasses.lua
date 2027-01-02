@@ -155,11 +155,13 @@ env.package.loaded["rfsuite.lib.require"] = function(path)
   end}
 end
 
+-- The definitions main.lua's stub registered in the last startupCase().
+local stubs = {}
+
 -- `failure` is a fault main.init reports (warning, widget kept), except a missing file
 -- reported as errno 44, which is a normal "no preference" start. `version` is the Ethos
 -- version; the ETHOS Glasses menu switch exists from 26.2.0 with the registration API.
 -- `enabledOn` is the Rotorflight ActiveLook switch (enabled=true in the file): it loads the widget too.
-local stubs = {}
 local function startupCase(label, api, text, shouldRegister, widgetApi, failure, version, enabledOn)
   version = version or {26, 2, 0}
   local reported = failure ~= nil and failure ~= "close-void" and failure ~= "missing-44"
@@ -236,11 +238,15 @@ do
   for name, value in pairs(real) do
     check("stub has the field " .. name, type(stub[name]) == type(value))
   end
+  -- It draws nothing: any use of the drawing APIs is an error.
+  local noDrawing = setmetatable({}, {__index = function(_, name) error("the stub used the drawing function " .. name) end})
+  env.glasses, env.lcd = noDrawing, noDrawing
   local widget = stub.create()
   check("stub create returns a widget", type(widget) == "table")
   stub.build(widget)
   stub.wakeup(widget)
   stub.close(widget)
+  env.glasses, env.lcd = nil, nil
 end
 fault = nil
 -- Independent standard-Lua check with an actual file handle, without the mock.
