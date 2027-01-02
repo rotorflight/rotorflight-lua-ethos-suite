@@ -243,6 +243,10 @@ local function open(opts)
   -- loading. Read into a local rather than read back off runtime.data, so
   -- beforeSave/collectSelected see the mode the *page* was built against.
   local crsfMode = nil
+  -- The firmware's API minor the page was loaded against. The Default button takes
+  -- its sensor set from it, so a lost link (which clears the live value) does not
+  -- leave out the sensors of a newer firmware (#3056).
+  local loadedApiMinor = nil
   -- Native-lock tags by sensor id, filled in while the rows are built and
   -- retexted once the FC's mode is known (see refreshNativeTags()).
   local nativeTags = {}
@@ -309,6 +313,7 @@ local function open(opts)
       -- sensors are ordinary switches (#2670).
       local crsfReceiver = tonumber(rx.serialrx_provider) == SERIALRX_CRSF
       crsfMode = crsfReceiver and telemetry.crsf_telemetry_mode or nil
+      loadedApiMinor = runtime.apiVersionMinor
       selectedFromSlots(telemetry.slots, selected)
       previousConflictState = {}
       refreshConflictFields()
@@ -369,7 +374,7 @@ local function open(opts)
           {label = BTN_OK, action = function()
             local rt = controlRef and controlRef.runtime
             if rt then rt:markDirty() end
-            applyDefaultSelection(selected, crsfMode, rt and rt.apiVersionMinor)
+            applyDefaultSelection(selected, crsfMode, loadedApiMinor or (rt and rt.apiVersionMinor))
             previousConflictState = {}
             refreshConflictFields()
             if form.invalidate then form.invalidate() end
