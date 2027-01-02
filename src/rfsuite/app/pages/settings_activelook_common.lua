@@ -10,6 +10,9 @@ local settingsStore = requireModule("lib/settings_store.lua")
 local settingsSave = requireModule("app/settings_save.lua")
 local leaveConfirm = requireModule("app/leave_confirm.lua")
 
+-- Let go of when the page is left (app/page_modules.lua).
+local UNLOAD_PACKAGE_KEYS = {"rfsuite.app.pages.settings_activelook_mode", "rfsuite.app.pages.settings_activelook_common"}
+
 local BTN_OK = "@i18n(app.btn_ok)@"
 local BTN_CANCEL = "@i18n(app.btn_cancel)@"
 local MSG_SAVE_TITLE = "@i18n(app.msg_save_settings)@"
@@ -53,6 +56,7 @@ function common.openPage(title, opts, build)
   local function leave(destination)
     if disposed then return end
     dispose()
+    requireModule("app/page_modules.lua").releaseShared(UNLOAD_PACKAGE_KEYS)
     if destination then destination()
     elseif opts.onBack then opts.onBack() end
   end

@@ -1,0 +1,7 @@
+{
+  "id": "page-builders",
+  "name": "The page files that several pages share go when their page is left",
+  "step": "Check that shared page files and their codecs are let go of with their page",
+  "script": "bin/page_builders/verify_page_builders.lua",
+  "rationale": "Issue #2975: the shared files behind Beepers, Blackbox, the ESC pages, the settings pages and the\ndiagnostics pages stayed loaded until the tool closed, and codecs with them, about 200 kB behind a\ntour through every page on the PC. Each goes with its page now, in front of the codecs in its\nlist, because app/page_modules.lua keeps a codec while a file that holds it is loaded.\n\nThe real tool, menu and pages run on stubs, and weak references to the modules' tables show which are\nstill held. Each page is opened, left and opened again at once, and left before its first answer where\nit can be: behind each leave the tables of the shared file and its codecs are gone, and each opening\nbuilds as many widgets as the first one, with one copy of each. Before Ethos 26.2.2 the shared files stay:\nlooked at behind two visits each to Beepers and AM32, with one copy of each."
+}

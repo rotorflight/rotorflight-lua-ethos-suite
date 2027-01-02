@@ -10,6 +10,9 @@ local closeKey = requireModule("app/close_key.lua")
 local header = requireModule("app/header.lua")
 local pageModules = requireModule("app/page_modules.lua")
 
+-- Let go of when the page is left (app/page_modules.lua).
+local UNLOAD_PACKAGE_KEYS = {"rfsuite.app.diagnostics_common"}
+
 local diagnostics_common = {}
 
 function diagnostics_common.text(value)
@@ -118,6 +121,7 @@ function diagnostics_common.openReadOnlyPage(opts, pageTitle, build, releaseKeys
     unsubscribeTopics()
     if opts.setWakeupHandler then opts.setWakeupHandler(nil) end
     if opts.setCleanupHandler then opts.setCleanupHandler(nil) end
+    pageModules.releaseShared(UNLOAD_PACKAGE_KEYS)
     pageModules.release(releaseKeys)
     if opts.onBack then opts.onBack() end
   end

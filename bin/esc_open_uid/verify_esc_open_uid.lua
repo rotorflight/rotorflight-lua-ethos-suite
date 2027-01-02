@@ -116,6 +116,7 @@ package.loaded["rfsuite.lib.require"] = function(path)
     ["app/field_layout.lua"] = { buildSingle = function() end },
     -- The real release helper: it only touches package.loaded.
     ["app/page_modules.lua"] = assert(loadfile(SUITE .. "/app/page_modules.lua", "t"))(),
+    ["lib/ethos_version.lua"] = { releasesClosedCallbacks = function() return true end },
     ["lib/msp_4wif_esc_fwd_prog.lua"] = { buildWriteMessage = function() return {} end },
     ["lib/bus.lua"] = bus,
     ["lib/board_id.lua"] = boardId,

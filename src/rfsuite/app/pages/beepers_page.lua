@@ -17,6 +17,9 @@ local eeprom = requireModule("lib/msp_eeprom.lua")
 local beeperConfig = requireModule("lib/msp_beeper_config.lua")
 local leaveConfirm = requireModule("app/leave_confirm.lua")
 
+-- Let go of when the page is left, this file in front of its codec (app/page_modules.lua).
+local UNLOAD_PACKAGE_KEYS = {"rfsuite.app.pages.beepers_page", "rfsuite.lib.msp_beeper_config"}
+
 local BTN_OK = "@i18n(app.btn_ok)@"
 local BTN_CANCEL = "@i18n(app.btn_cancel)@"
 local MSG_LOADING_TITLE = "@i18n(app.msg_loading)@"
@@ -120,6 +123,7 @@ function beepers_page.new(config)
       if opts.setCleanupHandler then opts.setCleanupHandler(nil) end
       if sessionHandler then bus.unsubscribe("session.update", sessionHandler) end
       closeDialog()
+      requireModule("app/page_modules.lua").releaseShared(UNLOAD_PACKAGE_KEYS)
       if opts.onBack then opts.onBack() end
     end
 

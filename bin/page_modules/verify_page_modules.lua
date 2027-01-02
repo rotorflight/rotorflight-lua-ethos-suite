@@ -5,12 +5,13 @@
 --     lua5.4 bin/page_modules/verify_page_modules.lua
 --
 -- What it checks, and why:
---   1. HELD_BY against the sources. A module that stays loaded across page visits
---      (it is loaded through requireModule and no page releases it) and requires a
---      codec at file level holds that codec in an upvalue. If a page releases the
---      codec's key, the next visit parses a second copy beside the held one. Every
---      such pair must be in HELD_BY, and every HELD_BY entry must still be such a
---      pair. A lazy holder (a require inside a function, like tasks/session.lua's
+--   1. HELD_BY against the sources. A module that is loaded through requireModule and
+--      requires a codec at file level holds that codec in an upvalue while it is loaded.
+--      If a page releases the codec's key then, the next visit parses a second copy
+--      beside the held one. Every such pair must be in HELD_BY, unless the holder always
+--      goes with its page, or goes in every list that names the codec. A list that names
+--      both has the holder in front. The holder of every HELD_BY entry must still require
+--      the key at file level. A lazy holder (a require inside a function, like tasks/session.lua's
 --      ensureGovernorConfig) is not visible here; lib/require.lua marks those shared
 --      at run time, and check 2 covers that path.
 --   2. release(): drops a plain key, keeps a key lib/require.lua marks shared, and
@@ -102,16 +103,37 @@ local function derivePairs()
   local block = (src["app/tool.lua"] or ""):match("local KEEP_APP_MODULES = (%b{})") or ""
   for key in block:gmatch('%["(rfsuite%.[%w_.]+)"%]') do keep[key] = true end
 
-  -- Every key a release site names, other than the file's own key (its
-  -- self-cache guard).
-  local named = {}
+  -- The release lists: each table of names in a release site, in its order, and every name that
+  -- stands by itself as a list of its own. A file's own key alone is its self-cache guard. What goes
+  -- through releaseShared() stays loaded before Ethos 26.2.2: `named` are the modules that always go.
+  local lists, named = {}, {}
   for _, rel in ipairs(files) do
     if isReleaseSite(rel) then
-      local own = keyOf(rel)
-      for key in src[rel]:gmatch('"(rfsuite%.[%w_.]+)"') do
-        if key ~= own then named[key] = true end
+      local own, text = keyOf(rel), src[rel]
+      local rest = text:gsub("([%w_]*)( = ){([^{}]*)}", function(name, equals, inner)
+        local list = {shared = text:find("releaseShared(" .. name .. ")", 1, true) ~= nil}
+        for key in inner:gmatch('"(rfsuite%.[%w_.]+)"') do list[#list + 1] = key end
+        if #list == 0 then return nil end
+        lists[#lists + 1] = list
+        return name .. equals
+      end)
+      for key in rest:gmatch('"(rfsuite%.[%w_.]+)"') do
+        if key ~= own then lists[#lists + 1] = {key} end
       end
     end
+  end
+  for _, list in ipairs(lists) do
+    if not list.shared then for _, key in ipairs(list) do named[key] = true end end
+  end
+  local function placeOf(list, key)
+    for i, name in ipairs(list) do if name == key then return i end end
+  end
+  -- Whether a list lets go of `key` and not of `holder`, which may stay loaded then.
+  local function releasedWithout(key, holder)
+    for _, list in ipairs(lists) do
+      if placeOf(list, key) and not placeOf(list, holder) then return true end
+    end
+    return false
   end
 
   -- Modules loaded through requireModule stay in package.loaded.
@@ -126,13 +148,13 @@ local function derivePairs()
     if cached[rel] and not named[holder] then
       for path in src[rel]:gmatch('\nlocal [%w_]+ = requireModule%("([^"]+)"%)') do
         local key = keyOf(path)
-        if named[key] and not keep[key] and key ~= "rfsuite.lib.require" then
+        if releasedWithout(key, holder) and not keep[key] and key ~= "rfsuite.lib.require" then
           pairsFound[#pairsFound + 1] = {key = key, holder = holder}
         end
       end
     end
   end
-  return pairsFound, src
+  return pairsFound, src, lists, placeOf
 end
 
 package.loaded["rfsuite.lib.require_capture"] = nil
@@ -140,7 +162,7 @@ local pageModules = assert(loadfile(SUITE .. "/app/page_modules.lua"))()
 local HELD_BY = pageModules.HELD_BY
 
 print("HELD_BY against the sources")
-local found, src = derivePairs()
+local found, src, lists, placeOf = derivePairs()
 check("the derivation finds a known holder (blackbox_edit_page -> msp_feature_config)",
   (function()
     for _, p in ipairs(found) do
@@ -159,6 +181,20 @@ for key, holders in pairs(holdersOf) do
     #holders == 1 and HELD_BY[key] == holders[1],
     "held by " .. table.concat(holders, ", ") .. "; HELD_BY says " .. tostring(HELD_BY[key]))
 end
+-- A list that lets go of both has the holder in front: release() keeps a HELD_BY key while its
+-- holder is loaded, and any other key would go before the file that holds it.
+local early = {}
+for _, list in ipairs(lists) do
+  for holderAt, holder in ipairs(list) do
+    local text = src[holder:gsub("^rfsuite%.", ""):gsub("%.", "/") .. ".lua"] or ""
+    for path in text:gmatch('\nlocal [%w_]+ = requireModule%("([^"]+)"%)') do
+      local key = keyOf(path)
+      local at = placeOf(list, key)
+      if at and at < holderAt then early[#early + 1] = key .. " before " .. holder end
+    end
+  end
+end
+check("every list names a holder before the codecs it holds", #early == 0, table.concat(early, "; "))
 for key, holder in pairs(HELD_BY) do
   local rel = holder:gsub("^rfsuite%.", ""):gsub("%.", "/") .. ".lua"
   local path = key:gsub("^rfsuite%.", ""):gsub("%.", "/") .. ".lua"

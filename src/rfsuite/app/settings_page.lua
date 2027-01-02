@@ -13,6 +13,9 @@ local settingsStore = requireModule("lib/settings_store.lua")
 local settingsSave = requireModule("app/settings_save.lua")
 local leaveConfirm = requireModule("app/leave_confirm.lua")
 
+-- Let go of when the page is left (app/page_modules.lua).
+local UNLOAD_PACKAGE_KEYS = {"rfsuite.app.settings_page"}
+
 local BTN_OK = "@i18n(app.btn_ok)@"
 local BTN_CANCEL = "@i18n(app.btn_cancel)@"
 local MSG_SAVE_TITLE = "@i18n(app.msg_save_settings)@"
@@ -52,6 +55,7 @@ function settingsPage.open(opts, page)
     if opts.setCleanupHandler then opts.setCleanupHandler(nil) end
     settings = nil
     original = nil
+    requireModule("app/page_modules.lua").releaseShared(UNLOAD_PACKAGE_KEYS)
     if opts.onBack then opts.onBack() end
   end
 

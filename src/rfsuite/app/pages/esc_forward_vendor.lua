@@ -18,6 +18,20 @@ local pageModules = requireModule("app/page_modules.lua")
 
 local esc_forward_vendor = {}
 
+-- What the ESC pages load together, the page files in front of what they hold
+-- (app/page_modules.lua).
+local UNLOAD_PACKAGE_KEYS = {
+  "rfsuite.app.pages.esc_forward_am32", "rfsuite.app.pages.esc_forward_4way", "rfsuite.app.pages.esc_forward_vendor",
+  "rfsuite.app.esc_error", "rfsuite.lib.msp_4wif_esc_fwd_prog", "rfsuite.lib.msp_motor_config",
+  "rfsuite.lib.msp_esc_parameters_am32", "rfsuite.lib.msp_esc_parameters_blheli_s", "rfsuite.lib.msp_esc_parameters_bluejay",
+}
+
+-- When an ESC page is left: from the editor here, and with Back from the ESC selection (esc_forward_4way.lua).
+local function releaseFiles()
+  pageModules.releaseShared(UNLOAD_PACKAGE_KEYS)
+end
+esc_forward_vendor.release = releaseFiles
+
 local MSG_LOADING_TITLE = "@i18n(app.msg_loading)@"
 local MSG_LOADING_BODY = "@i18n(app.msg_loading_from_fbl)@"
 local RESET_TARGET = 100
@@ -143,39 +157,7 @@ function esc_forward_vendor.open(opts, config)
     })
   end
 
-  local function disposePreload()
-    if wrapperDisposed then return end
-    wrapperDisposed = true
-    disposed = true
-    stopWaitingForBoard()
-    releaseFblControl()
-    closeDialog(true)
-    pendingData = nil
-    pendingError = nil
-    local runtimeToDispose = runtime
-    runtime = nil
-    if runtimeToDispose then
-      runtimeToDispose:dispose()
-    end
-    if opts then
-      if opts.setEventHandler then opts.setEventHandler(nil) end
-      if opts.setWakeupHandler then opts.setWakeupHandler(nil) end
-      if opts.setPaintHandler then opts.setPaintHandler(nil) end
-      if opts.setCleanupHandler then opts.setCleanupHandler(nil) end
-    end
-    if unloadPackageKeys then
-      pageModules.release(unloadPackageKeys)
-      unloadPackageKeys = nil
-    end
-    mspModule = nil
-    fields = nil
-    config = nil
-    opts = nil
-    pageTitle = nil
-    goBack = nil
-    collectgarbage()
-  end
-
+  -- Every way out of the editor ends here. Once there is a runtime, it is its onDispose.
   local function releaseWrapperRefs()
     if wrapperDisposed then return end
     wrapperDisposed = true
@@ -192,6 +174,7 @@ function esc_forward_vendor.open(opts, config)
       if opts.setPaintHandler then opts.setPaintHandler(nil) end
       if opts.setCleanupHandler then opts.setCleanupHandler(nil) end
     end
+    releaseFiles()
     if unloadPackageKeys then
       pageModules.release(unloadPackageKeys)
       unloadPackageKeys = nil
@@ -211,7 +194,7 @@ function esc_forward_vendor.open(opts, config)
       return
     end
     local onBack = opts and opts.onBack
-    disposePreload()
+    releaseWrapperRefs()
     if onBack then onBack() end
   end
 
@@ -325,7 +308,7 @@ function esc_forward_vendor.open(opts, config)
         runtime = nil
         runtimeToDispose:dispose()
       else
-        disposePreload()
+        releaseWrapperRefs()
       end
     end)
   end

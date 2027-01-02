@@ -799,6 +799,7 @@ do
   end}
   modules["app/settings_save.lua"] = {reportFailure = function() error("unexpected save failure") end}
   modules["app/leave_confirm.lua"] = {args = function(opts) return opts end}
+  modules["app/page_modules.lua"] = {releaseShared = function() end}
   form.clear = function() end
   form.openDialog = function(args) dialog = args end
   local common = assert(loadfile(root .. "app/pages/settings_activelook_common.lua"))()
