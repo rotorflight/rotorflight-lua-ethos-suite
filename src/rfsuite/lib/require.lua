@@ -207,6 +207,16 @@ local function isShared(key)
   return false
 end
 
+-- Notes which module loaded `key` (nil: its owner itself), but not one that is `key` itself or hangs on
+-- it: isShared() would not end on such a ring (#3047). That parent comes from a stop: where Ethos ends a
+-- callback in a module's body, that module's key stays in `loadingKey`. Another load that runs while this
+-- one is paused between the look and the note is not seen.
+local function noteLoadedBy(key, parent)
+  local above = parent
+  while above and above ~= key do above = loadedBy[above] end
+  loadedBy[key] = not above and parent or false
+end
+
 local function enterContext(list)
   local key = contextKey()
   local previous = contexts[key]
@@ -358,7 +368,7 @@ local function requireModule(path, cacheKey)
       active[#active + 1] = cacheKey
       loadedOwner[cacheKey] = active
     end
-    loadedBy[cacheKey] = outerKey or false
+    noteLoadedBy(cacheKey, outerKey)
   end
   loadedValue[cacheKey] = existing
   return existing
