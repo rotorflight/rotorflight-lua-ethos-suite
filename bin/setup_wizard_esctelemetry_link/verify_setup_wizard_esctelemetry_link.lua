@@ -1,22 +1,17 @@
--- Behaviour check for #3050: a lost link or an armed model no longer ends the ESC telemetry step.
--- parameters the wizard can read (the YGE family, lib/esc_params.lua).
+-- Behaviour check for #3050: a lost link or an armed model no longer ends the ESC telemetry step,
+-- and the step's transport subscription lives while the step does.
 --
 -- Run it (from the repository root):
---     lua5.4 bin/setup_wizard_esc_telemetry_only/verify_setup_wizard_esc_telemetry_only.lua
---     lua5.4 bin/setup_wizard_esc_telemetry_only/verify_setup_wizard_esc_telemetry_only.lua --self-test
+--     lua5.4 bin/setup_wizard_esctelemetry_link/verify_setup_wizard_esctelemetry_link.lua
+--     lua5.4 bin/setup_wizard_esctelemetry_link/verify_setup_wizard_esctelemetry_link.lua --self-test
 --
--- What it pins, on the real page and the real trial message builder:
---   1. Detect on such an ESC writes half duplex (pin swap on, except F4) before the walk
---      starts, and the walk starts only once that write is answered;
---   2. telemetry only, found from that start, is said as such and is what gets written;
---   3. half duplex found is said as Found;
---   4. a run that fails, and a Stop, put the page's own wiring back after the flight
---      controller's cancel;
---   5. an ESC without a parameter family, or with half duplex on already, starts as configured;
---   6. a refused preset write still starts the walk;
---   7. a Stop before the write is answered starts no walk.
+-- What it pins, on the real page with a recording bus:
+--   1. the step subscribes to the session when it is built, and reads the transport from it;
+--   2. a lost link (released()) keeps the subscription and the transport it knows;
+--   3. the readings follow the session after the loss;
+--   4. leaving the step (leave()) drops the subscription.
 --
--- --self-test turns the preset off and requires check 1 to go red.
+-- --self-test puts back a released() that ends the subscription, and requires checks 2 and 3 to go red.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
@@ -274,8 +269,11 @@ if SELF_TEST then
   end, 1)
   check("self-test: the released() splice applies", n == 1, "applied " .. n)
   local beforeMutant = failures
+  silent = true   -- the red checks are the expected result: counted here, not printed as FAIL
   local red = runChecks(mutant)
+  silent = false
   failures = beforeMutant
+  print(string.format("the mutant turned %d link check(s) red", red))
   check("self-test: the link checks go red when released() ends the subscription", red > 0, "failed " .. red)
 end
 
