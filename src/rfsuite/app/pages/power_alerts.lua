@@ -107,21 +107,27 @@ local function open(opts)
   local function save(focusFn)
     if disposed or not loaded or not mcuId then return end
     prefs = modelPreferences.setPowerAlerts(prefs, alerts)
+    -- What the file will hold: model_preferences raises a critical level below the warning level,
+    -- and the page must not keep the typed value that is no longer on disk.
+    local stored = copyAlerts(modelPreferences.powerAlerts(prefs))
+    -- The session's copy takes the stored alerts before the file is written. Cut off between the
+    -- two, the copy's next save would write the old alerts back into the file (#3066). A write
+    -- that is refused takes the previous alerts back into the copy, as the page did not save (#2545).
+    bus.publish("model.power_alerts.update", {
+      mcuId = mcuId,
+      alerts = copyAlerts(stored),
+    })
     if not modelPreferences.save(prefsFile, prefs) then
-      -- A refused write keeps the page dirty and publishes nothing (#2545).
+      -- A refused write keeps the page dirty (#2545).
+      bus.publish("model.power_alerts.update", {
+        mcuId = mcuId,
+        alerts = copyAlerts(originalAlerts),
+      })
       settingsSave.reportFailure(focusFn)
       return
     end
-    -- Show what was stored: model_preferences raises a critical level below the warning
-    -- level, and the page must not keep the typed value that is no longer on disk.
-    alerts = copyAlerts(modelPreferences.powerAlerts(prefs))
+    alerts = copyAlerts(stored)
     originalAlerts = copyAlerts(alerts)
-    -- The full alert set goes first. The session's timer handler saves its cached preferences,
-    -- so it must already hold the new alerts; otherwise it writes the old ones back to the file.
-    bus.publish("model.power_alerts.update", {
-      mcuId = mcuId,
-      alerts = copyAlerts(alerts),
-    })
     bus.publish("model.timer.update", {
       mcuId = mcuId,
       flighttime = alerts.flighttime,

@@ -140,8 +140,17 @@ local prefsStore = {saveCalls = 0, saveResult = true}
 local mp = {}
 function mp.pathFor() return "model.ini" end
 function mp.load() return {}, "model.ini" end
-function mp.powerAlerts() return {flighttime = 300, becAlert = false, rxAlert = false, becalertvalue = 6.5, rxalertvalue = 7.5, escTempWarn = 90, escTempCritical = 110} end
-function mp.setPowerAlerts(prefs) return prefs end
+-- The stored alerts follow what the page sets (the cut-off check below reads them back).
+local STORED_ALERTS = {flighttime = 300, becAlert = false, rxAlert = false, becalertvalue = 6.5, rxalertvalue = 7.5, escTempWarn = 90, escTempCritical = 110}
+function mp.powerAlerts(prefs) return (prefs and prefs.powerAlerts) or STORED_ALERTS end
+function mp.setPowerAlerts(prefs, alerts)
+  local out = {}
+  for k, v in pairs(prefs or {}) do out[k] = v end
+  local a = {}
+  for k, v in pairs(alerts) do a[k] = v end
+  out.powerAlerts = a
+  return out
+end
 function mp.stats() return {flightcount = 1, lastflighttime = 60, totalflighttime = 600} end
 function mp.setStats(prefs) return prefs end
 function mp.smartfuelModelType() return 0 end
@@ -168,10 +177,13 @@ package.loaded["rfsuite.lib.msp_smartfuel_config"] = {MODE_CHOICES = {}}
 local bus = requireModule("lib/bus.lua")
 
 -- Counts what each page publishes; the topics are the ones the pages use.
-local published = {}
+local published, lastPayload = {}, {}
 local function countTopic(topic)
   published[topic] = 0
-  bus.subscribe(topic, function() published[topic] = published[topic] + 1 end)
+  bus.subscribe(topic, function(payload)
+    published[topic] = published[topic] + 1
+    lastPayload[topic] = payload
+  end)
 end
 countTopic("model.power_alerts.update")
 countTopic("model.timer.update")
@@ -184,6 +196,7 @@ local function resetScenario(saveResult)
   headerOpts, headerHandle = nil, nil
   prefsStore.saveCalls, prefsStore.saveResult = 0, saveResult
   for k in pairs(published) do published[k] = 0 end
+  for k in pairs(lastPayload) do lastPayload[k] = nil end
 end
 
 local function failureDialogOpened()
@@ -225,9 +238,15 @@ end
 print("power_alerts: refused save")
 runAlerts(false)
 check("the store was asked to save", prefsStore.saveCalls == 1, "saveCalls=" .. prefsStore.saveCalls)
-check("a refused save publishes no power-alerts update",
-  published["model.power_alerts.update"] == 0 and published["model.timer.update"] == 0,
-  "power_alerts=" .. published["model.power_alerts.update"] .. " timer=" .. published["model.timer.update"])
+-- The session's copy is told the new alerts before the file is written, and told the previous ones
+-- back when the write is refused (#3066, #2545): its last update holds what is on disk.
+local refusedLast = lastPayload["model.power_alerts.update"]
+check("a refused save takes the previous alerts back into the session's copy",
+  published["model.power_alerts.update"] == 2 and refusedLast ~= nil and refusedLast.alerts.becAlert == false,
+  "power_alerts=" .. published["model.power_alerts.update"] .. " last becAlert="
+    .. tostring(refusedLast and refusedLast.alerts.becAlert))
+check("a refused save publishes no timer update",
+  published["model.timer.update"] == 0, "timer=" .. published["model.timer.update"])
 check("a refused save keeps the Save button lit",
   saveEnabledCalls[#saveEnabledCalls] == true, tostring(saveEnabledCalls[#saveEnabledCalls]))
 check("a refused save shows the save-failed dialog", failureDialogOpened())
@@ -241,6 +260,27 @@ check("an accepted save darkens the Save button",
   saveEnabledCalls[#saveEnabledCalls] == false, tostring(saveEnabledCalls[#saveEnabledCalls]))
 check("an accepted save shows no failure dialog", not failureDialogOpened())
 headerOpts.onBack()
+
+print("power_alerts: save cut off behind the session's copy (#3066)")
+resetScenario(true)
+do
+  local page = requireModule("app/pages/power_alerts.lua")
+  assert(loadfile("lib/bus.lua"))().publish("session.update", {connected = true, mcuId = "A1", handshake = {mcuId = true, apiVersion = true}})
+  page.open({onBack = noop})
+  bus.publish("session.update", {mcuId = "A1", handshake = {mcuId = true, apiVersion = true}})
+  fieldSetters[ALERT_LABEL](true)
+  -- The file write is cut off (the instruction limit, say) after the session's copy has the new
+  -- alerts. The copy's next save must then write the new alerts, not the old ones.
+  local realSave = mp.save
+  mp.save = function() error("instruction limit") end
+  pcall(pressSaveAndConfirm)
+  mp.save = realSave
+  local cut = lastPayload["model.power_alerts.update"]
+  check("a save cut off at the file write leaves the session's copy with the new alerts",
+    cut ~= nil and cut.alerts.becAlert == true,
+    "last becAlert=" .. tostring(cut and cut.alerts.becAlert))
+  headerOpts.onBack()
+end
 
 -- ---------------------------------------------------------------------------
 -- 2. stats
