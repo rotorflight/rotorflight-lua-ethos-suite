@@ -13,6 +13,7 @@ if package.loaded["rfsuite.app.alignment_visual"] then
 end
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local i18nFormat = requireModule("lib/i18n_format.lua")
 local heli3d = requireModule("lib/heli3d.lua")
 
 local floor = math.floor
@@ -87,8 +88,8 @@ function alignment_visual.draw(state)
   lcd.drawLine(gx0 - 1, panelY + 1, gx0 - 1, panelY + panelH - 2)
 
   lcd.font(FONT_XS)
-  local liveText = string.format("@i18n(app.modules.alignment.live_fmt)@", state.live.roll or 0, state.live.pitch or 0, state.live.yaw or 0)
-  local offsText = string.format("@i18n(app.modules.alignment.offset_fmt)@", state.display.roll_degrees or 0, state.display.pitch_degrees or 0, state.display.yaw_degrees or 0, state.display.mag_alignment or 0)
+  local liveText = i18nFormat.format("@i18n(app.modules.alignment.live_fmt)@", state.live.roll or 0, state.live.pitch or 0, state.live.yaw or 0)
+  local offsText = i18nFormat.format("@i18n(app.modules.alignment.offset_fmt)@", state.display.roll_degrees or 0, state.display.pitch_degrees or 0, state.display.yaw_degrees or 0, state.display.mag_alignment or 0)
   local _, th1 = lcd.getTextSize(liveText)
   local _, th2 = lcd.getTextSize(offsText)
   local textX = infoX + 8

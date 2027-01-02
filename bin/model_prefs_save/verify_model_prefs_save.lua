@@ -137,26 +137,43 @@ package.loaded["rfsuite.app.close_key"] = {shouldHandleClose = function() return
 
 -- The save switch: each scenario sets saveResult before pressing Save.
 local prefsStore = {saveCalls = 0, saveResult = true}
+
+-- The model file as the radio holds it: load() gives the page a copy, save() replaces the file with
+-- the prefs it writes. The session may change the file between a page's load and its save.
+local disk = nil
+local function deepcopy(t)
+  if type(t) ~= "table" then return t end
+  local out = {}
+  for k, v in pairs(t) do out[k] = deepcopy(v) end
+  return out
+end
+
 local mp = {}
 function mp.pathFor() return "model.ini" end
-function mp.load() return {}, "model.ini" end
-function mp.powerAlerts() return {flighttime = 300, becAlert = false, rxAlert = false, becalertvalue = 6.5, rxalertvalue = 7.5, escTempWarn = 90, escTempCritical = 110} end
-function mp.setPowerAlerts(prefs) return prefs end
+function mp.load() return deepcopy(disk), "model.ini" end
+function mp.save(_, prefs)
+  prefsStore.saveCalls = prefsStore.saveCalls + 1
+  if prefsStore.saveResult then disk = deepcopy(prefs) end
+  return prefsStore.saveResult
+end
 function mp.stats() return {flightcount = 1, lastflighttime = 60, totalflighttime = 600} end
 function mp.setStats(prefs) return prefs end
 function mp.smartfuelModelType() return 0 end
 function mp.setSmartfuelModelType(prefs) return prefs end
-function mp.save()
-  prefsStore.saveCalls = prefsStore.saveCalls + 1
-  return prefsStore.saveResult
-end
-package.loaded["rfsuite.lib.model_preferences"] = mp
 
 package.loaded["rfsuite.lib.settings_store"] = {
   load = function() return {} end,
   saveConfirmEnabled = function() return false end,
   temperatureUnit = function() return 0 end,
 }
+
+-- The alerts are normalised by the real model_preferences (a critical ESC level below the warning
+-- level is raised to it, the value ranges are clamped); only the file I/O above is the stand-in.
+local realMp = requireModule("lib/model_preferences.lua")
+disk = realMp.withDefaults({})
+mp.powerAlerts = realMp.powerAlerts
+mp.setPowerAlerts = realMp.setPowerAlerts
+package.loaded["rfsuite.lib.model_preferences"] = mp
 package.loaded["rfsuite.lib.memstats"] = {print = noop}
 package.loaded["rfsuite.lib.debug_log"] = {print = noop, msp = noop, mspEnabled = function() return false end}
 package.loaded["rfsuite.lib.msp_eeprom"] = permissive()
@@ -168,10 +185,13 @@ package.loaded["rfsuite.lib.msp_smartfuel_config"] = {MODE_CHOICES = {}}
 local bus = requireModule("lib/bus.lua")
 
 -- Counts what each page publishes; the topics are the ones the pages use.
-local published = {}
+local published, lastPayload = {}, {}
 local function countTopic(topic)
   published[topic] = 0
-  bus.subscribe(topic, function() published[topic] = published[topic] + 1 end)
+  bus.subscribe(topic, function(payload)
+    published[topic] = published[topic] + 1
+    lastPayload[topic] = payload
+  end)
 end
 countTopic("model.power_alerts.update")
 countTopic("model.timer.update")
@@ -184,6 +204,7 @@ local function resetScenario(saveResult)
   headerOpts, headerHandle = nil, nil
   prefsStore.saveCalls, prefsStore.saveResult = 0, saveResult
   for k in pairs(published) do published[k] = 0 end
+  for k in pairs(lastPayload) do lastPayload[k] = nil end
 end
 
 local function failureDialogOpened()
@@ -225,9 +246,15 @@ end
 print("power_alerts: refused save")
 runAlerts(false)
 check("the store was asked to save", prefsStore.saveCalls == 1, "saveCalls=" .. prefsStore.saveCalls)
-check("a refused save publishes no power-alerts update",
-  published["model.power_alerts.update"] == 0 and published["model.timer.update"] == 0,
-  "power_alerts=" .. published["model.power_alerts.update"] .. " timer=" .. published["model.timer.update"])
+-- The session's copy is told the new alerts before the file is written, and told the previous ones
+-- back when the write is refused (#3066, #2545): its last update holds what is on disk.
+local refusedLast = lastPayload["model.power_alerts.update"]
+check("a refused save takes the previous alerts back into the session's copy",
+  published["model.power_alerts.update"] == 2 and refusedLast ~= nil and refusedLast.alerts.becAlert == false,
+  "power_alerts=" .. published["model.power_alerts.update"] .. " last becAlert="
+    .. tostring(refusedLast and refusedLast.alerts.becAlert))
+check("a refused save publishes no timer update",
+  published["model.timer.update"] == 0, "timer=" .. published["model.timer.update"])
 check("a refused save keeps the Save button lit",
   saveEnabledCalls[#saveEnabledCalls] == true, tostring(saveEnabledCalls[#saveEnabledCalls]))
 check("a refused save shows the save-failed dialog", failureDialogOpened())
@@ -240,7 +267,69 @@ check("an accepted save publishes the power-alerts update once",
 check("an accepted save darkens the Save button",
   saveEnabledCalls[#saveEnabledCalls] == false, tostring(saveEnabledCalls[#saveEnabledCalls]))
 check("an accepted save shows no failure dialog", not failureDialogOpened())
+check("an accepted save publishes no timer update (the alerts carry the flight time)",
+  published["model.timer.update"] == 0, "timer=" .. published["model.timer.update"])
 headerOpts.onBack()
+
+print("power_alerts: save cut off at the file write (#3066)")
+resetScenario(true)
+disk = realMp.withDefaults({})                -- the file holds the alerts without BEC alert
+do
+  local page = requireModule("app/pages/power_alerts.lua")
+  assert(loadfile("lib/bus.lua"))().publish("session.update", {connected = true, mcuId = "A1", handshake = {mcuId = true, apiVersion = true}})
+  page.open({onBack = noop})
+  bus.publish("session.update", {mcuId = "A1", handshake = {mcuId = true, apiVersion = true}})
+  fieldSetters[ALERT_LABEL](true)
+  -- The file write is cut off (the instruction limit, say). The file still holds the old alerts, so
+  -- the session's copy must hold them too, and the page must report the save as not made.
+  local realSave = mp.save
+  mp.save = function() error("instruction limit") end
+  pressSaveAndConfirm()
+  mp.save = realSave
+  local cut = lastPayload["model.power_alerts.update"]
+  check("a save cut off at the file write leaves the session's copy with the alerts on disk",
+    cut ~= nil and cut.alerts.becAlert == false,
+    "last becAlert=" .. tostring(cut and cut.alerts.becAlert))
+  check("a save cut off at the file write is reported and keeps the Save button lit",
+    failureDialogOpened() and saveEnabledCalls[#saveEnabledCalls] == true,
+    "dialog=" .. tostring(failureDialogOpened()) .. " lit=" .. tostring(saveEnabledCalls[#saveEnabledCalls]))
+  headerOpts.onBack()
+end
+
+print("power_alerts: the session wrote the file while the page was open (#3076)")
+resetScenario(true)
+disk = realMp.withDefaults({})
+disk.general.totalflighttime = 600
+do
+  local page = requireModule("app/pages/power_alerts.lua")
+  assert(loadfile("lib/bus.lua"))().publish("session.update", {connected = true, mcuId = "A1", handshake = {mcuId = true, apiVersion = true}})
+  page.open({onBack = noop})
+  bus.publish("session.update", {mcuId = "A1", handshake = {mcuId = true, apiVersion = true}})   -- the page loads the file
+  disk.general.totalflighttime = 660                                                             -- the session writes a flight meanwhile
+  fieldSetters[ALERT_LABEL](true)
+  pressSaveAndConfirm()
+  check("a save keeps the flight totals the session wrote meanwhile",
+    disk.general.totalflighttime == 660, "totalflighttime=" .. tostring(disk.general.totalflighttime))
+  headerOpts.onBack()
+end
+
+print("power_alerts: the ESC levels are stored as the page shows them (#3076)")
+resetScenario(true)
+disk = realMp.withDefaults({})
+do
+  local page = requireModule("app/pages/power_alerts.lua")
+  assert(loadfile("lib/bus.lua"))().publish("session.update", {connected = true, mcuId = "A1", handshake = {mcuId = true, apiVersion = true}})
+  page.open({onBack = noop})
+  bus.publish("session.update", {mcuId = "A1", handshake = {mcuId = true, apiVersion = true}})
+  fieldSetters["@i18n(app.modules.power.esc_temp_warning)@"](90)
+  fieldSetters["@i18n(app.modules.power.esc_temp_critical)@"](80)   -- below the warning level
+  pressSaveAndConfirm()
+  local sent = lastPayload["model.power_alerts.update"]
+  check("the session's copy holds the critical level the file stores (raised to the warning level)",
+    sent ~= nil and sent.alerts.escTempCritical == 90 and sent.alerts.escTempWarn == 90,
+    "critical=" .. tostring(sent and sent.alerts.escTempCritical))
+  headerOpts.onBack()
+end
 
 -- ---------------------------------------------------------------------------
 -- 2. stats

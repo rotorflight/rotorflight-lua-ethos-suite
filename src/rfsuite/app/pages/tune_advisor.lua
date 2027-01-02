@@ -70,6 +70,7 @@
 -- selector beside Axis switches to a view of the reasons alone.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local i18nFormat = requireModule("lib/i18n_format.lua")
 local pageModules = requireModule("app/page_modules.lua")
 
 -- Codecs only this page uses (msp_eeprom/msp_status are shared); freed when
@@ -795,7 +796,7 @@ local function open(opts)
   -- The hint that the advice was flown on other profiles, naming only those the
   -- radio knows: a profile the flight and the telemetry both lack is not named
   local function otherProfileText(pid, rate)
-    if pid and rate then return string.format(T.otherProfileFmt, pid, rate) end
+    if pid and rate then return i18nFormat.format(T.otherProfileFmt, pid, rate) end
     if pid then return string.format(T.otherPidFmt, pid) end
     return string.format(T.otherRateFmt, rate)
   end

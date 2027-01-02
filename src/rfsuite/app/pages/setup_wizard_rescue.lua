@@ -13,6 +13,7 @@ local rescueMsp = requireModule("lib/msp_rescue_profile.lua")
 local selectMsp = requireModule("lib/msp_select_profile.lua")
 local statusMsp = requireModule("lib/msp_status.lua")
 local modesMsp = requireModule("lib/msp_modes.lua")
+local chainQueue = requireModule("lib/setup_wizard_chain.lua")
 
 local OWNED = {}
 
@@ -33,24 +34,6 @@ local T = {
   loading = "@i18n(app.msg_loading)@",
   loadFailed = "@i18n(app.msg_load_failed_body)@",
 }
-
-local function chain(steps, done)
-  local i = 0
-  local function nextStep(ok)
-    if ok == false then
-      if done then done(false) end
-      return
-    end
-    i = i + 1
-    local step = steps[i]
-    if not step then
-      if done then done(true) end
-      return
-    end
-    step(nextStep)
-  end
-  nextStep(true)
-end
 
 local function copy(t)
   local r = {}
@@ -101,9 +84,10 @@ local function new(wiz)
 
   local statusKnown = false   -- the active profile has been read
 
-  -- Selects the active PID profile again, whatever happened before (a failed step stops the chain).
+  -- Selects the active PID profile again, whatever happened before. It waits its turn with the
+  -- other chains of the wizard, so it does not land between their steps (#3048).
   local function backToActive()
-    if statusKnown then wiz.send(selectMsp.buildWriteMessage(activeProfile)) end
+    if statusKnown then chainQueue.run({select(activeProfile)}) end
   end
 
   -- The mode ranges, the status (active profile, count), then every profile, and the
@@ -130,12 +114,12 @@ local function new(wiz)
     for i = 0, MAX_PROFILES - 1 do
       steps[#steps + 1] = function(next)
         if i >= profileCount then return next(true) end
-        chain({select(i), readRescue(i)}, next)
+        chainQueue.chain({select(i), readRescue(i)}, next)
       end
     end
     -- The active profile is known only once the status has been read: select it then.
     steps[#steps + 1] = function(next) select(activeProfile)(next) end
-    chain(steps, function(ok)
+    chainQueue.run(steps, function(ok)
       loading = false
       loaded = ok == true
       failed = not loaded
@@ -163,12 +147,12 @@ local function new(wiz)
     for i = 0, profileCount - 1 do
       if originals[i] then
         steps[#steps + 1] = function(next)
-          chain({select(i), writeRescue(i, originals[i])}, next)
+          chainQueue.chain({select(i), writeRescue(i, originals[i])}, next)
         end
       end
     end
     steps[#steps + 1] = function(next) select(activeProfile)(next) end
-    chain(steps, function(ok)
+    chainQueue.run(steps, function(ok)
       if ok == false then backToActive() end
       wiz.rebuild()
     end)
@@ -190,11 +174,11 @@ local function new(wiz)
         if not profiles[i] then return next(true) end
         local data = copy(profiles[i].data)
         data[field] = value
-        chain({select(i), writeRescue(i, data)}, next)
+        chainQueue.chain({select(i), writeRescue(i, data)}, next)
       end
     end
     steps[#steps + 1] = function(next) select(activeProfile)(next) end
-    chain(steps, function(ok)
+    chainQueue.run(steps, function(ok)
       busy = false
       if ok == false then backToActive() end
       wiz.rebuild()

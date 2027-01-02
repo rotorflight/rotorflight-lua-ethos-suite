@@ -1,0 +1,7 @@
+{
+  "id": "i18n-format-numbered",
+  "name": "Hebrew texts with two placeholders are filled in the order they are drawn",
+  "step": "Check lib/i18n_format.lua on numbered and plain texts",
+  "script": "bin/i18n_format/verify_i18n_format.lua",
+  "rationale": "#3010: the resolver stores a Hebrew text with two or more printf placeholders in visual order, numbering each by its argument (%2$s). Lua's string.format cannot take numbered arguments, so the pages format those texts with lib/i18n_format.lua. Texts without numbering, English included, go straight to string.format.\n\nThe harness drives the real module with the texts the resolver writes for the Setup Wizard, Blackbox and Flight Log pages, and with plain texts for the unchanged path."
+}

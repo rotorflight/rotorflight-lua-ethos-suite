@@ -24,6 +24,7 @@ Greyed out until the flight controller answers. Read-only while the model is arm
 ## Notes
 
 - Changes are written to the flight controller EEPROM upon Save.
+- Save writes only the profile you changed on this page. A profile you did not change follows the flight controller, so a profile switched on the transmitter while the page is open stays as it is.
 
 ## Related
 
