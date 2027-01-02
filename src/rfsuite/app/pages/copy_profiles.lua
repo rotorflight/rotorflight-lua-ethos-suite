@@ -1,6 +1,7 @@
 -- Tools -> Copy Profiles page.
 
 local requireModule = package.loaded["rfsuite.lib.require"] or assert(loadfile("lib/require.lua"))()
+local i18nFormat = requireModule("lib/i18n_format.lua")
 local pageModules = requireModule("app/page_modules.lua")
 local bus = requireModule("lib/bus.lua")
 local closeKey = requireModule("app/close_key.lua")
@@ -161,7 +162,7 @@ local function open(opts)
     local typeName = PROFILE_TYPE_CHOICES[data.profileType + 1] and PROFILE_TYPE_CHOICES[data.profileType + 1][1] or ""
     form.openDialog({
       title = MSG_COPY_TITLE,
-      message = string.format(MSG_COPY_FMT, typeName, data.sourceProfile + 1, data.destProfile + 1, data.destProfile + 1),
+      message = i18nFormat.format(MSG_COPY_FMT, typeName, data.sourceProfile + 1, data.destProfile + 1, data.destProfile + 1),
       buttons = {
         {label = BTN_OK, action = function() save(focusFn); return true end},
         {label = BTN_CANCEL, action = function() return true end},

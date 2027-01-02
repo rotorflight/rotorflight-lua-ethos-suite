@@ -309,6 +309,12 @@ jobs:
       - name: Check Hebrew texts are marked to reverse
         run: python bin/i18n/check-hebrew-reverse.py
 
+      - name: Prove the format-call check can go red
+        run: python bin/i18n/check-format-calls.py --self-test
+
+      - name: Check two-placeholder texts are formatted with i18n_format
+        run: python bin/i18n/check-format-calls.py
+
       - name: Check the generated he.json is the one its source builds (AGENTS.md section 9)
         run: |
           python bin/i18n/build-single-json.py --only he

@@ -61,6 +61,8 @@ local stubs = {
   ["app/setup_wizard_art.lua"] = {},
   ["lib/msp_modes.lua"] = {},
   ["lib/msp_rx_map.lua"] = {},
+  -- The real lib/i18n_format.lua: the page formats its two-placeholder texts with it (#3079).
+  ["lib/i18n_format.lua"] = assert(loadfile(ROOT .. "/src/rfsuite/lib/i18n_format.lua"))(),
 }
 package.loaded["rfsuite.lib.require"] = function(path)
   local s = stubs[path]
