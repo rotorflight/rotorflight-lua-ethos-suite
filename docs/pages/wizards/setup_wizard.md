@@ -76,7 +76,9 @@ stays beside the title. A step with one screen shows no count.
   Leaving with unsaved changes asks whether to save or discard them; Discard writes
   back what was there before. Going to another step (from the step list, or Back from
   a step's first screen) asks the same, so one step's changes are never saved by
-  another step's Save and continue.
+  another step's Save and continue. A motor run that the step holds (the tail motor test,
+  the ESC spin) is stopped before the question opens, so it does not run on behind the
+  question. If you choose Cancel, the motor stays off until you start it again.
 - Changes that only apply after a restart (board orientation, swash or tail type, servo
   update rate, governor mode, ESC protocol, the telemetry port) are saved as you go. The first restart point is
   Connect servos (step 11): the restarts the earlier steps owe are done there, before the servos are

@@ -19,10 +19,12 @@
 --      step drops its transport there), and the list returns to the same step instance. The shell
 --      (app/pages/setup_wizard.lua) is not run here; this check reads its source, which is the
 --      only place the list is opened.
+--   5. the questions for unsaved changes (#3074): Back, a step switch and a jump to another page
+--      release the motor before the question is noted. Read from the shell's source, like 4.
 --
--- --self-test takes the release out of the spin's Back, out of the tool button, and the motor
--- check out of the ring, and requires the matching check to go red for each. It exits 0 when
--- every mutant is caught.
+-- --self-test takes the release out of the spin's Back, out of the tool button, out of Back's
+-- question, and the motor check out of the ring, and requires the matching check to go red for
+-- each. It exits 0 when every mutant is caught.
 
 local function scriptDir()
   local src = debug.getinfo(1, "S").source
