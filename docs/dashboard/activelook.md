@@ -27,6 +27,10 @@ the update. Glasses that another Lua script registers do not load the Rotorfligh
 switch Rotorflight ActiveLook on to use it with Rotorflight. Where the switch is not shown
 (ETHOS before 26.2.0, or no registration API), the widget loads as before.
 
+While the widget is not loaded, an empty placeholder with the same name is registered in its
+place. A model that still has Rotorflight ActiveLook on a glasses screen then shows nothing
+there, instead of ETHOS reporting the `rfalk` widget as missing.
+
 **Rotorflight ActiveLook** enables the Rotorflight glasses display. This switch
 is disabled while the visible ETHOS Glasses menu switch is off; its saved value
 is retained. When the menu switch is unavailable, this restriction does not apply.
