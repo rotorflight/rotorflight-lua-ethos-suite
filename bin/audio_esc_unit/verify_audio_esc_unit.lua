@@ -233,13 +233,15 @@ do
   check("after save the page shows the stored critical level, not the typed one", shown == 100,
     "shown=" .. tostring(shown))
 
+  -- The alerts carry the flight time, so Save publishes the alerts alone: a separate timer update
+  -- would write the model file a second time (#3076).
   local alertsAt, timerAt
   for i, topic in ipairs(published) do
     if topic == "model.power_alerts.update" and not alertsAt then alertsAt = i end
     if topic == "model.timer.update" and not timerAt then timerAt = i end
   end
-  check("the power alerts are published before the timer update",
-    alertsAt ~= nil and timerAt ~= nil and alertsAt < timerAt,
+  check("Save publishes the power alerts, and no separate timer update",
+    alertsAt ~= nil and timerAt == nil,
     "order=" .. table.concat(published, ","))
 end
 
