@@ -888,8 +888,15 @@ local function new(wiz)
     end
   end
 
-  -- Leaving the step (Back, the picker, another step) ends a running trial.
+  -- The link was lost or the model armed: a running trial stops, and the step stays. The
+  -- readings come back with the session, so the transport subscription stays (#3050).
   function self.released()
+    if trial then stopWith(T.stopped) end
+    scr:refresh()
+  end
+
+  -- The step is closed (Back, the picker, another step): the transport subscription goes.
+  function self.leave()
     left = true
     if trial then stopWith(T.stopped) end
     local state = transports[wiz]
@@ -897,7 +904,6 @@ local function new(wiz)
       bus.unsubscribe("session.update", state.handler)
       transports[wiz] = nil
     end
-    scr:refresh()
   end
 
   return self
